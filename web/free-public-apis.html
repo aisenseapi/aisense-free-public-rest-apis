@@ -508,7 +508,7 @@ Response: { "coding": "morse", "text": "ET", "morse": ". -", "unknown": [], "uni
 <article class="endpoint">
 <h3><a href="/free-public-api-html-to-markdown-api-endpoint">HTML to Markdown REST API Endpoint</a></h3>
 <p class="sig"><span class="method post">POST</span> <span class="path">/html_to_markdown</span></p>
-<p>A web page or any HTML as CommonMark with GitHub tables, without scripts, styles, forms or media, and the page title. At most 1 MiB and 40000 tags. Response keys: <span class="key">markdown</span>, <span class="key">title</span>.</p>
+<p>A web page or any HTML as CommonMark with GitHub tables, without scripts, styles, forms or media, and the page title. At most 1 MiB and 40000 tags as the raw body, 256 KiB as JSON. Response keys: <span class="key">markdown</span>, <span class="key">title</span>.</p>
 <pre><code>Request:  { "data": "&lt;h1&gt;Hi&lt;/h1&gt;&lt;p&gt;A &lt;b&gt;bold&lt;/b&gt; word&lt;/p&gt;" }
 Response: { "markdown": "# Hi\n\nA **bold** word", "title": null }</code></pre>
 </article>

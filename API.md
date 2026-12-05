@@ -625,8 +625,11 @@ A web page or any HTML to CommonMark with GitHub tables. Scripts, styles, the
 head, forms, SVG and media are left out, and text that would read as Markdown
 is escaped, so it reads back as the same text. `title` is the page's `<title>`,
 or `null`. The HTML is read the way a browser forgives it: unclosed `<p>` and
-`<li>` close themselves and stray end tags are ignored. At most 1 MiB and 40000
-start and end tags; tags inside scripts and styles do not count.
+`<li>` close themselves and stray end tags are ignored. At most 1 MiB as the raw
+body and 40000 start and end tags; tags inside scripts and styles do not count.
+A JSON body is at most 256 KiB, as on every endpoint, so send more than about
+256 KiB of HTML as the raw body. The 256 KiB check runs before the endpoint and
+answers HTTP 413 with `error` alone.
 
 ```json
 { "data": "<title>Release notes</title><h1>Version 2</h1><p>Now with <b>tables</b>.</p>" } -> { "markdown": "# Version 2\n\nNow with **tables**.", "title": "Release notes" }

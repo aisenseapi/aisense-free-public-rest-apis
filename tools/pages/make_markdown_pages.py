@@ -51,7 +51,7 @@ def related(items):
 
 
 def errors(rows):
-    return table(['Status', 'error', 'When'], rows) + '<p>Each refusal also carries <code>fix</code>, a sentence saying what to send instead.</p>'
+    return table(['Status', 'error', 'When'], rows) + '<p>Refusals from the endpoint itself also carry <code>fix</code>, a sentence saying what to send instead.</p>'
 
 
 def privacy(name, limits):
@@ -65,6 +65,9 @@ def privacy(name, limits):
 
 INPUT = ('<p>Send the text as <code>{"data": "..."}</code> with <code>Content-Type: application/json</code>, or as the raw '
          'request body with any other content type, such as <code>%s</code>. It has to be UTF-8.</p>')
+
+# The service refuses a JSON body over 256 KiB before any endpoint reads it, so this answer has no fix.
+JSON_TOO_BIG = ['413', 'Request body too large. Maximum 256 KB.', 'A JSON body over 256 KiB, refused before the endpoint reads it']
 
 HTML_ANSWER = {'markdown': '# Version 2\n\nNow with **tables** and [links](https://aisense.no).', 'title': 'Release notes'}
 
@@ -128,7 +131,7 @@ PAGES = [
                 'forms and media are left out, so an agent reads the text, the links and the structure without the markup around them.',
         'badges': ['No API key', 'CommonMark', 'Page title', 'One POST request'],
         'label': 'Convert HTML to Markdown',
-        'limits': 'One request carries at most 1 MiB of HTML and 40000 start and end tags. Scripts and styles are skipped whole, and tags inside them do not count.',
+        'limits': 'One request carries at most 1 MiB of HTML as the raw body or 256 KiB as a JSON body, and 40000 start and end tags. Scripts and styles are skipped whole, and tags inside them do not count.',
         'toc': [('quick-start', 'Quick start'), ('what', 'What becomes what'), ('input', 'Input'), ('errors', 'Errors'), ('use-cases', 'Use cases')],
         'sections': [
             '<section id="quick-start"><h2>Call the free HTML to Markdown API endpoint</h2><p>Post the HTML under a <code>data</code> key:</p>'
@@ -156,12 +159,14 @@ PAGES = [
             'Links keep their URLs as written, relative ones included, and links with a <code>javascript:</code> or other '
             'unlisted scheme become their text. Images given as data URLs are left out, since their bytes are no use as text.</p></section>',
             '<section id="input"><h2>Sending the input</h2>' + (INPUT % 'text/html')
+            + '<p>A JSON body is at most 256 KiB, as on every endpoint, so send more than about 256 KiB of HTML as the raw body, '
+              'up to 1 MiB.</p>'
             + '<p>The HTML is read the way a browser forgives it: a <code>&lt;p&gt;</code> or <code>&lt;li&gt;</code> left open closes '
               'itself, a stray end tag is ignored, and nesting deeper than a hundred levels is flattened.</p></section>',
             '<section id="errors"><h2>Errors</h2>' + errors([
                 ['400', 'No HTML to convert.', 'No <code>data</code> string and no body'],
                 ['400', 'The HTML is not UTF-8 text.', 'A page in another encoding, sent as it is'],
-                ['413', 'Data over 1 MiB.', 'More than 1 MiB in one request'],
+                ['413', 'Data over 1 MiB.', 'More than 1 MiB as the raw body'], JSON_TOO_BIG,
                 ['413', 'Too many HTML tags.', 'More than 40000 start and end tags outside scripts and styles']]) + '</section>',
             '<section id="use-cases"><h2>Common uses</h2>' + cards([
                 ('Agents reading pages', 'Fetch a page and hand an agent Markdown instead of HTML: the same text and links, without class names and scripts.'),
@@ -228,7 +233,7 @@ PAGES = [
             '<section id="errors"><h2>Errors</h2>' + errors([
                 ['400', 'No Markdown to convert.', 'No <code>data</code> string and no body'],
                 ['400', 'The Markdown is not UTF-8 text.', 'Text in another encoding, sent as it is'],
-                ['413', 'Data over 256 KiB.', 'More than 256 KiB in one request'],
+                ['413', 'Data over 256 KiB.', 'More than 256 KiB as the raw body'], JSON_TOO_BIG,
                 ['413', 'Too many Markdown lines.', 'More than 20000 lines in one request']]) + '</section>',
             '<section id="use-cases"><h2>Common uses</h2>' + cards([
                 ('Reports from agents', 'An agent writes Markdown, people read HTML: put its report in a page or an email as it comes back.'),
