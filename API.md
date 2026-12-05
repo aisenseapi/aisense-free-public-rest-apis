@@ -456,8 +456,11 @@ Unlike `base64_decode` there is no `text/plain` mode and no 406: any other
 
 ### `POST /hex_encode`
 Any bytes in, lower-case hex out, added 3 October 2026. Like the seven below,
-it takes `data` in a JSON body or the raw body with any other content type, at
-most 1 MiB (HTTP 413 above that), and every refusal carries a `fix`.
+it takes `data` in a JSON body or the raw body with any other content type. A
+JSON body is at most 256 KiB, as on every endpoint, and the raw body at most
+1 MiB, so send more than about 256 KiB as the raw body. Over either limit is
+HTTP 413. The endpoint's own refusals carry a `fix`; the 256 KiB check runs
+before the endpoint and answers with `error` alone.
 
 ```json
 { "data": "hello" } -> { "hex_encoded_data": "68656c6c6f" }

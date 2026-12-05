@@ -61,14 +61,16 @@ def privacy(name):
     return ('<section id="privacy"><h2>Privacy and limits</h2><div class="api-note warning-note"><p>Nothing is stored. The '
             + name + ' answer is worked out while the request is open and the data is gone with it. The access log records '
             'the path and the status, not the body.</p></div><p>The base URL is <code>https://aisenseapi.com/services/v1</code>. '
-            'There is no key, no account and no sign-up step. One request carries at most 1 MiB of data, and the service-wide '
+            'There is no key, no account and no sign-up step. One request carries at most 1 MiB of data as the raw body or '
+            '256 KiB as a JSON body, and the service-wide '
             'limit is 5000 requests per IP address per day. Every endpoint in the collection is listed on the '
             '<a href="/free-public-apis">Free public REST APIs</a> reference, and the encodings side by side on '
             '<a href="/encoding-apis">Encoding APIs</a>.</p></section>')
 
 
 INPUT = ('<p>Send the data as <code>{"data": "..."}</code> with <code>Content-Type: application/json</code>, or as the raw '
-         'request body with any other content type. The raw body takes binary data as it is: '
+         'request body with any other content type. A JSON body is at most 256 KiB, as on every endpoint, and the raw body '
+         'at most 1 MiB, so send more than about 256 KiB as the raw body. The raw body takes binary data as it is: '
          '<code>curl --data-binary @file.bin -H "Content-Type: application/octet-stream"</code>.</p>')
 
 ACCEPT_TABLE = table(['Accept header sent', 'Response'], [
@@ -79,7 +81,9 @@ ACCEPT_TABLE = table(['Accept header sent', 'Response'], [
     ['anything else', 'HTTP 406 with a fix'],
 ])
 
-TOO_BIG = ['413', 'Data over 1 MiB.', 'More than 1 MiB in one request']
+TOO_BIG = ['413', 'Data over 1 MiB.', 'More than 1 MiB as the raw body']
+# The service refuses a JSON body over 256 KiB before any endpoint reads it, so this answer has no fix.
+JSON_TOO_BIG = ['413', 'Request body too large. Maximum 256 KB.', 'A JSON body over 256 KiB, refused before the endpoint reads it']
 
 
 def page(spec):
@@ -147,8 +151,8 @@ PAGES = [
                   + '\n  -H "Content-Type: application/octet-stream" --data-binary @-')
             + answer({'hex_encoded_data': '00ff'}) + '</section>',
             '<section id="errors"><h2>Errors</h2>' + errors([
-                ['400', 'No data to encode.', 'No <code>data</code> string and no body'], TOO_BIG])
-            + '<p>Each refusal also carries <code>fix</code>, a sentence saying what to send instead.</p></section>',
+                ['400', 'No data to encode.', 'No <code>data</code> string and no body'], TOO_BIG, JSON_TOO_BIG])
+            + '<p>Refusals from the endpoint itself also carry <code>fix</code>, a sentence saying what to send instead.</p></section>',
             '<section id="use-cases"><h2>Common uses</h2>' + cards([
                 ('See the bytes', 'Show exactly what a payload holds, invisible characters and byte order marks included, before something else misreads it.'),
                 ('Keys and digests', 'Hashes, keys and checksums are usually written in hex, so a value in hex can be compared with them as text.'),
@@ -183,8 +187,8 @@ PAGES = [
             '<section id="errors"><h2>Errors</h2>' + errors([
                 ['400', 'No data to decode.', 'No <code>data</code> string and no body'],
                 ['400', 'Invalid hex input.', 'An odd count of digits, or a character that is not hex'],
-                ['406', 'Unsupported Accept header.', 'An Accept header the endpoint cannot answer'], TOO_BIG])
-            + '<p>Each refusal also carries <code>fix</code>, a sentence saying what to send instead.</p></section>',
+                ['406', 'Unsupported Accept header.', 'An Accept header the endpoint cannot answer'], TOO_BIG, JSON_TOO_BIG])
+            + '<p>Refusals from the endpoint itself also carry <code>fix</code>, a sentence saying what to send instead.</p></section>',
             '<section id="use-cases"><h2>Common uses</h2>' + cards([
                 ('Read a hex dump', 'Turn the hex a log, a debugger or a packet capture shows back into the text or file it was.'),
                 ('Digests and keys as bytes', 'Get the raw bytes of a key or a digest written in hex, to hand on to something that wants bytes.'),
@@ -220,8 +224,8 @@ PAGES = [
             ]) + '<p>Everything else is the same, so the two decode to the same bytes once the two characters are swapped back.</p></section>',
             '<section id="input"><h2>Sending the input</h2>' + INPUT + '</section>',
             '<section id="errors"><h2>Errors</h2>' + errors([
-                ['400', 'No data to encode.', 'No <code>data</code> string and no body'], TOO_BIG])
-            + '<p>Each refusal also carries <code>fix</code>, a sentence saying what to send instead.</p></section>',
+                ['400', 'No data to encode.', 'No <code>data</code> string and no body'], TOO_BIG, JSON_TOO_BIG])
+            + '<p>Refusals from the endpoint itself also carry <code>fix</code>, a sentence saying what to send instead.</p></section>',
             '<section id="use-cases"><h2>Common uses</h2>' + cards([
                 ('JWT parts', 'The header and payload of a JWT are base64url JSON. Build or inspect one part at a time.'),
                 ('IDs in URLs', 'Put a binary ID, a hash or a token into a path segment or a query value without escaping anything.'),
@@ -257,8 +261,8 @@ PAGES = [
             '<section id="errors"><h2>Errors</h2>' + errors([
                 ['400', 'No data to decode.', 'No <code>data</code> string and no body'],
                 ['400', 'Invalid base64url input.', 'A <code>+</code> or <code>/</code>, which belong to Base64, a space, or a length one past a block of four'],
-                ['406', 'Unsupported Accept header.', 'An Accept header the endpoint cannot answer'], TOO_BIG])
-            + '<p>Each refusal also carries <code>fix</code>; for <code>+</code> and <code>/</code> it points at <code>/base64_decode</code>.</p></section>',
+                ['406', 'Unsupported Accept header.', 'An Accept header the endpoint cannot answer'], TOO_BIG, JSON_TOO_BIG])
+            + '<p>Refusals from the endpoint itself also carry <code>fix</code>; for <code>+</code> and <code>/</code> it points at <code>/base64_decode</code>.</p></section>',
             '<section id="use-cases"><h2>Common uses</h2>' + cards([
                 ('Inspect a token', 'Read the header or the claims of a JWT, or the client data of a WebAuthn response.'),
                 ('IDs from URLs', 'Turn a base64url ID taken from a path or a query value back into its bytes.'),
@@ -293,8 +297,8 @@ PAGES = [
                 ['<code>A-Z a-z 0-9 - _ . ~</code>', 'unchanged', 'the unreserved characters'],
             ]) + '<p>Encode each segment or value on its own. Encoding a whole URL turns its own slashes into <code>%2F</code>.</p>' + INPUT + '</section>',
             '<section id="errors"><h2>Errors</h2>' + errors([
-                ['400', 'No data to encode.', 'No <code>data</code> string and no body'], TOO_BIG])
-            + '<p>Each refusal also carries <code>fix</code>, a sentence saying what to send instead.</p></section>',
+                ['400', 'No data to encode.', 'No <code>data</code> string and no body'], TOO_BIG, JSON_TOO_BIG])
+            + '<p>Refusals from the endpoint itself also carry <code>fix</code>, a sentence saying what to send instead.</p></section>',
             '<section id="use-cases"><h2>Common uses</h2>' + cards([
                 ('Path arguments', 'This API takes its arguments in the path. A value with a space, a slash or an @ in it goes in encoded.'),
                 ('Query values', 'Build a query string for another API without a library, one value at a time.'),
@@ -329,8 +333,8 @@ PAGES = [
             '<section id="errors"><h2>Errors</h2>' + errors([
                 ['400', 'No data to decode.', 'No <code>data</code> string and no body'],
                 ['400', 'Invalid percent-encoding.', 'A <code>%</code> without two hex digits after it'],
-                ['400', 'The decoded bytes are not UTF-8 text.', 'Escapes that decode to bytes that are not text'], TOO_BIG])
-            + '<p>Each refusal also carries <code>fix</code>, a sentence saying what to send instead.</p></section>',
+                ['400', 'The decoded bytes are not UTF-8 text.', 'Escapes that decode to bytes that are not text'], TOO_BIG, JSON_TOO_BIG])
+            + '<p>Refusals from the endpoint itself also carry <code>fix</code>, a sentence saying what to send instead.</p></section>',
             '<section id="use-cases"><h2>Common uses</h2>' + cards([
                 ('Read a logged URL', 'Turn a path or query value from an access log back into the text a client sent.'),
                 ('Check an encoder', 'Decode what another library produced and compare it with what went in.'),
@@ -365,8 +369,8 @@ PAGES = [
             'is escaped, an entity already in the text included, so escape text once, as it goes into the page.</p>' + INPUT + '</section>',
             '<section id="errors"><h2>Errors</h2>' + errors([
                 ['400', 'No data to encode.', 'No <code>data</code> string and no body'],
-                ['400', 'The data is not UTF-8 text.', 'Bytes that are not text'], TOO_BIG])
-            + '<p>Each refusal also carries <code>fix</code>, a sentence saying what to send instead.</p></section>',
+                ['400', 'The data is not UTF-8 text.', 'Bytes that are not text'], TOO_BIG, JSON_TOO_BIG])
+            + '<p>Refusals from the endpoint itself also carry <code>fix</code>, a sentence saying what to send instead.</p></section>',
             '<section id="use-cases"><h2>Common uses</h2>' + cards([
                 ('Show what people wrote', 'Put a comment, a name or a message into a page so it shows as text and never runs as markup.'),
                 ('Attributes', 'Fill a title, alt or value attribute with text that has quotes in it.'),
@@ -401,8 +405,8 @@ PAGES = [
             ]) + '<p>Markup is not removed: <code>&amp;lt;b&amp;gt;</code> becomes <code>&lt;b&gt;</code>, as text.</p>' + INPUT + '</section>',
             '<section id="errors"><h2>Errors</h2>' + errors([
                 ['400', 'No data to decode.', 'No <code>data</code> string and no body'],
-                ['400', 'The data is not UTF-8 text.', 'Bytes that are not text'], TOO_BIG])
-            + '<p>Each refusal also carries <code>fix</code>, a sentence saying what to send instead.</p></section>',
+                ['400', 'The data is not UTF-8 text.', 'Bytes that are not text'], TOO_BIG, JSON_TOO_BIG])
+            + '<p>Refusals from the endpoint itself also carry <code>fix</code>, a sentence saying what to send instead.</p></section>',
             '<section id="use-cases"><h2>Common uses</h2>' + cards([
                 ('Clean scraped text', 'Turn the entities in text taken from a page back into the characters a reader sees.'),
                 ('Feeds and mail', 'RSS titles and email bodies often carry entities; decode them before storing or comparing.'),
