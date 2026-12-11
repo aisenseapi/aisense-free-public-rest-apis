@@ -16,6 +16,8 @@
  *   data-try-chars     present when the status line should count the characters of the answer
  *   data-try-method    GET for the endpoints whose quick start is a GET; POST otherwise
  *   data-try-captcha   the captcha box: make a challenge at the level chosen, show its picture to click, solve the proof of work in the page and check both once
+ *   data-try-html-answer  a JSON field of the answer that holds HTML, which View as a page opens beside its code
+ *   data-try-html-input   present when the text is HTML, which Preview the HTML opens the same way before it is sent
  *
  * A GET box sends no body: an input .try-args, when there is one, holds the arguments that follow the
  * endpoint in the path, separated by /, and each one is percent-encoded on its own.
@@ -87,6 +89,283 @@
     return !!types && Array.prototype.indexOf.call(types, 'Files') !== -1;
   }
 
+  // -- The HTML window: the code beside the page it makes ------------------------------------------------
+  //
+  // The code is laid out with one block to a line and can be edited, and the page follows every edit. The
+  // page is drawn in a frame sandboxed with no permissions at all: no scripts, no forms, no popups and no
+  // access to this site, since the HTML may be anything a visitor pasted. Formatting parses the HTML in a
+  // template or with DOMParser, whose content is inert: nothing in it runs or loads.
+
+  function words(text) {
+    var set = {};
+    text.split(' ').forEach(function (word) { if (word) { set[word] = true; } });
+    return set;
+  }
+
+  var BLOCK = words('address article aside audio base blockquote body canvas caption col colgroup dd details dialog div dl dt '
+    + 'fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 head header hgroup hr html iframe legend li link main math '
+    + 'menu meta nav noscript object ol optgroup option p picture pre script section select source style summary svg table '
+    + 'tbody td template textarea tfoot th thead title tr track ul video');
+  // Written out exactly as they stand: their text is not laid out, or is not HTML.
+  var RAW = words('iframe math object pre script style svg template textarea');
+  var VOID = words('area base br col embed hr img input link meta source track wbr');
+  var SPACES = /[ \t\n\r\f]+/g;
+  var NBSP = new RegExp(String.fromCharCode(160), 'g');
+
+  function escapeText(text) {
+    return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(NBSP, '&nbsp;');
+  }
+
+  function escapeValue(text) {
+    return text.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(NBSP, '&nbsp;');
+  }
+
+  function startTag(element) {
+    var tag = '<' + element.localName;
+    for (var i = 0; i < element.attributes.length; i++) {
+      var a = element.attributes[i];
+      tag += ' ' + a.name + (a.value === '' ? '' : '="' + escapeValue(a.value) + '"');
+    }
+    return tag + '>';
+  }
+
+  function isBlock(node) {
+    return node.nodeType === 8 || (node.nodeType === 1 && BLOCK[node.localName] === true);
+  }
+
+  // Inline content on one line, each run of white space as one space.
+  function inline(nodes) {
+    var out = '';
+    for (var i = 0; i < nodes.length; i++) {
+      var node = nodes[i];
+      if (node.nodeType === 3) {
+        out += escapeText(node.data.replace(SPACES, ' '));
+      } else if (node.nodeType === 8) {
+        out += '<!--' + node.data + '-->';
+      } else if (node.nodeType === 1) {
+        var tag = node.localName;
+        if (RAW[tag]) {
+          out += node.outerHTML;
+        } else if (VOID[tag]) {
+          out += startTag(node);
+        } else {
+          out += startTag(node) + inline(node.childNodes) + '</' + tag + '>';
+        }
+      }
+    }
+    return out;
+  }
+
+  // Block children each on a line of their own, and the inline content between them on one line.
+  function children(nodes, depth, lines) {
+    var pad = new Array(depth + 1).join('  ');
+    var run = [];
+    function flush() {
+      var text = inline(run).trim();
+      if (text) { lines.push(pad + text); }
+      run = [];
+    }
+    for (var i = 0; i < nodes.length; i++) {
+      if (isBlock(nodes[i])) {
+        flush();
+        element(nodes[i], depth, lines);
+      } else {
+        run.push(nodes[i]);
+      }
+    }
+    flush();
+  }
+
+  function element(node, depth, lines) {
+    var pad = new Array(depth + 1).join('  ');
+    if (node.nodeType === 8) {
+      lines.push(pad + '<!--' + node.data + '-->');
+      return;
+    }
+    var tag = node.localName;
+    if (RAW[tag]) {
+      lines.push(pad + node.outerHTML);
+      return;
+    }
+    if (VOID[tag]) {
+      lines.push(pad + startTag(node));
+      return;
+    }
+    var kids = node.childNodes;
+    for (var i = 0; i < kids.length; i++) {
+      if (isBlock(kids[i])) {
+        lines.push(pad + startTag(node));
+        children(kids, depth + 1, lines);
+        lines.push(pad + '</' + tag + '>');
+        return;
+      }
+    }
+    lines.push(pad + startTag(node) + inline(kids).trim() + '</' + tag + '>');
+  }
+
+  // The HTML with two spaces to a level. A whole document keeps its doctype and comments around it.
+  function formatHtml(source) {
+    var lines = [];
+    if (/^\s*(<!--[\s\S]*?-->\s*)*(<!doctype|<html[\s>])/i.test(source)) {
+      var doc = new DOMParser().parseFromString(source, 'text/html');
+      for (var i = 0; i < doc.childNodes.length; i++) {
+        var node = doc.childNodes[i];
+        if (node.nodeType === 10) {
+          lines.push('<!DOCTYPE ' + node.name + '>');
+        } else if (node.nodeType === 1 || node.nodeType === 8) {
+          element(node, 0, lines);
+        }
+      }
+    } else {
+      var template = document.createElement('template');
+      template.innerHTML = source;
+      children(template.content.childNodes, 0, lines);
+    }
+    return lines.join(NL);
+  }
+
+  function make(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) { node.className = className; }
+    if (text) { node.textContent = text; }
+    return node;
+  }
+
+  var viewer = null;
+
+  // The window, made the first time it is asked for. open(html, back, from) shows the HTML formatted; back, when
+  // given, puts the code back where it came from, and the focus goes back to from on closing.
+  function htmlWindow() {
+    var dialog = make('dialog', 'try-html');
+    dialog.setAttribute('aria-label', 'The HTML and the page it makes');
+    var bar = make('div', 'try-html-bar');
+    var actions = make('div', 'try-html-actions');
+    function button(label, title, primary) {
+      var b = make('button', 'button ' + (primary ? 'button-primary' : 'button-secondary'), label);
+      b.type = 'button';
+      b.title = title;
+      actions.appendChild(b);
+      return b;
+    }
+    var format = button('Format', 'Lay out the code with one block to a line');
+    var copy = button('Copy', 'Copy the code');
+    var save = make('a', 'button button-secondary', 'Save page.html');
+    save.href = '#';
+    save.setAttribute('download', 'page.html');
+    actions.appendChild(save);
+    var use = button('Use in the box', 'Put this HTML in the text box', true);
+    var close = button('Close', 'Close this window');
+    bar.appendChild(make('strong', 'try-html-title', 'HTML'));
+    bar.appendChild(actions);
+    var panes = make('div', 'try-html-panes');
+    var left = make('div', 'try-html-pane');
+    var codeLabel = make('label', 'try-html-label', 'Code');
+    var code = make('textarea', 'try-html-code');
+    code.id = 'try-html-code';
+    codeLabel.setAttribute('for', code.id);
+    code.spellcheck = false;
+    code.setAttribute('wrap', 'off');
+    code.setAttribute('autocapitalize', 'off');
+    left.appendChild(codeLabel);
+    left.appendChild(code);
+    var right = make('div', 'try-html-pane');
+    right.appendChild(make('span', 'try-html-label', 'Page'));
+    var page = make('iframe', 'try-html-page');
+    page.setAttribute('sandbox', '');
+    page.setAttribute('referrerpolicy', 'no-referrer');
+    page.title = 'The page the HTML makes';
+    right.appendChild(page);
+    panes.appendChild(left);
+    panes.appendChild(right);
+    dialog.appendChild(bar);
+    dialog.appendChild(panes);
+    dialog.appendChild(make('p', 'try-html-note', 'The page follows your edits. It runs no scripts and cannot reach this site.'));
+    document.body.appendChild(dialog);
+
+    var modal = typeof dialog.showModal === 'function';
+    if (!modal) { dialog.classList.add('is-fallback'); }
+    var timer = 0;
+    var saved = null;
+    var putBack = null;
+    var from = null;
+
+    function draw() {
+      clearTimeout(timer);
+      page.srcdoc = code.value;
+    }
+    function shut() {
+      if (modal) { dialog.close(); } else { dialog.removeAttribute('open'); }
+      document.documentElement.classList.remove('try-html-open');
+      if (from) { from.focus(); }
+    }
+    code.addEventListener('input', function () {
+      clearTimeout(timer);
+      timer = setTimeout(draw, 250);
+    });
+    format.addEventListener('click', function () {
+      try { code.value = formatHtml(code.value); } catch (error) { return; }
+      draw();
+    });
+    // A browser that refuses the clipboard gets the code selected, copied the old way when it allows that, and
+    // left selected for the visitor to copy when it does not.
+    copy.addEventListener('click', function () {
+      var say = function (text) {
+        copy.textContent = text;
+        setTimeout(function () { copy.textContent = 'Copy'; }, 1500);
+      };
+      var byHand = function () {
+        code.focus();
+        code.select();
+        var copied = false;
+        try { copied = document.execCommand('copy'); } catch (error) { copied = false; }
+        say(copied ? 'Copied' : 'Selected');
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(code.value).then(function () { say('Copied'); }, byHand);
+      } else {
+        byHand();
+      }
+    });
+    save.addEventListener('click', function () {
+      if (saved) { URL.revokeObjectURL(saved); }
+      saved = URL.createObjectURL(new Blob([code.value], { type: 'text/html' }));
+      save.href = saved;
+    });
+    use.addEventListener('click', function () {
+      if (putBack) { putBack(code.value); }
+      shut();
+    });
+    close.addEventListener('click', shut);
+    dialog.addEventListener('close', function () { document.documentElement.classList.remove('try-html-open'); });
+    dialog.addEventListener('keydown', function (e) {
+      if (!modal && e.key === 'Escape') { shut(); }
+    });
+
+    return {
+      open: function (html, back, opener) {
+        var text = html;
+        try { text = formatHtml(html); } catch (error) { text = html; }
+        code.value = text;
+        putBack = back || null;
+        from = opener || null;
+        use.style.display = back ? '' : 'none';
+        draw();
+        document.documentElement.classList.add('try-html-open');
+        if (modal) { dialog.showModal(); } else { dialog.setAttribute('open', ''); }
+        // The caret at the start and the code scrolled to its first line, also where focusing scrolled it.
+        code.focus({ preventScroll: true });
+        code.setSelectionRange(0, 0);
+        code.scrollTop = 0;
+        code.scrollLeft = 0;
+      }
+    };
+  }
+
+  function openHtml(html, back, opener) {
+    if (!viewer) { viewer = htmlWindow(); }
+    viewer.open(html, back, opener);
+  }
+
   function box(card) {
     var endpoint = card.getAttribute('data-try-endpoint');
     var limit = parseInt(card.getAttribute('data-try-limit') || '1048576', 10);
@@ -101,6 +380,7 @@
     var countChars = card.hasAttribute('data-try-chars');
     var method = (card.getAttribute('data-try-method') || 'POST').toUpperCase();
     var captcha = card.hasAttribute('data-try-captcha');
+    var htmlAnswer = card.getAttribute('data-try-html-answer');
     var find = function (selector) { return card.querySelector(selector); };
     var input = find('.try-input');
     var args = find('.try-args');
@@ -118,6 +398,10 @@
     var saveRow = find('.try-save');
     var save = find('.try-save-link');
     var saveName = save ? save.getAttribute('download') : null;
+    var viewRow = find('.try-view');
+    var viewOpen = find('.try-view-open');
+    var viewInput = find('.try-view-input');
+    var answerHtml = null;
     var drop = find('.try-drop');
     var picker = find('.try-file');
     var note = drop ? drop.querySelector('small') : null;
@@ -152,6 +436,8 @@
       if (image) { image.hidden = true; }
       if (audio) { audio.hidden = true; if (player) { player.removeAttribute('src'); } }
       if (saveRow) { saveRow.hidden = true; }
+      if (viewRow) { viewRow.hidden = true; }
+      answerHtml = null;
     }
 
     function offer(blob) {
@@ -246,6 +532,10 @@
         }
         if (json && response.ok && downloadField && saveRow && typeof json[downloadField] === 'string') {
           text = JSON.stringify(kept(json), null, 2);
+        }
+        if (json && response.ok && htmlAnswer && viewRow && typeof json[htmlAnswer] === 'string') {
+          answerHtml = json[htmlAnswer];
+          viewRow.hidden = false;
         }
         if (file && response.ok) {
           line += ' - ' + file.name + ', ' + size(file.size) + (countChars ? ' in' : '');
@@ -691,6 +981,24 @@
         send();
       }
     });
+
+    if (viewOpen) {
+      viewOpen.addEventListener('click', function () {
+        if (answerHtml !== null) { openHtml(answerHtml, null, viewOpen); }
+      });
+    }
+    // Use in the box puts the edited HTML in the text field, and an answer to the old text goes.
+    if (viewInput && input) {
+      viewInput.addEventListener('click', function () {
+        openHtml(input.value, function (html) {
+          if (html === input.value) { return; }
+          input.value = html;
+          input.dispatchEvent(new Event('input'));
+          clear();
+          show('');
+        }, viewInput);
+      });
+    }
 
     if (args) {
       args.addEventListener('keydown', function (e) {

@@ -14,7 +14,7 @@
 <meta name="twitter:card" content="summary">
 <link rel="stylesheet" href="/assets/aisense.css?v=20261106pro">
 <script src="/assets/aisense-theme.js?v=20261106pro"></script>
-<link rel="stylesheet" href="/assets/aisense-try.css?v=20261121c">
+<link rel="stylesheet" href="/assets/aisense-try.css?v=20261211a">
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -91,14 +91,14 @@
 &lt;/tr&gt;
 &lt;/tbody&gt;
 &lt;/table&gt;</code></pre><p>To go the other way, use the <a href="/free-public-api-html-to-markdown-api-endpoint">HTML to Markdown API endpoint</a>.</p></section>
-<section id="try"><h2>Try it</h2><p>Convert Markdown to HTML here. Your browser sends it in a JSON body, as the quick start does. Leave secrets and personal data out.</p><div class="try-card try-api" data-try-endpoint="markdown_to_html" data-try-limit="262144" data-try-busy="Converting"><label for="try-input">Markdown</label><textarea id="try-input" class="try-input" rows="4" spellcheck="false"># Report
+<section id="try"><h2>Try it</h2><p>Convert Markdown to HTML here. Your browser sends it in a JSON body, as the quick start does. Leave secrets and personal data out.</p><div class="try-card try-api" data-try-endpoint="markdown_to_html" data-try-limit="262144" data-try-busy="Converting" data-try-html-answer="html"><label for="try-input">Markdown</label><textarea id="try-input" class="try-input" rows="4" spellcheck="false"># Report
 
 - **3** jobs done
 - [ ] one left
 
 | Job | Time |
 |---|--:|
-| sync | 2.1 s |</textarea><div class="button-row"><button type="button" class="button button-primary try-run">Convert</button></div><p class="try-status" aria-live="polite"></p><pre class="try-result" hidden><code class="try-out"></code></pre></div></section>
+| sync | 2.1 s |</textarea><div class="button-row"><button type="button" class="button button-primary try-run">Convert</button></div><p class="try-status" aria-live="polite"></p><pre class="try-result" hidden><code class="try-out"></code></pre><p class="try-view" hidden><button type="button" class="button button-secondary try-view-open">View as a page</button></p></div></section>
 <section id="safe"><h2>Safe to show</h2><p>The HTML can go into a page as it is, even when the Markdown came from someone else. Raw HTML in the Markdown is shown as text, never passed through, and a link or image whose scheme is not on a short list is shown as its text:</p><pre><code>curl -X POST https://aisenseapi.com/services/v1/markdown_to_html \
   -H "Content-Type: application/json" \
   -d '{"data": "&lt;script&gt;alert(1)&lt;/script&gt; and [click](javascript:alert(1))"}'</code></pre><pre><code>{"html":"&lt;p&gt;&amp;lt;script&amp;gt;alert(1)&amp;lt;/script&amp;gt; and click&lt;/p&gt;"}</code></pre><div class="table-wrap field-table"><table><thead><tr><th>Allowed</th><th>Where</th></tr></thead><tbody><tr><td><code>http:</code>, <code>https:</code> and relative URLs</td><td>links and images</td></tr><tr><td><code>mailto:</code>, <code>tel:</code>, <code>ftp:</code></td><td>links</td></tr><tr><td>PNG, GIF, JPEG and WebP data URLs</td><td>images</td></tr></tbody></table></div><p>Anything else, <code>javascript:</code>, <code>vbscript:</code>, <code>data:text/html</code> and SVG data included, however it is spelled or escaped, becomes text. Attribute values are escaped, so a title or URL cannot add an attribute of its own.</p></section>
@@ -115,7 +115,7 @@
 <section id="related"><h2>Related APIs</h2><div class="related-api-grid"><a href="/free-public-api-html-to-markdown-api-endpoint">HTML to Markdown API Endpoint<span>The other way, for reading pages</span></a><a href="/free-public-api-html-to-pdf-api-endpoint">HTML to PDF API Endpoint<span>Render the HTML to a PDF</span></a><a href="/free-public-api-html-encode-api-endpoint">HTML Encode API Endpoint<span>Escape one value for a page</span></a><a href="/free-public-apis">Free public REST APIs<span>Every endpoint in one place</span></a></div></section>
 </article><aside class="on-this-page" aria-label="On this page"><p>On this page</p><ul><li><a href="#quick-start">Quick start</a></li><li><a href="#try">Try it</a></li><li><a href="#safe">Safe to show</a></li><li><a href="#supported">What it reads</a></li><li><a href="#pdf">Markdown to PDF</a></li><li><a href="#input">Input</a></li><li><a href="#errors">Errors</a></li><li><a href="#use-cases">Use cases</a></li><li><a href="#privacy">Privacy</a></li><li><a href="#related">Related</a></li></ul></aside></div>
 </main>
-<script src="/assets/aisense-try.js?v=20261121c" defer></script>
+<script src="/assets/aisense-try.js?v=20261211a" defer></script>
 
 <footer class="site-footer"><div class="inner"><nav aria-label="Footer"><ul><li><a href="/free-public-apis">Free public REST APIs</a></li><li><a href="/free-public-mcp-server">Free MCP server</a></li><li><a href="/custom-apis">Custom APIs</a></li><li><a href="/ai-sense-posts">Posts</a></li><li><a href="/about">About</a></li><li><a href="/contact-us">Contact us</a></li><li><a href="/terms">Terms of Service</a></li><li><a href="/privacy">Privacy</a></li></ul></nav><address><strong>AI SENSE AS</strong><br>Postboks 1202 Vika<br>0110 Oslo<br>Norway</address><p>Free public tools and custom technology. Copyright 2026 AI SENSE AS</p></div></footer>
 </body>
