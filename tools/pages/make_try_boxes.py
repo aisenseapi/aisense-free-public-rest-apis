@@ -25,7 +25,7 @@ NL = chr(10)
 MIB = 1048576
 
 # Change this whenever aisense-try.css or aisense-try.js changes: they are served with no Cache-Control.
-TRY_VERSION = '20261121c'
+TRY_VERSION = '20261211a'
 CSS_START = '<link rel="stylesheet" href="/assets/aisense-try.css?v='
 CSS_TAG = CSS_START + TRY_VERSION + '">'
 JS_START = '<script src="/assets/aisense-try.js?v='
@@ -79,8 +79,11 @@ def decoder(endpoint, label, sample, accept=THREE, limit=MIB):
             'accept': accept, 'limit': limit, 'intro': intro + ' ' + LEAVE_OUT}
 
 
-def text(endpoint, verb, busy, label, sample, limit=MIB, intro=None):
+# html_answer names the JSON field of the answer that holds HTML, which View as a page opens beside its code;
+# html_input says the text is HTML, which Preview the HTML opens the same way before it is sent.
+def text(endpoint, verb, busy, label, sample, limit=MIB, intro=None, html_answer=None, html_input=False):
     return {'endpoint': endpoint, 'label': label, 'sample': sample, 'button': verb, 'busy': busy, 'limit': limit,
+            'html_answer': html_answer, 'html_input': html_input,
             'intro': intro or '%s text here. Your browser sends it in a JSON body, as the quick start does. %s' % (verb, LEAVE_OUT)}
 
 
@@ -205,7 +208,8 @@ TRY = {
     'free-public-api-url-encode-api-endpoint.html': text('url_encode', 'Encode', 'Encoding', 'Text', 'a b/c?é'),
     'free-public-api-url-decode-api-endpoint.html': text('url_decode', 'Decode', 'Decoding', 'Encoded text', 'a%20b%2Fc+%C3%A9'),
     'free-public-api-html-encode-api-endpoint.html': text('html_encode', 'Encode', 'Encoding', 'Text', '<b>"Tom" & Jerry</b>'),
-    'free-public-api-html-decode-api-endpoint.html': text('html_decode', 'Decode', 'Decoding', 'HTML', '&lt;b&gt; &amp; &eacute; &#233;'),
+    'free-public-api-html-decode-api-endpoint.html': text('html_decode', 'Decode', 'Decoding', 'HTML', '&lt;b&gt; &amp; &eacute; &#233;',
+                                                          html_answer='html_decoded_data'),
     # Morse as text, 10 November 2026: 64 KiB of text to encode, 512 KiB of code to decode.
     'free-public-api-morse-encode-api-endpoint.html': text('morse_encode', 'Encode', 'Encoding', 'Text', 'SOS, help!', limit=64 * 1024),
     'free-public-api-morse-decode-api-endpoint.html': text('morse_decode', 'Decode', 'Decoding', 'Morse code', '... --- ... / .... . .-.. .--.', limit=512 * 1024),
@@ -231,11 +235,13 @@ TRY = {
     'free-public-api-html-to-markdown-api-endpoint.html': text(
         'html_to_markdown', 'Convert', 'Converting', 'HTML',
         '<title>Release notes</title><h1>Version 2</h1><p>Now with <b>tables</b> and <a href="https://aisense.no">links</a>.</p><script>track()</script>',
-        intro='Convert HTML to Markdown here. Your browser sends it in a JSON body, as the quick start does. ' + LEAVE_OUT),
+        intro='Convert HTML to Markdown here. Your browser sends it in a JSON body, as the quick start does. ' + LEAVE_OUT,
+        html_input=True),
     'free-public-api-markdown-to-html-api-endpoint.html': text(
         'markdown_to_html', 'Convert', 'Converting', 'Markdown',
         NL.join(['# Report', '', '- **3** jobs done', '- [ ] one left', '', '| Job | Time |', '|---|--:|', '| sync | 2.1 s |']),
-        limit=256 * 1024, intro='Convert Markdown to HTML here. Your browser sends it in a JSON body, as the quick start does. ' + LEAVE_OUT),
+        limit=256 * 1024, intro='Convert Markdown to HTML here. Your browser sends it in a JSON body, as the quick start does. ' + LEAVE_OUT,
+        html_answer='html'),
     'free-public-api-timestamp-convert-api-endpoint.html': text(
         'timestamp_convert', 'Convert', 'Converting', 'Date, time or Unix timestamp', '2026-08-19T20:28:10+00:00', limit=1024,
         intro='Convert a date, a time or a Unix timestamp in seconds or milliseconds here. Your browser sends it in a JSON body, as the quick start does.'),
@@ -299,12 +305,14 @@ def section(spec):
     data = [('data-try-endpoint', spec['endpoint']), ('data-try-limit', '%d' % spec['limit']), ('data-try-busy', spec['busy'])]
     for name, key in (('data-try-key', 'key'), ('data-try-file', 'file'), ('data-try-field', 'field'),
                       ('data-try-image', 'image'), ('data-try-audio', 'audio'), ('data-try-download', 'download'),
-                      ('data-try-sample', 'sample_file'), ('data-try-method', 'method'), ('data-try-captcha', 'captcha')):
+                      ('data-try-sample', 'sample_file'), ('data-try-method', 'method'), ('data-try-captcha', 'captcha'),
+                      ('data-try-html-answer', 'html_answer')):
         if spec.get(key):
             data.append((name, spec[key]))
     parts = ['<section id="try"><h2>Try it</h2><p>%s</p>' % esc(spec['intro']),
-             '<div class="try-card try-api" %s%s>' % (' '.join('%s="%s"' % (name, attr(value)) for name, value in data),
-                                                     ' data-try-chars' if spec.get('chars') else '')]
+             '<div class="try-card try-api" %s%s%s>' % (' '.join('%s="%s"' % (name, attr(value)) for name, value in data),
+                                                       ' data-try-chars' if spec.get('chars') else '',
+                                                       ' data-try-html-input' if spec.get('html_input') else '')]
     if spec.get('paths'):
         parts.append('<label for="try-path">%s</label><select id="try-path" class="try-path">' % esc(spec.get('paths_label', 'Type'))
                      + ''.join('<option value="%s" data-sample="%s">%s</option>' % (attr(value), attr(sample), esc(label))
@@ -328,13 +336,17 @@ def section(spec):
     if spec.get('accept'):
         parts.append('<label for="try-accept">Answer as</label><select id="try-accept" class="try-accept">'
                      + ''.join('<option value="%s">%s</option>' % option for option in spec['accept']) + '</select>')
-    parts.append('<div class="button-row"><button type="button" class="button button-primary try-run">%s</button></div>' % spec['button'])
+    parts.append('<div class="button-row"><button type="button" class="button button-primary try-run">%s</button>%s</div>'
+                 % (spec['button'], '<button type="button" class="button button-secondary try-view-input">Preview the HTML</button>'
+                    if spec.get('html_input') else ''))
     parts.append('<p class="try-status" aria-live="polite"></p>')
     if spec.get('image'):
         parts.append('<div class="try-image" hidden><img alt="The image the API answered with"></div>')
     if spec.get('audio'):
         parts.append('<div class="try-audio" hidden><audio controls preload="metadata" aria-label="The sound the API answered with"></audio></div>')
     parts.append('<pre class="try-result" hidden><code class="try-out"></code></pre>')
+    if spec.get('html_answer'):
+        parts.append('<p class="try-view" hidden><button type="button" class="button button-secondary try-view-open">View as a page</button></p>')
     if ACCEPT_BYTES in spec.get('accept', []) or spec.get('save'):
         name = spec.get('save', 'decoded_data.bin')
         parts.append('<p class="try-save" hidden><a class="button button-secondary try-save-link" href="#" download="%s">Save %s</a></p>' % (attr(name), esc(name)))
