@@ -71,6 +71,7 @@ API_GROUPS = [
         ('/aisense-aiq-versions#gol', 'gol, its own language'),
         ('/aisense-aiq-versions#hal', 'hal, a colony to keep'),
         ('/aisense-aiq-versions#inv', 'inv, thirteen funds to allocate'),
+        ('/aisense-aiq-versions#jul', 'jul, a Christmas night of deliveries'),
     ]),
     ('time', 'Time', '/time-apis', [
         ('/free-public-api-datetime-api-endpoint', 'Datetime'),
