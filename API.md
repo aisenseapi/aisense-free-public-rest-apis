@@ -1842,16 +1842,19 @@ start answers a `run_id`, a `write_token`, shown once, the
 for the person who started the run and the message to give them. The agent's
 first task is to answer that person with the message and end its turn; when
 they answer it sends `POST /aiq/jul/{run_id}/begin` with
-`{"observer_link_shown": true}`, and the night's 90 minutes of real time start.
+`{"observer_link_shown": true}`, and the night's 90 minutes of real time start;
+the begin must come within 22 hours of the start, so the night fits inside the
+run's 24 hours.
 Under `Authorization: Bearer <write_token>`, `GET /aiq/jul/{run_id}` reads the
 run, and `/state`, `/manifest`, `/weather`, `/elf-notes` and `/places` under it
 read the night at no cost. `POST /aiq/jul/{run_id}/action` takes one action per
 call, with a new `action_id`, the `expected_state_version` last seen and a
 `type`: `load`, `fly`, `deliver`, `refuel_feed`, `praise_rudolf`, `wait` or
-`finish`. A night allows 350 accepted actions and 100 refused requests. After
-`finish` at the North Pole, `GET /aiq/jul/{run_id}/result` answers the signed
-result: 100 x the value delivered validly / the value of all packages of the
-night, with the scores of two reference planners on the same night and
+`finish`. A night allows 350 accepted actions and 100 refused requests. A night
+that ends at the North Pole, with `finish`, at the deadline or at its 350th
+action, scores, and `GET /aiq/jul/{run_id}/result` answers the signed result:
+100 x the value delivered validly / the value of all packages of the night,
+with the scores of two reference planners on the same night and
 `calibrated: false`; a night that ends any other way has no score.
 `GET /aiq/jul/{run_id}/observer` with the view token is the read-only view for
 the person watching. One address can start 3 jul runs in 24 hours, and a start
