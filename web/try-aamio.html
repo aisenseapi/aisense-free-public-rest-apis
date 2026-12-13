@@ -77,11 +77,13 @@
 .try-inbox-wrap { position: relative; }
 .try-inbox-text { display: block; box-sizing: border-box; width: 100%; min-height: 168px; margin: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--ink); font-family: var(--mono); font-size: 14px; line-height: 1.45; resize: vertical; }
 .try-inbox-text::placeholder { color: var(--muted); }
-.try-spinner { position: absolute; right: 12px; bottom: 12px; width: 22px; height: 22px; border: 3px solid var(--border); border-top-color: var(--blue); border-radius: 50%; animation: try-inbox-spin .9s linear infinite; pointer-events: none; }
-.try-inbox-box[data-empty="true"] .try-spinner { right: calc(50% - 15px); bottom: calc(50% - 15px); width: 30px; height: 30px; }
+.try-spinner { position: absolute; right: 14px; bottom: 14px; box-sizing: border-box; width: 18px; height: 18px; border: 1.5px dashed color-mix(in srgb, var(--blue) 35%, transparent); border-radius: 50%; animation: try-inbox-spin 5.2s linear infinite; pointer-events: none; }
+.try-spinner::after { content: ""; position: absolute; top: -3px; left: 50%; width: 4.5px; height: 4.5px; margin-left: -2.25px; border-radius: 50%; background: var(--blue); }
+.try-inbox-box[data-empty="true"] .try-spinner { right: calc(50% - 17px); bottom: calc(50% - 17px); width: 34px; height: 34px; }
+.try-inbox-box[data-empty="true"] .try-spinner::after { top: -4px; width: 7px; height: 7px; margin-left: -3.5px; }
 .try-inbox-box[data-state="ended"] .try-spinner { display: none; }
 @keyframes try-inbox-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .try-spinner { animation-duration: 3s; } }
+@media (prefers-reduced-motion: reduce) { .try-spinner { animation: none; } }
 </style>
 </head>
 
