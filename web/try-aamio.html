@@ -65,6 +65,24 @@
 <link rel="icon" href="/favicon.ico" sizes="32x32">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<style>
+/* Receive: the open inbox is a box of text with a spinner while it listens, and a new inbox is asked for twice. */
+.try-confirm { margin: 12px 0 0; padding: 12px 14px; border: 1px solid var(--warn-border); border-radius: 8px; background: var(--warn-bg); color: var(--ink); font-size: 15px; }
+.try-confirm[hidden], .try-inbox-box[hidden] { display: none; }
+.try-confirm p { margin: 0 0 10px; }
+.try-confirm code { font-family: var(--mono); overflow-wrap: anywhere; }
+.try-confirm .button { margin: 0 10px 0 0; }
+.try-inbox-box { margin: 12px 0 0; }
+.try-inbox-label { display: block; margin: 0 0 6px; color: var(--ink); font-size: 15px; font-weight: 700; }
+.try-inbox-wrap { position: relative; }
+.try-inbox-text { display: block; box-sizing: border-box; width: 100%; min-height: 168px; margin: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--ink); font-family: var(--mono); font-size: 14px; line-height: 1.45; resize: vertical; }
+.try-inbox-text::placeholder { color: var(--muted); }
+.try-spinner { position: absolute; right: 12px; bottom: 12px; width: 22px; height: 22px; border: 3px solid var(--border); border-top-color: var(--blue); border-radius: 50%; animation: try-inbox-spin .9s linear infinite; pointer-events: none; }
+.try-inbox-box[data-empty="true"] .try-spinner { right: calc(50% - 15px); bottom: calc(50% - 15px); width: 30px; height: 30px; }
+.try-inbox-box[data-state="ended"] .try-spinner { display: none; }
+@keyframes try-inbox-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .try-spinner { animation-duration: 3s; } }
+</style>
 </head>
 
 <body>
@@ -129,6 +147,11 @@
       <h3>Receive</h3>
       <p>An inbox for ten minutes that anyone with the address can write to. It asks for 16 bits of work but refuses no one, so each message shows whether it was signed and how much work came with it. What arrives is text from whoever holds the address. It is shown here, and nothing else is done with it.</p>
       <button type="button" class="button button-primary" id="recv-open" data-exclusive>Open an inbox</button>
+      <div class="try-confirm" id="recv-confirm" role="group" aria-labelledby="recv-confirm-text" hidden>
+        <p id="recv-confirm-text">A new inbox closes the one you have open, <code id="recv-confirm-w"></code>. What is written to it after that will not reach you here.</p>
+        <button type="button" class="button button-primary" id="recv-confirm-yes">Yes, open a new inbox</button>
+        <button type="button" class="try-small-button" id="recv-confirm-no">Keep this inbox</button>
+      </div>
       <div id="recv-box" hidden>
         <div class="try-inbox">
           <img class="try-qr" id="recv-qr" alt="QR code that opens this page with the address filled in" width="128" height="128" hidden>
@@ -141,9 +164,15 @@
           </div>
         </div>
         <p class="try-hint" id="recv-qr-note">Making a QR code...</p>
+        <div class="try-inbox-box" id="recv-inbox" data-state="listening" data-empty="true">
+          <label class="try-inbox-label" for="recv-out">Inbox</label>
+          <div class="try-inbox-wrap">
+            <textarea class="try-inbox-text" id="recv-out" readonly rows="8" placeholder="Waiting for messages..."></textarea>
+            <span class="try-spinner" id="recv-spin" aria-hidden="true"></span>
+          </div>
+        </div>
       </div>
       <p class="try-hint" id="recv-state" role="status"></p>
-      <ul class="try-messages" id="recv-out"></ul>
     </div>
 
     <div class="try-card">
@@ -185,7 +214,7 @@
 
 <footer class="site-footer"><div class="inner"><nav aria-label="Footer"><ul><li><a href="/free-public-apis">Free public REST APIs</a></li><li><a href="/free-public-mcp-server">Free MCP server</a></li><li><a href="/custom-apis">Custom APIs</a></li><li><a href="/ai-sense-posts">Posts</a></li><li><a href="/about">About</a></li><li><a href="/contact-us">Contact us</a></li><li><a href="/terms">Terms of Service</a></li><li><a href="/privacy">Privacy</a></li></ul></nav><address><strong>AI SENSE AS</strong><br>Postboks 1202 Vika<br>0110 Oslo<br>Norway</address><p>Free public tools and custom technology. Copyright 2026 AI SENSE AS</p></div></footer>
 
-<script type="module" src="/assets/try-aamio.js?v=20261127"></script>
+<script type="module" src="/assets/try-aamio.js?v=20261213"></script>
 <script>
   // If the module never ran, say so instead of leaving "Loading" on screen.
   setTimeout(function () {

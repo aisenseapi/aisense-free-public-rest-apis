@@ -443,7 +443,11 @@ function startCountdown(expireAt) {
   const tick = () => {
     const left = Math.max(0, Math.round(expireAt - Date.now() / 1000));
     $("recv-left").textContent = left > 0 ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")} left` : "expired";
-    if (left === 0) clearInterval(countdown);
+    if (left === 0) {
+      clearInterval(countdown);
+      // The time is up before the next read says so: the spinner stops with the clock.
+      if (mine && !mine.ended) { mine.ended = true; inboxState("ended"); }
+    }
   };
   tick();
   countdown = setInterval(tick, 1000);
@@ -473,69 +477,86 @@ async function drawQr(w) {
   }
 }
 
-function messageItem(message) {
-  const item = document.createElement("li");
-  const meta = document.createElement("div");
-  meta.className = "try-message-meta";
-  const who = document.createElement("span");
+// One message as lines of the inbox: when, from whom, whether the signature held and how much work came with it,
+// then the text. Everything is set as text: what arrives is from whoever holds the address.
+function messageText(message) {
   const when = message.at ? new Date(message.at * 1000).toLocaleTimeString() : "now";
-  who.textContent = `${when}, from ${message.from ? short(message.from) : "an unsigned writer"}`;
-  const badge = document.createElement("span");
   const pow = `pow ${message.met?.pow ?? 0}`;
-  if (!message.from) {
-    badge.className = "try-badge is-expected";
-    badge.textContent = `unsigned, ${pow}`;
-  } else if (message.verified) {
-    badge.className = "try-badge";
-    badge.textContent = `verified, ${pow}`;
-  } else {
-    badge.className = "try-badge is-bad";
-    badge.textContent = `signature not verified, ${pow}`;
-  }
-  meta.append(who, badge);
-  const text = document.createElement("p");
-  text.className = "try-message-text";
-  text.textContent = clip(textOf(message), 280);
-  item.append(meta, text);
-  return item;
+  const who = !message.from ? `an unsigned writer (unsigned, ${pow})`
+    : message.verified ? `${short(message.from)} (verified, ${pow})`
+    : `${short(message.from)} (signature not verified, ${pow})`;
+  return `${when}, from ${who}\n${clip(textOf(message), 280)}`;
+}
+
+// The inbox listens until it ends: the spinner says so, in the middle while nothing has come, in the corner after.
+function inboxState(state) {
+  const box = $("recv-inbox");
+  box.dataset.state = state;
+  box.dataset.empty = String($("recv-out").value === "");
+  if (state === "ended" && $("recv-out").value === "") $("recv-out").placeholder = "The inbox has ended.";
 }
 
 async function listenTo(session) {
-  const list = $("recv-out");
+  const area = $("recv-out");
+  let count = 0;
   try {
     for await (const message of session.client.listen(session.inbox, { wait: 25, signal: session.stop.signal })) {
       if (mine !== session) return;
-      list.prepend(messageItem(message));
-      const count = list.children.length;
-      setText($("recv-state"), `${count} ${count === 1 ? "message has" : "messages have"} arrived. The newest is on top.`);
+      area.value = area.value ? `${area.value}\n----------\n${messageText(message)}` : messageText(message);
+      area.scrollTop = area.scrollHeight;
+      count++;
+      inboxState("listening");
+      setText($("recv-state"), `${count} ${count === 1 ? "message has" : "messages have"} arrived. The newest is at the bottom.`);
     }
   } catch (error) {
     if (session.stop.signal.aborted || mine !== session) return;
     const expired = error instanceof AamioError && error.status === 410;
+    session.ended = true;
+    inboxState("ended");
     setText($("recv-state"), expired ? "The inbox has expired. Open a new one to go on." : "Stopped listening. " + describe(error), expired ? "" : "is-bad");
   }
 }
 
-$("recv-open").addEventListener("click", exclusive(async () => {
+// An inbox that still listens is not thrown away on one click: a new one closes it, and what is written to it after
+// that is lost (Admin, 13 December 2026: "da mister man den gamle og det blir surr").
+const listening = () => Boolean(mine && !mine.ended && Date.now() / 1000 < mine.inbox.expireAt);
+
+const openNew = exclusive(async () => {
+  $("recv-confirm").hidden = true;
   if (mine) {
     mine.stop.abort();
     mine.client.close(mine.inbox).catch(() => {});
     mine = null;
   }
   clearInterval(countdown);
-  $("recv-out").replaceChildren();
+  $("recv-out").value = "";
+  $("recv-out").placeholder = "Waiting for messages...";
   const client = new Aamio({ keys: Keys.generate() });
   const inbox = await openInbox(600, { signedOnly: false, gate: { advise: { pow: { bits: 16 } } } });
-  mine = { client, inbox, stop: new AbortController() };
+  mine = { client, inbox, stop: new AbortController(), ended: false };
   $("recv-w").textContent = inbox.w;
   $("recv-box").hidden = false;
+  inboxState("listening");
   $("recv-open").textContent = "Open a new inbox";
   setText($("recv-state"), `Waiting for messages. Anyone with the address can write, and 16 bits of work are asked for but not required. This tab signs with the key ${short(client.keys.public)}`);
   startCountdown(inbox.expireAt);
   renderCode();
   drawQr(inbox.w);
   listenTo(mine);
-}, (error) => setText($("recv-state"), "Stopped. " + describe(error), "is-bad")));
+}, (error) => {
+  // The old inbox is closed by now: an address that no longer listens is not left on the page.
+  if (!mine) $("recv-box").hidden = true;
+  setText($("recv-state"), "Stopped. " + describe(error), "is-bad");
+});
+
+$("recv-open").addEventListener("click", () => {
+  if (!listening()) { openNew(); return; }
+  $("recv-confirm-w").textContent = mine.inbox.w;
+  $("recv-confirm").hidden = false;
+  $("recv-confirm-no").focus();
+});
+$("recv-confirm-yes").addEventListener("click", () => openNew());
+$("recv-confirm-no").addEventListener("click", () => { $("recv-confirm").hidden = true; $("recv-open").focus(); });
 
 $("recv-copy").addEventListener("click", async () => {
   try {
