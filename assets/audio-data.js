@@ -5,6 +5,20 @@
   const MAX_BYTES = 128;
   const MAX_SECONDS = 40;
   const MAX_WAV_BYTES = 8 * 1024 * 1024;
+  const METHODS = {
+    fsk: { label: 'Frequency hopping', audible: '800-3,000 Hz', high: '14-16.2 kHz', ultrasound: '18-20.2 kHz',
+      help: 'Hopping tones carry text or bytes with error correction and a checksum.', minimum: 1 },
+    chirp: { label: 'Chirp spread spectrum', audible: '1,200-2,800 Hz', high: '14.3-15.9 kHz', ultrasound: '18.3-19.9 kHz',
+      help: 'Sweeps carry text or bytes with a checksum. Record the starting sweeps for timing.', minimum: .5 },
+    ook: { label: 'Binary on/off', audible: '600 Hz', high: '13.6 kHz', ultrasound: '20.4 kHz',
+      help: 'One tone switches on and off to carry text or bytes with a checksum.', minimum: .45 },
+    afsk: { label: 'Two-tone modem', audible: '1,200 / 2,200 Hz', high: '14.4 / 15.4 kHz', ultrasound: '18.4 / 19.4 kHz',
+      help: 'Two pitches alternate to carry text or bytes with a checksum.', minimum: .4 },
+    morse: { label: 'Morse code', audible: '600 Hz', high: '13.6 kHz', ultrasound: '20.4 kHz', textOnly: true,
+      help: 'Dots and dashes carry text in uppercase. No checksum. Use one space between words and keep the sound under 40 seconds.', minimum: .035 },
+    dtmf: { label: 'Keypad tones', audible: '697-1,633 Hz', high: '13.897-14.833 kHz', ultrasound: '18.597-19.533 kHz', textOnly: true,
+      help: 'Send a keypad sequence using 0-9, A-D, * or # without spaces. Each key plays two tones. No checksum.', minimum: .04 }
+  };
 
   function inputBytes(value, encoding) {
     if (encoding === 'utf8') return new TextEncoder().encode(value);
@@ -54,7 +68,9 @@
   if (!lab) return;
   const byId = id => document.getElementById(id);
   const status = byId('audio-status');
+  const method = byId('audio-method');
   const mode = byId('audio-mode');
+  const encoding = byId('audio-input-encoding');
   const output = byId('audio-output');
   const urls = new Set();
   const controllers = new Set();
@@ -72,6 +88,7 @@
   function setBusy(value) {
     busy = value;
     for (const control of lab.querySelectorAll('[data-idle-control]')) control.disabled = value;
+    if (encoding) encoding.disabled = value || !!METHODS[method.value].textOnly;
   }
   function errorText(error) {
     if (error.name === 'NotAllowedError') return 'Microphone access was denied. Allow it in your browser settings or upload a WAV recording.';
@@ -105,23 +122,37 @@
   }
 
   function updateModeNote() {
-    byId('audio-mode-note').textContent = mode.value === 'ultrasound'
-      ? '18.0-20.2 kHz. Experimental near-ultrasound. Some people can hear it, and many speakers or microphones cannot carry it. Try audible mode first.'
-      : mode.value === 'high'
-      ? '14.0-16.2 kHz. Many people can still hear this experimental band, and some microphones filter it out. Try audible mode first.'
-      : mode.value === 'auto'
-        ? 'Detect any of the three modes. Start with audible tones for the first test on a new pair of devices.'
-        : 'A short sequence of digital tones. Start at moderate volume with the devices close together.';
+    const selected = METHODS[method.value];
+    const band = mode.value === 'auto'
+      ? 'Auto checks all three bands for this method only.'
+      : selected[mode.value] + (mode.value === 'audible'
+        ? '. Start at moderate volume.'
+        : ' (experimental). Some people can hear it and some devices filter it out. Try audible first.');
+    byId('audio-mode-note').textContent = selected.help + ' ' + band;
   }
-  mode.addEventListener('change', updateModeNote);
   updateModeNote();
 
   if (lab.dataset.audioTool === 'encode') {
     const form = byId('audio-encode-form');
     const data = byId('audio-data');
-    const encoding = byId('audio-input-encoding');
     const count = byId('audio-byte-count');
     const player = byId('audio-player');
+    const keypad = byId('audio-keypad');
+    // Preserve the draft when switching to and from a keypad-only message.
+    let alternateDraft = method.value === 'dtmf' ? data.defaultValue : '12#';
+    let previousEncoding = encoding.value;
+    function syncEncoding() {
+      const textOnly = !!METHODS[method.value].textOnly;
+      byId('audio-encoding-field').hidden = textOnly;
+      encoding.value = textOnly ? 'utf8' : previousEncoding;
+      encoding.disabled = busy || textOnly;
+      const keys = method.value === 'dtmf';
+      keypad.hidden = !keys;
+      lab.dataset.keypad = String(keys);
+      data.rows = keys ? 1 : 3;
+      byId('audio-data-label').textContent = keys ? 'Keypad sequence' : encoding.value === 'base64' ? 'Base64 data' : 'Message';
+    }
+    syncEncoding();
     function updateCount() {
       try {
         const length = inputBytes(data.value, encoding.value).length;
@@ -137,8 +168,24 @@
       say('The input changed. Create a new sound before sending it.');
     }
     data.addEventListener('input', inputChanged);
-    encoding.addEventListener('change', inputChanged);
-    mode.addEventListener('change', inputChanged);
+    keypad.addEventListener('click', event => {
+      const key = event.target.dataset.key;
+      if (busy || keypad.hidden || !key) return;
+      if (key === 'clear') data.value = '';
+      else if (key === 'delete') data.value = data.value.slice(0, -1);
+      else if (data.value.length < MAX_BYTES) data.value += key;
+      data.scrollTop = data.scrollHeight;
+      inputChanged();
+    });
+    encoding.addEventListener('change', () => { previousEncoding = encoding.value; syncEncoding(); inputChanged(); });
+    method.addEventListener('change', () => {
+      const wasKeypad = !keypad.hidden;
+      if (wasKeypad !== (method.value === 'dtmf')) [data.value, alternateDraft] = [alternateDraft, data.value];
+      updateModeNote();
+      syncEncoding();
+      inputChanged();
+    });
+    mode.addEventListener('change', () => { updateModeNote(); inputChanged(); });
     updateCount();
     player.addEventListener('play', () => { lab.dataset.playing = 'true'; });
     for (const event of ['pause', 'ended', 'error']) player.addEventListener(event, () => { lab.dataset.playing = 'false'; });
@@ -148,16 +195,26 @@
       try {
         const length = inputBytes(data.value, encoding.value).length;
         if (!length || length > MAX_BYTES) throw new Error('Enter 1 to 128 bytes. Accented letters and emoji can use more than one byte.');
+        if (method.value === 'morse' && (data.value.trim() !== data.value || /  |[^\S ]/.test(data.value))) {
+          throw new Error('For Morse, use one space between words and none at the beginning or end.');
+        }
+        if (method.value === 'dtmf' && /[^0-9A-D*#]/.test(data.value)) {
+          throw new Error('Use only 0-9, uppercase A-D, * and # without spaces. Try 12#.');
+        }
         setBusy(true); player.pause(); output.hidden = true; revokeUrls();
         say('Turning ' + length + ' bytes into sound...');
-        const blob = await request('audio_encode', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'audio/wav' }, body: JSON.stringify({ data: data.value, input_encoding: encoding.value, mode: mode.value }) }, 'wav');
+        const body = { data: data.value, input_encoding: encoding.value, mode: mode.value };
+        if (method.value !== 'fsk') body.method = method.value;
+        const blob = await request('audio_encode', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'audio/wav' }, body: JSON.stringify(body) }, 'wav');
         if (disposed) return;
         const url = blobUrl(blob);
         player.src = url;
         byId('audio-download').href = url;
-        byId('audio-result-meta').textContent = length + ' bytes encoded. ' + (mode.value === 'ultrasound' ? 'Ultrasound (experimental).' : mode.value === 'high' ? 'High (experimental).' : 'Audible mode.');
+        const selected = METHODS[method.value];
+        byId('audio-result-meta').textContent = selected.label + ' · ' + selected[mode.value] +
+          (selected.textOnly ? ' · No checksum.' : ' · ' + length + ' bytes encoded.');
         output.hidden = false;
-        say('Sound ready. Start listening on the receiving device, then press Play below.');
+        say('Sound ready. Choose ' + METHODS[method.value].label + ' on the receiver and start listening before you press Play.');
       } catch (error) { if (!disposed) say(errorText(error), true); }
       finally { if (!disposed) setBusy(false); }
     });
@@ -169,6 +226,16 @@
     const progress = byId('audio-progress');
     const elapsed = byId('audio-elapsed');
     const file = byId('audio-file');
+    function receiveSettingsChanged() {
+      updateModeNote();
+      if (!output.hidden) {
+        output.hidden = true;
+        revokeUrls();
+        say('Settings changed. Listen again or decode a file with the new settings.');
+      }
+    }
+    method.addEventListener('change', receiveSettingsChanged);
+    mode.addEventListener('change', receiveSettingsChanged);
 
     async function closeCapture(capture) {
       if (!capture) return;
@@ -204,17 +271,23 @@
       say('Checking the recording for a complete message...');
       try {
         validateFile(blob);
-        const result = await request('audio_decode/' + mode.value, { method: 'POST', headers: { 'Content-Type': 'audio/wav', Accept: 'application/json' }, body: blob });
+        const path = 'audio_decode/' + mode.value + (method.value === 'fsk' ? '' : '/' + method.value);
+        const result = await request(path, { method: 'POST', headers: { 'Content-Type': 'audio/wav', Accept: 'application/json' }, body: blob });
         if (disposed || epoch !== cancelEpoch) return;
         if (typeof result.data_base64 !== 'string' || !Number.isInteger(result.byte_length) || result.byte_length < 1 || result.byte_length > MAX_BYTES) throw new Error('The service returned an unexpected decode result.');
+        const selected = METHODS[method.value];
+        if (method.value !== 'fsk' && (result.method !== method.value || result.integrity !== (selected.textOnly ? 'none' : 'crc32'))) {
+          throw new Error('The recording did not match the selected method.');
+        }
         const bytes = inputBytes(result.data_base64, 'base64');
         if (bytes.length !== result.byte_length) throw new Error('The decoded byte count does not match the result.');
         byId('audio-result-text').textContent = typeof result.text === 'string' ? result.text : 'Binary data received. Download the bytes or copy the Base64 below.';
         byId('audio-result-base64').textContent = result.data_base64;
-        byId('audio-result-meta').textContent = bytes.length + ' bytes received. Mode: ' + String(result.mode || 'unknown') + '. Integrity check passed.';
+        byId('audio-result-meta').textContent = selected.label + ' · ' + String(result.mode || 'unknown') +
+          (selected.textOnly ? ' · No checksum. Check the transcription against the original.' : ' · ' + bytes.length + ' bytes received. Integrity check passed.');
         byId('audio-bytes-download').href = blobUrl(new Blob([bytes], { type: 'application/octet-stream' }));
         output.hidden = false;
-        say('Message received. The text below came from the sound.');
+        say(selected.textOnly ? 'Transcription ready. Noise can change the result.' : 'Message received. The data below came from the sound.');
       } catch (error) { if (!disposed && epoch === cancelEpoch) say(errorText(error), true); }
       finally { if (!disposed && epoch === cancelEpoch) setBusy(false); }
     }
@@ -262,12 +335,15 @@
         catch (_) { capture.context = new AudioContextClass(); }
         await capture.context.resume();
         if (!capture.context.audioWorklet) throw new Error('AudioWorklet is unavailable. Use a current browser or upload a WAV file.');
-        await capture.context.audioWorklet.addModule('/assets/audio-capture-worklet.js?v=20261107a');
+        await capture.context.audioWorklet.addModule('/assets/audio-capture-worklet.js?v=20261215a');
         if (disposed || epoch !== cancelEpoch) { await closeCapture(capture); return; }
         capture.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false }, video: false });
         if (disposed || epoch !== cancelEpoch) { await closeCapture(capture); return; }
         if (![44100, 48000].includes(capture.context.sampleRate)) throw new Error('This audio device does not provide 44.1 or 48 kHz. Upload a compatible WAV file instead.');
-        capture.node = new AudioWorkletNode(capture.context, 'audio-data-capture', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
+        capture.node = new AudioWorkletNode(capture.context, 'audio-data-capture', {
+          numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1],
+          processorOptions: { method: method.value, mode: mode.value }
+        });
         capture.node.port.onmessage = event => {
           if (event.data.stopped) { if (capture.finish) capture.finish(); return; }
           if (event.data.limit) { capture.limitReached = true; if (recorder === capture) finishCapture(); return; }
@@ -280,7 +356,7 @@
           progress.value = seconds;
           elapsed.textContent = seconds.toFixed(1) + ' / 40 s';
           if (seconds >= MAX_SECONDS) finishCapture();
-          else if (capture.autoStop && event.data.toneSamples >= capture.context.sampleRate &&
+          else if (capture.autoStop && event.data.toneSamples >= capture.context.sampleRate * METHODS[method.value].minimum &&
             capture.samples - event.data.lastToneSample >= capture.context.sampleRate * 1.2) finishCapture();
         };
         capture.node.onprocessorerror = () => { cancelCapture().then(() => say('Audio capture stopped unexpectedly. Try again or upload a WAV file.', true)); };
@@ -319,6 +395,7 @@
   window.addEventListener('pageshow', event => {
     if (event.persisted) {
       disposed = false; busy = false; setBusy(false); output.hidden = true; lab.dataset.playing = 'false';
+      updateModeNote();
       for (const id of ['audio-stop', 'audio-cancel']) if (byId(id)) byId(id).disabled = true;
       if (byId('audio-level')) byId('audio-level').value = 0;
       say('Ready for a new message.');

@@ -328,7 +328,7 @@ Response: { "input": "1700000000123", "detected": "unix_ms", "timestamp": 170000
 <!-- TRANSFORM -->
 <section id="audio" aria-labelledby="audio-heading">
 <h2 id="audio-heading">Audio</h2>
-<p>Send a short text or up to 128 bytes between a speaker and a microphone. The sender turns the data into modem-like tones. The receiver records the sound and checks the message checksum before displaying it.</p>
+<p>Send a short text or up to 128 bytes between a speaker and a microphone. Choose the same method on both devices. Start listening before playing the entire sound.</p>
 <div class="related-api-grid">
 <a href="/free-public-api-audio-encode-api-endpoint"><strong>Audio encode</strong><span>Type a message, create a WAV and play it on this device.</span></a>
 <a href="/free-public-api-audio-decode-api-endpoint"><strong>Audio decode</strong><span>Listen on another PC or phone, or upload a WAV recording.</span></a>
@@ -337,14 +337,15 @@ Response: { "input": "1700000000123", "detected": "unix_ms", "timestamp": 170000
 <a href="/free-public-api-midi-decode-api-endpoint"><strong>MIDI decode</strong><span>A MIDI file read as JSON, every note in seconds.</span></a>
 <a href="/free-public-api-audio-render-api-endpoint"><strong>Audio render</strong><span>Notes, a MIDI file or an Amiga MOD module played as a WAV.</span></a>
 </div>
-<p>Both Try pages use the API. Start listening before playing the sound, then stop and decode the recording. Audible tones from 800 to 3000 Hz are the default. The experimental high mode uses twelve tones from 14.0 to 16.2 kHz, and the experimental ultrasound mode twelve tones from 18.0 to 20.2 kHz. Every symbol hops between three tone sets, so room echo is ignored, and Reed-Solomon repairs damaged bytes. Both high modes depend on the speakers and microphone and may still be audible. This is unencrypted data transfer, not speech transcription.</p>
+<p>Use <code>fsk</code> (the default) for frequency hopping with error correction, <code>chirp</code> for frequency sweeps, <code>ook</code> for a single tone keyed on and off or <code>afsk</code> for two alternating tones. All four send bytes with a checksum. For text, try <code>morse</code> for dots and dashes or <code>dtmf</code> for keypad tones. These two have no checksum.</p>
+<p>Choose <code>audible</code> first. The experimental <code>high</code> and <code>ultrasound</code> bands can still be audible, and some speakers and microphones filter them out. On receive, <code>auto</code> finds the band for the selected method. Both Try pages use the API. The sound itself is unencrypted.</p>
 <pre><code>POST /services/v1/audio_encode
-{"data":"Hello","mode":"audible"}
+{"data":"Hello","mode":"audible","method":"chirp"}
 
-POST /services/v1/audio_decode
+POST /services/v1/audio_decode/auto/chirp
 Content-Type: audio/wav
 [PCM16 WAV bytes]</code></pre>
-<p>Recordings can be mono or stereo at 44100 or 48000 Hz, up to 40 seconds and 8 MiB. The API processes them without keeping their content. <code>data_base64</code> always preserves the decoded bytes. <code>text</code> is null when those bytes are not valid UTF-8.</p>
+<p>Recordings can be mono or stereo at 44100 or 48000 Hz, up to 40 seconds and 8 MiB. The API processes them without keeping their content. <code>data_base64</code> contains the decoded bytes. <code>text</code> is null when those bytes are not valid UTF-8. Morse decodes to uppercase.</p>
 <p>Music has three endpoints. MIDI encode turns notes written as text, such as <code>C4:4,E4:8,G4:8</code>, into a Standard MIDI File. MIDI decode reads a MIDI file back as JSON, every note with its start and length in seconds. Audio render plays notes, a MIDI file or an Amiga ProTracker module as a WAV of up to 180 seconds. None of them stores what it is sent.</p>
 <pre><code>GET /services/v1/audio_render/C4:4,E4:8,G4:8,R:4,C4+E4+G4:2</code></pre>
 </section>
@@ -1259,9 +1260,9 @@ response = client.chat.completions.create(
 <tr><td>Random</td><td><code>/guid</code></td><td>GET</td><td><code>guid</code></td></tr>
 <tr><td>Random</td><td><code>/password[/{length}]</code></td><td>GET</td><td><code>password</code>, <code>password_length</code></td></tr>
 <tr><td>Random</td><td><code>/passphrase[/{groups}]</code></td><td>GET</td><td><code>passphrase</code>, <code>groups</code>, <code>length</code>, <code>entropy_bits</code></td></tr>
-<tr><td>Audio</td><td><code>/audio_encode</code></td><td>POST</td><td>WAV audio, or <code>audio_base64</code> and metadata</td></tr>
+<tr><td>Audio</td><td><code>/audio_encode</code></td><td>POST</td><td>WAV audio, or <code>audio_base64</code> and metadata including <code>method</code> and <code>integrity</code> for methods other than FSK</td></tr>
 <tr><td>Audio</td><td><code>/spell/{text}[/{voice}[/{case}[/{space}[/{speed}]]]]</code></td><td>GET, POST</td><td>WAV, or <code>audio_base64</code>, <code>mime_type</code>, <code>voice</code>, <code>characters</code>, <code>case</code>, <code>space</code>, <code>speed</code>, <code>skipped</code>, <code>duration_seconds</code>, <code>sample_rate</code>, <code>voices</code> with JSON Accept</td></tr>
-<tr><td>Audio</td><td><code>/audio_decode[/{mode}]</code></td><td>POST</td><td><code>data_base64</code>, <code>byte_length</code>, <code>text</code>, <code>mode</code>, <code>protocol</code>, <code>corrected_bits</code>, <code>sample_rate</code>, <code>duration_seconds</code></td></tr>
+<tr><td>Audio</td><td><code>/audio_decode[/{mode}[/{method}]]</code></td><td>POST</td><td><code>data_base64</code>, <code>byte_length</code>, <code>text</code>, <code>mode</code>, <code>protocol</code>, <code>corrected_bits</code>, <code>sample_rate</code>, <code>duration_seconds</code>. Methods other than FSK add <code>method</code> and <code>integrity</code></td></tr>
 <tr><td>Audio</td><td><code>/midi_encode/{notes}[/{tempo}[/{program}]]</code></td><td>GET, POST</td><td>MIDI file, or <code>midi_base64</code>, <code>mime_type</code>, <code>bytes</code>, <code>tracks</code>, <code>notes</code>, <code>tempo</code>, <code>program</code>, <code>program_name</code>, <code>beats</code>, <code>duration_seconds</code> with JSON Accept</td></tr>
 <tr><td>Audio</td><td><code>/midi_decode</code></td><td>POST</td><td><code>format</code>, <code>tracks</code>, <code>timing</code>, <code>duration_seconds</code>, <code>tempos</code>, <code>time_signatures</code>, <code>key_signatures</code>, <code>track_names</code>, <code>programs</code>, <code>note_count</code>, <code>notes_listed</code>, <code>truncated</code>, <code>notes</code></td></tr>
 <tr><td>Audio</td><td><code>/audio_render/{notes}[/{tempo}[/{program}]]</code></td><td>GET, POST</td><td>WAV, or <code>audio_base64</code>, <code>mime_type</code>, <code>input</code>, <code>title</code>, <code>notes</code>, <code>channels</code>, <code>duration_seconds</code>, <code>sample_rate</code>, <code>truncated</code> with JSON Accept</td></tr>
