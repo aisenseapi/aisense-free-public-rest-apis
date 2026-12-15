@@ -516,14 +516,22 @@ class AISenseAPI:
         """Decode a JWT. Response key: ``decoded_payload``."""
         return self._post("/jwt_decode", {"data": token, "secret": secret})
 
-    def audio_encode(self, data: str, input_encoding: str = "utf8", mode: str = "audible") -> dict:
-        """Encode 1..128 bytes. Returns audio_base64 (PCM16 WAV) and metadata."""
-        return self._request("/audio_encode", "POST", {"data": data, "input_encoding": input_encoding, "mode": mode},
-                             extra_headers={"Accept": "application/json"})
+    def audio_encode(self, data: str, input_encoding: str = "utf8", mode: str = "audible",
+                     method: Optional[str] = None) -> dict:
+        """Return audio_base64 (WAV) and metadata for 1..128 bytes.
+        Choose fsk (default), chirp, ook or afsk for bytes, morse or dtmf for text.
+        """
+        body = {"data": data, "input_encoding": input_encoding, "mode": mode}
+        if method is not None:
+            body["method"] = method
+        return self._request("/audio_encode", "POST", body, extra_headers={"Accept": "application/json"})
 
-    def audio_decode(self, file: Union[bytes, bytearray, str], mode: str = "auto") -> dict:
-        """Decode a PCM16 WAV file or bytes. Returns data_base64 and text or null."""
-        return self._upload("/audio_decode", file, {"mode": mode})
+    def audio_decode(self, file: Union[bytes, bytearray, str], mode: str = "auto",
+                     method: Optional[str] = None) -> dict:
+        """Decode PCM16 WAV with the sender's method. Auto selects the band only.
+        Morse and DTMF return text without a checksum.
+        """
+        return self._upload("/audio_decode", file, {"mode": mode, "method": method})
 
     def spell(self, text: str, voice: Optional[str] = None, case: Optional[str] = None,
               space: Optional[str] = None, speed: Optional[float] = None) -> dict:

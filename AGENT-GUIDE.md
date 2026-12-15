@@ -1,6 +1,6 @@
 # AI SENSE Agent Guide
 
-Resource version 1.8.24
+Resource version 1.8.25
 
 MCP endpoint: https://aisenseapi.com/mcp
 
@@ -26,7 +26,7 @@ This public server needs no account, API key or authentication header. Its tools
 | A public name for an address, for a day | Temporary DNS Name | A DNS record only: no tunnel, no hosting, no certificate |
 | Encode, hash, a random value, a time format, HTML to Markdown and back, a barcode | Utility tools | Computed on request, nothing stored |
 | The next times a cron expression fires | next_cron_times | Times only. schedule_webhook is what calls a URL on a schedule |
-| Send a short message as datatones, or recover it from a WAV recording | encode_audio / decode_audio | 128 bytes maximum. Unencrypted, hardware-dependent acoustic transfer |
+| Send bytes, Morse text or keypad tones as sound, or read it from a WAV recording | encode_audio / decode_audio | 128 bytes maximum. Unencrypted, hardware-dependent acoustic transfer |
 | Blink a short text with a screen, a lamp or shades, or read it back from a camera or a light sensor | encode_blink / decode_blink | 128 bytes in Morse timing. Bits, on and off lengths or levels in. Nothing stored |
 | Spell a code or a name out loud as a WAV | spell_audio | Letters, digits and spaces only. 64 characters through MCP, 256 through REST |
 | Make or read a MIDI file, or hear notes, a MIDI file or a MOD module | create_midi / read_midi / render_audio | Notes as text such as C4:4,E4:8. At most 180 seconds of sound, a WAV of at most 7,938,044 bytes. Over 4 MiB it comes as a Storage link for 24 hours |
@@ -76,9 +76,9 @@ Catalog size: 89 MCP tools.
 - `update_dns_name` - Move a name to another address without moving its expiry.
 - `delete_dns_name` - Remove a name before it expires.
 - `encode_data` - Encode text as Base64, Base64url, Base32, Base58 or hex, as URL percent-encoding, as HTML entities or as Morse code, or decode it.
-- `encode_audio` - Encode up to 128 bytes as audible or experimental high-frequency datatones in a WAV audio block.
+- `encode_audio` - Encode up to 128 bytes as a WAV audio block with fsk, chirp, ook, afsk, morse or dtmf.
 - `spell_audio` - Spell text as a spoken WAV, one recorded clip per letter and digit, in one of two voices.
-- `decode_audio` - Recover a checksum-verified message from a PCM16 WAV recording.
+- `decode_audio` - Read a PCM16 WAV with the sender's method. Morse and DTMF have no checksum.
 - `encode_blink` - Turn up to 128 bytes of text into an on and off signal in Morse timing, as bits and timing.
 - `decode_blink` - Read Morse back from bits, on and off lengths, or the levels a camera or a light sensor recorded.
 - `create_midi` - Make a MIDI file from notes written as text, such as C4:4,E4:8,G4:8.
@@ -407,43 +407,55 @@ To trace a PNG or JPEG logo, use `operation` set to `vectorize` with the same in
 
 ## Data over sound
 
-`encode_audio` takes `data`, optional `input_encoding` (`utf8` by default, or
-`base64` for binary bytes), and optional `mode` (`audible` by default, or the
-experimental `high` or `ultrasound`). The input is 1 to 128 bytes after
-decoding Base64. It returns a PCM16 WAV in the aisense-audio-v2 format as an
-MCP audio block, with small structured metadata. It does not store a file or
-play sound without the client's action.
+Use the same `method` at both ends. The default is `fsk`. Choose the
+frequency band separately with `mode`. Start with `audible`. The experimental
+`high` and `ultrasound` bands can still be audible or filtered out by devices.
+On receive, `auto` tries the three bands for the selected method only. Give
+the known band when possible. All attempts share one decoding time limit.
 
-`decode_audio` takes `storage_id`, with optional `mode` (`auto`, `audible`,
-`high` or `ultrasound`). Upload a WAV through REST Storage and pass its
-`storage_id`. Even a short recording exceeds the MCP inline request limit.
-This input is limited to 4 MiB and must be an ordinary 24-hour object without
-a download limit. No storage lifetime is extended. The decoder reads PCM16 WAV
-at 44100 or 48000 Hz, mono or stereo, at most 40 seconds. It returns
-`data_base64`, `byte_length`, `text` when the bytes are valid UTF-8 (otherwise
-null), `mode`, `protocol`, `corrected_bits`, `sample_rate` and
-`duration_seconds`. A failed checksum yields an error rather than a guessed
-message.
+| Method | Use it for | Integrity |
+| --- | --- | --- |
+| `fsk` | Default frequency-hopping tones, aisense-audio-v2. The receiver also reads v1, with an explicit band required for older high or ultrasound recordings. | Reed-Solomon correction and CRC32 on v2 |
+| `chirp` | Data in frequency sweeps. Timing markers let the receiver adjust for clock drift. | CRC32 |
+| `ook` | Binary data with a single tone keyed on and off using Manchester coding. | CRC32 |
+| `afsk` | Binary data as two alternating frequencies at 100 bits per second. | CRC32 |
+| `dtmf` | Keypad tones for digits, A to D, * and #. Only the audible band uses the standard frequencies. | No checksum |
+| `morse` | Text only, with dots of 60 ms and dashes of 180 ms. Use single spaces between words. | No checksum |
 
-REST uses `POST /services/v1/audio_encode` with the same encode JSON and returns
-`audio/wav`. `Accept: application/json` requests `audio_base64` and metadata
-instead. Send a WAV body to `POST /services/v1/audio_decode` to detect any of
-the three modes, or append `/audible`, `/high` or `/ultrasound`. Raw and
-multipart recordings are limited to 8 MiB. `Accept: application/octet-stream`
-returns the recovered bytes. This reads the AI SENSE audio-v2 format and the
-earlier v1, not speech, arbitrary audio files or other modem protocols.
+`encode_audio` takes `data` and optional `input_encoding` (`utf8` by default
+or `base64` for binary), `method` and `mode`. Send 1 to 128 bytes after
+decoding Base64. DTMF takes UTF-8 keypad text without spaces. Morse requires
+UTF-8 text that fits in 40 seconds of audio.
+Unsupported characters are rejected. Morse decodes to uppercase. Some
+accented letters share a code and decode to a single spelling. Use a method with a checksum
+when exact bytes matter.
+The tool returns a PCM16 WAV in an MCP audio block with structured metadata.
+It does not store the file or start playback.
 
-On the website, start the receiver's microphone, then play the sender's audio
-on the other device. Stop the recording and decode it. Both pages need internet
-access to the API. Their message crosses between the devices as sound. The
-API processes the submitted text or recording without keeping its payload.
-The sound is unencrypted, so a nearby listener may recover the message.
+`decode_audio` takes `storage_id` and optional `method` and `mode` (default
+`auto`). Upload a WAV through REST Storage first. Use an ordinary 24-hour
+object without a download limit, up to 4 MiB. Its lifetime is unchanged.
+The decoder reads mono or stereo PCM16 WAV at 44100 or 48000 Hz, up to
+40 seconds. It returns `data_base64`, `byte_length`, `text` (null for invalid
+UTF-8), `mode`, `protocol`, `corrected_bits`, `sample_rate` and
+`duration_seconds`. For methods other than FSK both tools also return
+`method` and `integrity` (`crc32` for chirp, OOK and AFSK, `none` for Morse
+and DTMF). A failed checksum yields an error. Confirm Morse and DTMF text
+separately before acting on it.
 
-Audible tones lie between 800 and 3000 Hz. The experimental `high` mode uses
-twelve tones from 14.0 to 16.2 kHz and the experimental `ultrasound` mode
-twelve tones from 18.0 to 20.2 kHz. Every symbol hops between three sets of
-four tones, so room echo of the previous symbols is ignored, and Reed-Solomon
-repairs damaged bytes before the CRC check. The high modes depend on the
-speakers and microphone and can still be audible. Use `audible` first. `auto`
-tries all three bands within one shared time limit, and reads the earlier v1
-format only in audible, so choose the known mode to avoid unnecessary scanning.
+For example, call `encode_audio` with
+`{"data":"GATE 7","method":"chirp","mode":"audible"}`. To read a recorded
+copy, call `decode_audio` with
+`{"storage_id":"<WAV storage ID>","method":"chirp","mode":"audible"}`.
+
+REST uses `POST /services/v1/audio_encode` with the same encode JSON and
+returns `audio/wav`. Send `Accept: application/json` for `audio_base64` and
+metadata. Post the WAV to `/services/v1/audio_decode` for FSK or to a path
+such as `/services/v1/audio_decode/auto/chirp` for another method. A multipart
+upload can pass `file`, `mode` and `method`. REST accepts up to 8 MiB and
+returns the recovered bytes with `Accept: application/octet-stream`.
+
+On the website, start the receiver's microphone before playing the sound.
+Both pages use the API. The endpoints process the message and recording
+without retaining them. Sound carries unencrypted data. Anyone nearby can
+record it, and a checksum cannot identify the sender.

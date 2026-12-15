@@ -35,6 +35,11 @@ JSON_POSTS = [
     ("/audio_encode", {"data": "Hello", "input_encoding": "utf8", "mode": "audible"}),
     ("/audio_encode", {"data": "Hello", "input_encoding": "utf8", "mode": "high"}),
     ("/audio_encode", {"data": "Hello", "input_encoding": "utf8", "mode": "ultrasound"}),
+    ("/audio_encode", {"data": "Hi", "input_encoding": "utf8", "mode": "audible", "method": "chirp"}),
+    ("/audio_encode", {"data": "AP8=", "input_encoding": "base64", "mode": "high", "method": "ook"}),
+    ("/audio_encode", {"data": "HÅP", "input_encoding": "utf8", "mode": "ultrasound", "method": "morse"}),
+    ("/audio_encode", {"data": "AP8=", "input_encoding": "base64", "mode": "ultrasound", "method": "afsk"}),
+    ("/audio_encode", {"data": "1#D*", "input_encoding": "utf8", "mode": "audible", "method": "dtmf"}),
     ("/timestamp_convert", {"data": "now", "offset": "+0200"}),
     ("/slugify", {"data": "Blåbær på Ås"}),
     ("/hash_verify", {"data": "Hello", "hash": 4157704578, "algorithm": "crc32"}),
@@ -49,6 +54,11 @@ EXPECTED += [
     ("POST", "/audio_decode", "form", {"mode": "audible"}, "image", None),
     ("POST", "/audio_decode", "form", {"mode": "ultrasound"}, "image", None),
     ("POST", "/audio_decode", "form", {"mode": "auto"}, "image", None),
+    ("POST", "/audio_decode", "form", {"mode": "auto", "method": "chirp"}, "image", None),
+    ("POST", "/audio_decode", "form", {"mode": "high", "method": "ook"}, "image", None),
+    ("POST", "/audio_decode", "form", {"mode": "ultrasound", "method": "morse"}, "image", None),
+    ("POST", "/audio_decode", "form", {"mode": "ultrasound", "method": "afsk"}, "image", None),
+    ("POST", "/audio_decode", "form", {"mode": "auto", "method": "dtmf"}, "image", None),
     ("POST", "/midi_encode", "json", {"data": "C4:4,E4:8", "tempo": 90, "program": 24}, None, None),
     ("POST", "/midi_encode", "json", {"tracks": [{"notes": [{"note": "A4", "start": 0, "duration": 2}]}]}, None, None),
     ("POST", "/midi_decode", "form", {}, "image", None),
@@ -146,6 +156,11 @@ await api.getPassphrase(5)
 await api.audioEncode('Hello')
 await api.audioEncode('Hello', { mode: 'high' })
 await api.audioEncode('Hello', { mode: 'ultrasound' })
+await api.audioEncode('Hi', { method: 'chirp' })
+await api.audioEncode('AP8=', { method: 'ook', mode: 'high', inputEncoding: 'base64' })
+await api.audioEncode('HÅP', { method: 'morse', mode: 'ultrasound' })
+await api.audioEncode('AP8=', { method: 'afsk', mode: 'ultrasound', inputEncoding: 'base64' })
+await api.audioEncode('1#D*', { method: 'dtmf' })
 await api.timestampConvert('now', '+0200')
 await api.slugify('Blåbær på Ås')
 await api.hashVerify('Hello', 4157704578, 'crc32')
@@ -155,6 +170,11 @@ await api.audioDecode(image, 'high')
 await api.audioDecode(image, 'audible')
 await api.audioDecode(image, 'ultrasound')
 await api.audioDecode(image, 'auto')
+await api.audioDecode(image, 'auto', 'chirp')
+await api.audioDecode(image, 'high', 'ook')
+await api.audioDecode(image, 'ultrasound', 'morse')
+await api.audioDecode(image, 'ultrasound', 'afsk')
+await api.audioDecode(image, 'auto', 'dtmf')
 await api.midiEncode('C4:4,E4:8', 90, 24)
 await api.midiEncode([{ notes: [{ note: 'A4', start: 0, duration: 2 }] }])
 await api.midiDecode(image)
@@ -339,6 +359,11 @@ def run_python(base: str, folder: pathlib.Path) -> dict:
     api.audio_encode("Hello")
     api.audio_encode("Hello", mode="high")
     api.audio_encode("Hello", mode="ultrasound")
+    api.audio_encode("Hi", method="chirp")
+    api.audio_encode("AP8=", method="ook", mode="high", input_encoding="base64")
+    api.audio_encode("HÅP", method="morse", mode="ultrasound")
+    api.audio_encode("AP8=", method="afsk", mode="ultrasound", input_encoding="base64")
+    api.audio_encode("1#D*", method="dtmf")
     api.timestamp_convert("now", "+0200")
     api.slugify("Blåbær på Ås")
     api.hash_verify("Hello", 4157704578, "crc32")
@@ -348,6 +373,11 @@ def run_python(base: str, folder: pathlib.Path) -> dict:
     api.audio_decode(IMAGE, "audible")
     api.audio_decode(IMAGE, "ultrasound")
     api.audio_decode(IMAGE, "auto")
+    api.audio_decode(IMAGE, method="chirp")
+    api.audio_decode(IMAGE, "high", "ook")
+    api.audio_decode(IMAGE, "ultrasound", "morse")
+    api.audio_decode(IMAGE, "ultrasound", "afsk")
+    api.audio_decode(IMAGE, method="dtmf")
     api.midi_encode("C4:4,E4:8", 90, 24)
     api.midi_encode([{"notes": [{"note": "A4", "start": 0, "duration": 2}]}])
     api.midi_decode(IMAGE)

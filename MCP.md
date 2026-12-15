@@ -222,9 +222,9 @@ and the body it received.
 | `update_dns_name` | Moves a name to another address without moving its expiry |
 | `delete_dns_name` | Removes a name before it expires |
 | `encode_data` | Encodes text as Base64, base64url, Base32, Base58, hex, URL percent-encoding, HTML entities or Morse code, or decodes it back to text or base64 bytes |
-| `encode_audio` | Turns 1 to 128 bytes into a WAV audio block, audible or experimental high-frequency tones |
+| `encode_audio` | Turns 1 to 128 bytes into a WAV audio block using FSK, chirp, OOK, AFSK, Morse text or DTMF keypad tones. All six offer audible and experimental high-frequency bands |
 | `spell_audio` | Spells text as a spoken WAV, one recorded clip per letter and digit, in one of two voices |
-| `decode_audio` | Recovers checksum-verified data from a PCM16 WAV in ordinary Storage, up to 4 MiB and 40 seconds |
+| `decode_audio` | Reads a PCM16 WAV in ordinary Storage, up to 4 MiB and 40 seconds. Match the sender's `method`. `auto` detects the band. Morse and DTMF have no checksum |
 | `encode_blink` | Turns up to 128 bytes of text into an on and off signal in Morse timing, as bits and run lengths in milliseconds |
 | `decode_blink` | Reads Morse back from bits, on and off lengths, or the levels a camera or a light sensor recorded |
 | `create_midi` | Makes a Standard MIDI File from notes written as text, such as C4:4,E4:8,G4:8 |

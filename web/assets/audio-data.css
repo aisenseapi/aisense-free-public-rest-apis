@@ -12,13 +12,23 @@
 .audio-steps li { padding: .8rem 1rem; background: var(--tint); border: 1px solid var(--hairline); border-radius: 10px; font-size: .9rem; }
 .audio-steps li::before { content: counter(audio-step); counter-increment: audio-step; display: inline-grid; place-items: center; background: var(--accent); color: white; border-radius: 50%; width: 24px; height: 24px; margin-right: .4rem; font-weight: bold; font-size: .8rem; }
 .audio-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin: 1rem 0; }
+.audio-input-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: .3rem; }
+#audio-encoding-field { max-width: calc(50% - .5rem); margin: 1rem 0; }
+.audio-lab select:disabled { cursor: not-allowed; opacity: .72; }
 .audio-field { display: grid; gap: .35rem; min-width: 0; }
 .audio-lab label { font-weight: 600; font-size: .95rem; }
 .audio-lab select, .audio-lab textarea, .audio-lab input[type=file] { width: 100%; max-width: 100%; border: 1px solid var(--border); border-radius: 8px; padding: .7rem .8rem; background: var(--field-bg); color: var(--ink); font: inherit; font-size: 1rem; }
 .audio-lab textarea { min-height: 110px; resize: vertical; }
+.audio-lab[data-keypad="true"] textarea { min-height: 3.2rem; font: 1.15rem var(--mono); letter-spacing: .12em; }
+.audio-keypad { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .45rem; max-width: 24rem; margin: .75rem auto 1.1rem; }
+.audio-keypad button { color: var(--ink); background: var(--field-bg); border: 1px solid var(--border); border-radius: 8px; min-height: 44px; font: 600 1.08rem var(--mono); touch-action: manipulation; }
+.audio-keypad button:nth-child(4n) { color: var(--blue); background: var(--tint); }
+.audio-keypad button[data-key="clear"], .audio-keypad button[data-key="delete"] { grid-column: span 2; font: inherit; font-size: .9rem; }
+.audio-keypad button:hover, .audio-keypad button:focus-visible { border-color: var(--blue); }
+.audio-keypad button:active { background: var(--accent); color: #fff; }
 .audio-lab select:focus-visible, .audio-lab textarea:focus-visible, .audio-lab input:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
 .audio-help, .audio-byte-count { font-size: .87rem; color: var(--muted); margin: .4rem 0 .9rem; }
-.audio-byte-count { text-align: right; font-variant-numeric: tabular-nums; }
+.audio-byte-count { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 .audio-byte-count[data-invalid="true"] { color: var(--bad); }
 .audio-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .7rem; margin: 1rem 0; }
 .audio-lab button { cursor: pointer; }
@@ -38,7 +48,9 @@
 .audio-file-box { border-top: 1px solid var(--border); margin-top: 1.7rem; padding-top: 1rem; }
 .audio-file-box summary { cursor: pointer; font-weight: 600; }
 .audio-file-box .audio-field { margin-top: 1rem; }
-.audio-mode-note { border-left: 3px solid var(--blue); padding-left: .8rem; }
+.audio-mode-note { border-left: 3px solid var(--blue); background: var(--tint); padding: .7rem 1rem; border-radius: 0 8px 8px 0; line-height: 1.5; color: var(--ink); }
+.audio-mode-note:empty { display: none; }
+.audio-lab .audio-mode-note, .audio-lab .audio-status { max-width: none; }
 .audio-auto-option { display: flex; align-items: center; gap: .6rem; line-height: 1.4; }
 .audio-auto-option input { width: 1rem; height: 1rem; flex-shrink: 0; accent-color: var(--blue); }
 .audio-result-meta { font-size: .85rem; color: var(--muted); }
@@ -48,7 +60,8 @@
 @media (max-width: 600px) {
   .audio-lab-head, .audio-lab-body { padding: 1.1rem; }
   .audio-steps { grid-template-columns: 1fr; gap: .4rem; }
-  .audio-fields { grid-template-columns: 1fr; }
+  .audio-fields { grid-template-columns: 1fr; gap: .6rem; }
+  #audio-encoding-field { max-width: none; }
   .audio-lab-head h2 { font-size: 1.25rem; }
   .audio-emblem { gap: 3px; padding: 0; }
   .audio-emblem span { width: 3px; }

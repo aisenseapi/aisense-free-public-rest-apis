@@ -124,6 +124,39 @@ test('worklet hears a weak high tone under louder low room noise, and the noise 
   assert.ok(quiet.toneSamples < 4800);
 });
 
+test('auto-stop sees one Morse dot, on/off bits and a DTMF pair in each band at both sample rates', () => {
+  for (const sampleRate of [44100, 48000]) {
+    let Processor;
+    vm.runInNewContext(fs.readFileSync(path.join(base, 'assets/audio-capture-worklet.js'), 'utf8'), {
+      AudioWorkletProcessor: class { constructor() { this.port = { postMessage() {} }; } },
+      registerProcessor(name, value) { Processor = value; }, Int16Array, Math, sampleRate
+    });
+    function measure(method, mode, hz, other = 0) {
+      const processor = new Processor({ processorOptions: { method, mode } });
+      const duration = method === 'morse' ? .06 : method === 'dtmf' ? .1 : 1.2;
+      for (let i = 0; i < (duration + .05) * sampleRate; i += 128) {
+        const samples = Float32Array.from({ length: 128 }, (_, j) => {
+          const t = (i + j - 113) / sampleRate;
+          if (t < 0 || t >= duration || (method === 'ook' && Math.floor(t * 100) % 2)) return 0;
+          return .17 * (Math.sin(2 * Math.PI * hz * t) + Math.sin(2 * Math.PI * other * t));
+        });
+        processor.process([[samples]]);
+      }
+      return processor.toneSamples / sampleRate;
+    }
+    for (const [band, frequency, offset] of [['audible', 600, 0], ['high', 13600, 13200], ['ultrasound', 20400, 17900]]) {
+      for (const mode of [band, 'auto']) {
+        assert.ok(measure('morse', mode, frequency) >= .035, mode + ' dot');
+        assert.ok(measure('ook', mode, frequency) >= .45, mode + ' on/off');
+        assert.ok(measure('dtmf', mode, offset + 697, offset + 1209) >= .04, mode + ' pair');
+        assert.ok(measure('dtmf', mode, offset + 697) < .04, mode + ' row only');
+      }
+    }
+    assert.equal(measure('morse', 'high', 600), 0);
+    assert.equal(measure('morse', 'audible', 800), 0);
+  }
+});
+
 function browser(direction, fetcher, options = {}) {
   const html = fs.readFileSync(path.join(base, `free-public-api-audio-${direction}-api-endpoint.html`), 'utf8');
   const elements = {};
@@ -133,6 +166,7 @@ function browser(direction, fetcher, options = {}) {
   }
   const idle = [...html.matchAll(/<[^>]*\bid="([^"]+)"[^>]*data-idle-control[^>]*>/g)].map(m => elements[m[1]]);
   const lab = { dataset: { audioTool: direction }, querySelectorAll: () => idle };
+  elements['audio-method'].value = 'fsk';
   elements['audio-mode'].value = direction === 'encode' ? 'audible' : 'auto';
   if (elements['audio-data']) elements['audio-data'].value = 'Hello';
   if (elements['audio-input-encoding']) elements['audio-input-encoding'].value = 'utf8';
@@ -154,7 +188,8 @@ function browser(direction, fetcher, options = {}) {
     createGain() { return { gain: { value: 1 }, connect() {}, disconnect() {} }; }
   }
   class Worklet {
-    constructor() {
+    constructor(context, name, config) {
+      this.options = config.processorOptions;
       this.port = { onmessage: null, postMessage: message => { if (message === 'stop' && this.port.onmessage) this.port.onmessage({ data: { stopped: true } }); }, close() {} };
       nodes.push(this);
     }
@@ -175,6 +210,7 @@ function browser(direction, fetcher, options = {}) {
   return { elements, calls, contexts, nodes, revoked, timers, stream,
     get stopped() { return stopped; }, get micCalls() { return micCalls; },
     fire(id, name = 'click') { return elements[id].listeners[name]({ preventDefault() {} }); },
+    key(key) { return elements['audio-keypad'].listeners.click({ target: { dataset: { key } } }); },
     async event(name, arg = {}) { for (const listener of listeners[name] || []) await listener(arg); },
     emit(samples) { nodes[0].port.onmessage({ data: { pcm: samples, level: .25 } }); }
   };
@@ -211,6 +247,93 @@ test('sender requires action, counts bytes, uses JSON and never auto-plays', asy
   assert.match(page.elements['audio-status'].textContent, /128 bytes/);
   await page.event('pagehide');
   assert.equal(page.revoked.length, 1);
+});
+
+test('new sender methods preserve the chosen band and restore the binary input after text-only methods', async () => {
+  const page = browser('encode', wav);
+  const fields = page.elements;
+  fields['audio-mode'].value = 'ultrasound';
+  fields['audio-input-encoding'].value = 'base64';
+  await page.fire('audio-input-encoding', 'change');
+  for (const method of ['chirp', 'morse', 'dtmf', 'ook', 'afsk']) {
+    const textOnly = ['morse', 'dtmf'].includes(method);
+    fields['audio-method'].value = method;
+    await page.fire('audio-method', 'change');
+    assert.equal(fields['audio-output'].hidden, true);
+    assert.match(fields['audio-mode-note'].textContent, /experimental/);
+    const data = textOnly ? '99' : 'AAECA/8=';
+    fields['audio-data'].value = data;
+    await page.fire('audio-encode-form', 'submit');
+    assert.deepEqual(JSON.parse(page.calls.at(-1).settings.body), {
+      method, mode: 'ultrasound', input_encoding: textOnly ? 'utf8' : 'base64', data
+    });
+    assert.equal(fields['audio-input-encoding'].disabled, textOnly);
+    assert.equal(fields['audio-output'].hidden, false);
+  }
+});
+
+test('keypad accepts taps without auto-playing or submitting, preserves drafts and blocks invalid text', async () => {
+  const page = browser('encode', wav);
+  const fields = page.elements;
+  fields['audio-method'].value = 'dtmf';
+  await page.fire('audio-method', 'change');
+  assert.equal(fields['audio-keypad'].hidden, false);
+  for (const key of ['clear', '0', 'A', '*', 'delete', '#']) page.key(key);
+  assert.equal(fields['audio-data'].value, '0A#');
+  assert.equal(page.calls.length, 0);
+  await page.fire('audio-encode-form', 'submit');
+  assert.equal(JSON.parse(page.calls[0].settings.body).data, '0A#');
+  page.key('B');
+  assert.equal(fields['audio-output'].hidden, true);
+  fields['audio-method'].value = 'morse';
+  await page.fire('audio-method', 'change');
+  assert.equal(fields['audio-data'].value, 'Hello');
+  fields['audio-data'].value = 'A  B';
+  await page.fire('audio-encode-form', 'submit');
+  fields['audio-method'].value = 'dtmf';
+  await page.fire('audio-method', 'change');
+  assert.equal(fields['audio-data'].value, '0A#B');
+  fields['audio-data'].value = '12 A';
+  await page.fire('audio-encode-form', 'submit');
+  assert.equal(page.calls.length, 1);
+});
+
+test('new receiver routes use explicit methods, distinguish unverified text and pass settings to the worklet', async () => {
+  for (const method of ['chirp', 'ook', 'afsk', 'morse', 'dtmf']) {
+    const textOnly = method === 'morse' || method === 'dtmf';
+    const mode = textOnly ? 'auto' : 'high';
+    const page = browser('decode', () => json({
+      method, mode: 'high', integrity: textOnly ? 'none' : 'crc32', data_base64: 'QQ==', byte_length: 1, text: 'A'
+    }));
+    page.elements['audio-method'].value = method;
+    page.elements['audio-mode'].value = mode;
+    await page.fire('audio-method', 'change');
+    await page.fire('audio-listen');
+    assert.equal(page.nodes[0].options.method, method);
+    assert.equal(page.nodes[0].options.mode, mode);
+    page.emit(new Int16Array([1, 2, 3]));
+    await page.fire('audio-stop');
+    assert.equal(page.calls[0].url, 'https://aisenseapi.com/services/v1/audio_decode/' + mode + '/' + method);
+    assert.match(page.elements['audio-result-meta'].textContent, textOnly ? /No checksum/ : /Integrity check passed/);
+    if (textOnly) assert.doesNotMatch(page.elements['audio-result-meta'].textContent, /passed/);
+    page.elements['audio-file'].files = [{ size: 48 }];
+    await page.fire('audio-file-form', 'submit');
+    assert.equal(page.calls[1].url, page.calls[0].url);
+    page.elements['audio-method'].value = 'fsk';
+    await page.fire('audio-method', 'change');
+    assert.equal(page.elements['audio-output'].hidden, true);
+  }
+});
+
+test('a mismatched method or missing checksum does not produce a verified success', async () => {
+  for (const [method, integrity] of [['morse', 'none'], ['chirp', 'none']]) {
+    const page = browser('decode', () => json({ method, integrity, data_base64: 'QQ==', byte_length: 1, text: 'A' }));
+    page.elements['audio-method'].value = 'chirp';
+    page.elements['audio-file'].files = [{ size: 48 }];
+    await page.fire('audio-file-form', 'submit');
+    assert.equal(page.elements['audio-output'].hidden, true);
+    assert.match(page.elements['audio-status'].textContent, /did not match/);
+  }
 });
 
 test('recording starts on click, stops tracks before upload and writes safe text', async () => {

@@ -766,103 +766,143 @@ Every refusal carries `error` and `fix`.
 
 ## Audio data
 
-Two stateless endpoints carry short messages as datatones in the
-`aisense-audio-v2` format: four-tone symbols that hop between three tone sets,
-with Reed-Solomon error correction and a CRC32. The decoder also reads the
-earlier `aisense-audio-v1`. They do not transcribe speech. Their browser pages
-include a sender and a microphone receiver for PC and mobile.
+Send a short message through a speaker and receive it through a microphone.
+Select the same `method` on both devices. The separate `mode` selects the
+frequency band. Both Try pages need internet access to the API. The sound
+carries unencrypted data, so anyone nearby can record it. A checksum cannot
+authenticate a sender. Neither endpoint stores the payload or recording.
+
+| `method` | How it carries the message | `audible` | `high` (experimental) | `ultrasound` (experimental) |
+| --- | --- | --- | --- | --- |
+| `fsk` (default) | Hops between three sets of four tones. Reed-Solomon error correction and CRC32 in v2 | 800 to 3000 Hz | 14.0 to 16.2 kHz | 18.0 to 20.2 kHz |
+| `chirp` | Frequency sweeps, four bits per 40 ms symbol, CRC32 | 1200 to 2800 Hz | 14.3 to 15.9 kHz | 18.3 to 19.9 kHz |
+| `ook` | One tone keyed on and off with Manchester coding, 20 ms per bit, CRC32 | 600 Hz | 13.6 kHz | 20.4 kHz |
+| `afsk` | Two alternating tones, 100 bits per second, CRC32 | 1200 and 2200 Hz | 14.4 and 15.4 kHz | 18.4 and 19.4 kHz |
+| `dtmf` | Keypad text, one tone pair per symbol, no checksum | Standard DTMF pairs | Pairs shifted up 13.2 kHz | Pairs shifted up 17.9 kHz |
+| `morse` | Text as dots and dashes, no checksum | 600 Hz | 13.6 kHz | 20.4 kHz |
+
+Start with `audible`. Some people can hear the experimental bands, and
+ordinary speakers, microphones or noise filters can remove those frequencies.
+Begin recording before playback and capture the whole signal. Chirp, OOK
+and AFSK use timing markers to adjust for clock drift. No shared
+clock is needed. Chirp is an acoustic format with its own framing and cannot
+communicate with LoRa radios.
+
+Allow time for both the signal and any silence before playback. For 128
+bytes, chirp and AFSK each take 12.98 seconds, FSK takes 16.98 seconds,
+DTMF takes 20.92 seconds and OOK takes 25.46 seconds. Morse duration
+depends on the text. The 40-second limit applies to the entire recording.
 
 ### `POST /audio_encode`
 
-Send `Content-Type: application/json` with:
+Send JSON with `Content-Type: application/json`. Existing calls can omit
+`method` to keep the `aisense-audio-v2` format.
 
 ```json
 {"data":"Hello","input_encoding":"utf8","mode":"audible"}
 ```
 
-`data` is required. `input_encoding` defaults to `utf8`, or accepts `base64`
-for arbitrary binary bytes. The decoded input must contain 1 to 128 bytes,
-including the UTF-8 bytes of non-ASCII characters. `mode` is `audible` by
-default, or the experimental `high` or `ultrasound`. Unknown fields are
-refused.
+Only `data` is required. `input_encoding` defaults to `utf8`. For binary data
+use `base64` with FSK, chirp, OOK or AFSK. Send 1 to 128 bytes after decoding
+Base64. Non-ASCII characters can occupy several UTF-8 bytes. `mode` defaults
+to `audible`. Unknown fields are refused.
+
+DTMF requires UTF-8 text containing only digits, uppercase `A` to `D`, `*`
+and `#`, with no spaces. Each key sounds for 100 ms with a 60 ms gap.
+Only the audible band uses standard keypad frequencies. This API makes WAV
+files for sound transfer. Compatibility with telephone systems is untested.
+
+Morse requires UTF-8 text that fits in a 40-second WAV, including the quiet
+lead-in and tail. A dot lasts 60 ms and a dash 180 ms. Use a single space
+between words and none at the ends. The encoder rejects unsupported
+characters. It accepts the letters, digits and punctuation in the
+[Morse table](https://aisense.no/free-public-api-morse-encode-api-endpoint#code).
+The decoder returns uppercase text. Ä, Ö and À share codes with Æ, Ø and Å
+and decode as Æ, Ø and Å. Use a packet method to preserve exact bytes.
 
 The default response is a mono, 48000 Hz, 16-bit PCM WAV with
-`Content-Type: audio/wav`. It contains a framed message, error-correcting bits
-and a checksum. Use `Accept: application/json` for this envelope instead:
+`Content-Type: audio/wav`. Use `Accept: application/json` for a JSON
+envelope. This FSK example abbreviates the Base64 audio.
 
 ```json
 {"audio_base64":"UklGR...","mime_type":"audio/wav","byte_length":5,"mode":"audible","protocol":"aisense-audio-v2"}
 ```
 
-`byte_length` is the original payload length, not the WAV size. The Base64
-above is abbreviated. The Python SDK's `audio_encode()` and JavaScript
-SDK's `audioEncode()` request this JSON representation.
+`byte_length` measures the payload in bytes. The Python SDK's
+`audio_encode()` and JavaScript SDK's `audioEncode()` request JSON.
+
+### `POST /audio_decode[/{mode}[/{method}]]`
+
+Send a raw WAV with `Content-Type: audio/wav`, or multipart form data with
+one `file` and optional `mode` and `method` fields. Path and body values must
+agree. JSON uploads and query-string arguments are not accepted.
+
+The default `method` is `fsk`. Its original routes, including `/audio_decode`
+and `/audio_decode/high`, still work. For another method include both path
+segments, such as `/audio_decode/audible/ook` or `/audio_decode/auto/morse`.
+`mode` defaults to `auto`, which tries the three frequency bands for the
+selected method within one shared time limit. Specify the known band when
+possible. FSK can also read older `aisense-audio-v1` recordings. Select
+`high` or `ultrasound` explicitly for v1 recordings in those bands.
+
+Recordings must be uncompressed PCM16 WAV, mono or stereo, at 44100 or
+48000 Hz, up to 40 seconds and 8 MiB. Compressed WAV, WebM, MP3 and AAC
+are not accepted. In a browser, capture PCM samples and write a WAV header.
+
+Try a chirp round trip with the same WAV, then replace the second command's
+input with a microphone recording.
 
 ```bash
 curl -fsS https://aisenseapi.com/services/v1/audio_encode \
   -H 'Content-Type: application/json' \
-  --data '{"data":"Hello","mode":"audible"}' --output message.wav
+  --data '{"data":"Hello","method":"chirp","mode":"audible"}' --output message.wav
+
+curl -fsS https://aisenseapi.com/services/v1/audio_decode/auto/chirp \
+  -H 'Content-Type: audio/wav' --data-binary @message.wav
 ```
 
-### `POST /audio_decode[/{mode}]`
-
-Send a raw WAV with `Content-Type: audio/wav`, or multipart form data with
-one `file` and an optional `mode` field. JSON audio uploads are not supported.
-The optional path segment is `auto`, `audible`, `high` or `ultrasound`.
-Without it, the decoder tries all three modes within one shared time limit, so
-pick the explicit mode when it is known. A body mode that conflicts with the
-path is rejected. Query-string arguments are not accepted.
-
-Recordings must be uncompressed PCM16 WAV, mono or stereo, at 44100 or
-48000 Hz, no more than 40 seconds and 8 MiB. Compressed WAV, WebM, MP3 and
-AAC are not accepted. A browser should capture PCM directly and write a
-WAV header, as the Try page does, rather than rename a MediaRecorder file.
-
-```bash
-curl -fsS https://aisenseapi.com/services/v1/audio_decode \
-  -H 'Content-Type: audio/wav' --data-binary @recording.wav
-```
-
-The first intact message is returned as JSON:
+The default FSK decoder returns a JSON result like this one.
 
 ```json
 {"data_base64":"SGVsbG8=","byte_length":5,"text":"Hello","protocol":"aisense-audio-v2","mode":"audible","corrected_bits":0,"sample_rate":48000,"duration_seconds":5.4}
 ```
 
-`data_base64` preserves the exact decoded bytes. `text` is null if they are
-not valid UTF-8. `corrected_bits` counts repaired codeword bits, not a quality
-or authentication score. `sample_rate` and `duration_seconds` describe the
-submitted recording. `Accept: application/octet-stream` requests the recovered
-bytes directly. The Python SDK's `audio_decode()` and JavaScript SDK's
-`audioDecode()` submit a multipart WAV and return the JSON result.
+`data_base64` carries the recovered bytes. `text` is null for invalid UTF-8.
+`corrected_bits` counts repaired bits and is zero for methods other than FSK.
+`sample_rate` and `duration_seconds` describe the submitted recording.
+`Accept: application/octet-stream` requests the recovered bytes directly.
+
+For methods other than FSK, both endpoints add `method` and `integrity` to JSON.
+
+| `method` | `protocol` | `integrity` |
+| --- | --- | --- |
+| `chirp` | `aisense-audio-chirp-v1` | `crc32` |
+| `ook` | `aisense-audio-ook-v1` | `crc32` |
+| `afsk` | `aisense-audio-afsk-v1` | `crc32` |
+| `dtmf` | `aisense-audio-dtmf-v1` | `none` |
+| `morse` | `aisense-audio-morse-v1` | `none` |
+
+Morse and DTMF can yield plausible but incorrect text. Confirm the result
+separately if an error matters.
+
+Both SDKs upload a multipart WAV for decoding and return JSON. For example,
+with an initialized client named `api` and a PCM16 recording named `wav`,
+use `api.audio_decode(wav, method="chirp")` in Python or
+`await api.audioDecode(wav, 'auto', 'chirp')` in JavaScript. To encode,
+use `api.audio_encode("Hello", method="chirp")` or
+`await api.audioEncode('Hello', { method: 'chirp' })`.
 
 Errors contain `error` and `fix`. Malformed input is 400, too much data is
-413, unsupported content types are 415, and a recording without an intact
-checksum-verified message is 422. A busy decoder or exhausted decoding work
-budget answers 503 with `Retry-After` where available. The shared request
-limit may answer 429. Both endpoints are POST only.
+413, unsupported content types are 415 and an undecodable recording is 422.
+A busy decoder or exhausted work budget answers 503 with `Retry-After` where
+available. The shared request limit may answer 429. Both endpoints accept
+POST only.
 
-The audible mode uses twelve tones from 800 to 3000 Hz, the experimental
-high mode twelve tones from 14.0 to 16.2 kHz and the experimental ultrasound
-mode twelve tones from 18.0 to 20.2 kHz. Symbol k sounds in tone set k mod 3,
-so the room's echo of the two previous symbols lies on tones the decoder does
-not consider. Both high modes can still be audible. Ordinary speakers and
-microphones vary, and audio processing can filter the higher tones out. Start
-listening before playing the sound, keep the devices near each other and use
-audible mode when a high-frequency mode fails. `auto` reads the earlier v1
-format only in audible; give the mode in the path for an older high or
-ultrasound recording.
-
-Both Try pages need internet access to the API. The message crosses between
-the devices as sound. Submitted payloads are processed without being stored
-by these endpoints. Sound carries unencrypted data, and a checksum does not
-authenticate the sender.
-
-MCP provides `encode_audio` as a native WAV audio block and `decode_audio`
-with `storage_id`, referring to a WAV uploaded through REST Storage first.
-The MCP input is at most 4 MiB and must be an ordinary 24-hour object without
-a download limit. Its existing lifetime is unchanged. Inline WAV recordings
-exceed the MCP request size limit.
+MCP offers `encode_audio` and `decode_audio` with the same method and band
+choices. The encoder returns a native WAV audio block. To decode, pass the
+`storage_id` of a WAV uploaded through REST Storage first. Use an ordinary
+24-hour object without a download limit, up to 4 MiB. Its existing lifetime
+is unchanged.
 
 ---
 

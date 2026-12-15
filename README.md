@@ -809,17 +809,22 @@ can be about 190 KB.
 
 ### Audio
 
-`POST /audio_encode` turns 1 to 128 bytes into a PCM16 WAV in the
-`aisense-audio-v2` format. Send JSON with
-`data`, optional `input_encoding` (`utf8` or `base64`) and `mode` (`audible`,
-or the experimental `high` or `ultrasound`). `POST /audio_decode[/{mode}]`
-recovers the bytes from a raw or multipart WAV, with `mode` set to `auto`,
-`audible`, `high` or `ultrasound`. Recordings can be up to 40 seconds and
-8 MiB, at 44.1 or 48 kHz.
+`POST /audio_encode` turns 1 to 128 bytes into a PCM16 WAV. Send JSON with
+`data` and optional `input_encoding` (`utf8` or `base64`), `method` and `mode`.
+The default `fsk` uses frequency hopping and error correction. Choose `chirp`
+for frequency sweeps, `ook` for a single tone keyed on and off or `afsk` for
+two alternating tones. These four methods send bytes with a checksum. The
+other two take UTF-8 text without a checksum. Use `dtmf` for keypad tones
+or `morse` for dots and dashes. Morse decodes to uppercase and must fit in
+40 seconds of sound.
 
-The sound carries data, not speech. A checksum rejects damaged frames, but
-does not encrypt or authenticate them. Neither endpoint stores the audio or
-payload. High-frequency sound depends on the speakers and microphone.
+Start with `audible`. All six methods also support the experimental `high`
+and `ultrasound` bands, which some devices filter out. Choose the same
+method when receiving. For example, post a raw WAV to
+`/audio_decode/auto/chirp` to find the band of a chirp recording. With
+multipart, send `file`, `method` and `mode` to `/audio_decode`. Recordings can
+be up to 40 seconds and 8 MiB at 44.1 or 48 kHz. The sound is unencrypted.
+Neither endpoint stores the audio or payload.
 
 Read the [API contract](API.md#audio-data), or try the
 [sender](https://aisense.no/free-public-api-audio-encode-api-endpoint) and
@@ -1064,8 +1069,8 @@ All paths are relative to `https://aisenseapi.com/services/v1/`. Storage fields 
 | Transform | `/qrcode_encode` | POST | `qrcode_image`, `image_type` |
 | Transform | `/barcode/{type}/{data}[/{format}]` | GET, POST | `barcode_image` or `barcode_svg`, `image_type`, `type`, `data`, `modules`, `width`, `height` |
 | Transform | `/qrcode_decode` | POST | `qrcode_content` |
-| Audio | `/audio_encode` | POST | PCM16 WAV, or `audio_base64`, `mime_type`, `byte_length`, `mode`, `protocol` with JSON Accept |
-| Audio | `/audio_decode[/{mode}]` | POST | `data_base64`, `byte_length`, `text`, `mode`, `protocol`, `corrected_bits`, `sample_rate`, `duration_seconds` |
+| Audio | `/audio_encode` | POST | PCM16 WAV, or `audio_base64`, `mime_type`, `byte_length`, `mode`, `protocol` with JSON Accept. Methods other than FSK add `method` and `integrity` |
+| Audio | `/audio_decode[/{mode}[/{method}]]` | POST | `data_base64`, `byte_length`, `text`, `mode`, `protocol`, `corrected_bits`, `sample_rate`, `duration_seconds`. Methods other than FSK add `method` and `integrity` |
 | Audio | `/spell/{text}[/{voice}[/{case}[/{space}[/{speed}]]]]` | GET, POST | PCM16 WAV, or `audio_base64`, `mime_type`, `voice`, `characters`, `case`, `space`, `speed`, `skipped`, `duration_seconds`, `sample_rate`, `voices` with JSON Accept |
 | Audio | `/midi_encode/{notes}[/{tempo}[/{program}]]` | GET, POST | MIDI file, or `midi_base64`, `mime_type`, `bytes`, `tracks`, `notes`, `tempo`, `program`, `program_name`, `beats`, `duration_seconds` with JSON Accept |
 | Audio | `/midi_decode` | POST | `format`, `tracks`, `timing`, `duration_seconds`, `tempos`, `time_signatures`, `key_signatures`, `track_names`, `programs`, `note_count`, `notes_listed`, `truncated`, `notes` |
