@@ -781,6 +781,12 @@ authenticate a sender. Neither endpoint stores the payload or recording.
 | `dtmf` | Keypad text, one tone pair per symbol, no checksum | Standard DTMF pairs | Pairs shifted up 13.2 kHz | Pairs shifted up 17.9 kHz |
 | `morse` | Text as dots and dashes, no checksum | 600 Hz | 13.6 kHz | 20.4 kHz |
 
+Use `fsk` in an ordinary room. Each symbol uses the next of three sets of
+tones, so the echo of the two previous symbols falls on tones the receiver is
+not listening for. In our simulated test with three echoes arriving 20 to 150
+ms late, FSK was read at every delay. The other five methods suit a short
+distance or a quiet room with little echo.
+
 Start with `audible`. Some people can hear the experimental bands, and
 ordinary speakers, microphones or noise filters can remove those frequencies.
 Begin recording before playback and capture the whole signal. Chirp, OOK
