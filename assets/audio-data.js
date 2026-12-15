@@ -7,7 +7,7 @@
   const MAX_WAV_BYTES = 8 * 1024 * 1024;
   const METHODS = {
     fsk: { label: 'Frequency hopping', audible: '800-3,000 Hz', high: '14-16.2 kHz', ultrasound: '18-20.2 kHz',
-      help: 'Hopping tones carry text or bytes with error correction and a checksum.', minimum: 1 },
+      help: 'Hopping tones carry text or bytes with error correction and a checksum. The best choice in a room with echo.', minimum: 1 },
     chirp: { label: 'Chirp spread spectrum', audible: '1,200-2,800 Hz', high: '14.3-15.9 kHz', ultrasound: '18.3-19.9 kHz',
       help: 'Sweeps carry text or bytes with a checksum. Record the starting sweeps for timing.', minimum: .5 },
     ook: { label: 'Binary on/off', audible: '600 Hz', high: '13.6 kHz', ultrasound: '20.4 kHz',
