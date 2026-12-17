@@ -121,17 +121,19 @@ live site. There is no publish script in this repository. The two sides are kept
 with the same commit message on each. Pushing a fix to `main` alone changes
 nothing on aisense.no, and the symptom is indistinguishable from a failed
 deploy - you pull on the web host, the HTML is unchanged, and the search goes
-looking for caching or a wrong document root. Check parity instead:
+looking for caching or a wrong document root. Compare the two local commits
+before pushing. Run this from the source checkout, replacing the two names
+with your local branch names or commit IDs.
 
 ```bash
-diff <(git ls-tree -r origin/website | awk '{print $3, $4}' | sort) \
-     <(git ls-tree -r origin/main -- web | awk '{print $3, substr($4,5)}' \
-       | grep -v README.md | sort)
+python tools/check-website-mirror.py main website
 ```
 
-Empty output means both branches carry the same site. Any line is a file that
-exists on one side only - on the `main` side, that is a page written but not
-published.
+The check compares every file and mode, excluding this README from the
+source and the website branch's own `.gitattributes` from the mirror.
+An unexpected README on the website fails the check. After a fetch you
+can also compare `origin/main` with `origin/website`. The check reads only
+committed trees. It does not publish anything.
 
 What is checked out on the web host, read from its own config on 2026-08-25:
 
