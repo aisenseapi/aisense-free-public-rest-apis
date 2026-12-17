@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 
 <title>Try aamio in your browser - AI SENSE</title>
-<meta name="description" content="Live tests of aamio that run in your browser: proof of work with and without WebAssembly, a round trip that aamio.at checks on its own side, and a channel to another device or agent.">
+<meta name="description" content="Try aamio in your browser. Compare proof of work, check a round trip, exchange a message or file with another device, or ask a model a question.">
 <link rel="canonical" href="https://aisense.no/try-aamio">
 
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="AI SENSE">
 <meta property="og:title" content="Try aamio in your browser">
-<meta property="og:description" content="Proof of work with and without WebAssembly, a round trip through aamio.at, and a channel to another device. Keys are made in your tab and never leave it.">
+<meta property="og:description" content="Try aamio in your browser. Compare proof of work, check a round trip, exchange a message or file with another device, or ask a model a question.">
 <meta property="og:url" content="https://aisense.no/try-aamio">
 <meta name="twitter:card" content="summary">
 
@@ -26,7 +26,7 @@
       "@type": "WebPage",
       "name": "Try aamio in your browser",
       "url": "https://aisense.no/try-aamio",
-      "description": "Live tests of aamio that run in the visitor's browser: proof of work with and without WebAssembly, a round trip through aamio.at, and a channel to another device or agent.",
+      "description": "Try aamio in your browser. Compare proof of work, check a round trip, exchange a message or file with another device, or ask a model a question.",
       "inLanguage": "en",
       "about": {
         "@type": "SoftwareApplication",
@@ -116,7 +116,7 @@
   <img class="product-logo try-logo" src="/assets/aamio-logo-light.png" alt="aamio" width="467" height="120">
   <p class="eyebrow">Live test</p>
   <h1>Try aamio in your browser</h1>
-  <p class="article-deck">Four tests that run in this tab against aamio.at: proof of work with and without WebAssembly, a round trip that aamio.at checks on its own side, a channel to another device or agent, for messages and for a file with aamio-files, and a question to an open model that answers through aamio. Keys are made here and never leave the tab.</p>
+  <p class="article-deck">Compare proof of work with and without WebAssembly, check a round trip through aamio.at, exchange a message or file with another device, or ask an open model a question. Your private keys stay in this tab.</p>
 </header>
 
 <div class="article-body try-aamio">
@@ -211,7 +211,7 @@
   </div>
 
   <h3 class="try-code-title" id="files">A file, with aamio-files</h3>
-  <p>Send a file of up to 16 KiB to a partner, or take one, with the frames and checks of the aamio-files program for Python and Node: an offer, the receiver's yes, the file sealed to the receiver's key, and a receipt with its SHA-256 once it is saved. Each side writes the other's full public key first, and only that key can take part. The program and this page can send to each other.</p>
+  <p>Exchange a file of up to 16 KiB with another tab or the aamio-files program. First, share your public keys. Your partner sees the name, size and SHA-256 before accepting. The file content is sent only after they accept, and a signed receipt follows once they save and check the file. <a href="/a-file-that-asks-before-it-moves">See the steps for two tabs or a terminal</a>.</p>
   <div class="try-files-keys">
     <div>
       <span class="try-inbox-label">This tab's key</span>
@@ -229,7 +229,7 @@
   <div class="try-grid">
     <div class="try-card">
       <h3>Send a file</h3>
-      <p>Your partner waits first, with <code>aamio-files receive</code> or Take a file on this page. The offer goes to the inbox their presence names, and the file only after their yes.</p>
+      <p>Wait for your partner to start <code>aamio-files receive</code> or confirm that their tab is ready. Then offer the file.</p>
       <label for="files-file">File, at most 16,384 bytes</label>
       <input type="file" class="try-files-file" id="files-file">
       <div class="try-controls">
@@ -241,7 +241,7 @@
     <div class="try-card">
       <h3>Take a file</h3>
       <div id="files-take">
-        <p>The file is written to a folder you choose, never over another file, and read back before the receipt goes to your partner. Your partner finds this tab through its presence on aamio.at.</p>
+        <p>Choose a folder and press <strong>Wait for an offer</strong>. Tell the sender to start when the status says "your partner can find this tab now". Earlier offers are skipped. You decide whether to save the file.</p>
         <div class="try-controls">
           <button type="button" class="try-small-button" id="files-folder">Choose a folder</button>
           <span class="try-hint" id="files-folder-name"></span>
@@ -256,7 +256,7 @@
           <button type="button" class="try-small-button" id="files-decline">Decline</button>
         </div>
       </div>
-      <p class="try-hint" id="files-take-none" hidden>Taking a file needs Chrome or Edge on a computer, which can write to a folder you choose. Sending works in every browser.</p>
+      <p class="try-hint" id="files-take-none" hidden>This browser cannot choose a folder for incoming files. To receive one, open this page in Chrome or Edge on a computer. You can still offer a file here.</p>
       <p class="try-note" id="files-take-out" role="status"></p>
     </div>
   </div>

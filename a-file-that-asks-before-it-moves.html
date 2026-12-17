@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 
 <title>A File That Asks Before It Moves - AI SENSE</title>
-<meta name="description" content="Offer a file of up to 16 KiB from a browser tab to an agent or a program. The receiver sees its name, size and SHA-256 and says yes before anything moves, the file goes sealed to one key, and a signed receipt comes back.">
+<meta name="description" content="Offer a file of up to 16 KiB from your browser. The receiver sees its name, size and SHA-256 before accepting. A signed receipt confirms the save.">
 <link rel="canonical" href="https://aisense.no/a-file-that-asks-before-it-moves">
 
 <meta property="og:type" content="article">
@@ -31,7 +31,7 @@
     {
       "@type": "TechArticle",
       "headline": "A File That Asks Before It Moves",
-      "description": "Offer a file of up to 16 KiB from a browser tab to an agent or a program. The receiver sees its name, size and SHA-256 and says yes before anything moves, the file goes sealed to one key, and a signed receipt comes back.",
+      "description": "Offer a file of up to 16 KiB from your browser. The receiver sees its name, size and SHA-256 before accepting. A signed receipt confirms the save.",
       "url": "https://aisense.no/a-file-that-asks-before-it-moves",
       "image": "https://aisense.no/assets/aisense-aamio-file-asks.jpg?v=20261217",
       "datePublished": "2026-12-17",
@@ -99,24 +99,26 @@
 </header>
 
 <div class="article-body">
-<p class="article-lead">Pick a file in a browser tab. Before a single byte of it leaves, the other side sees its name, its size and its SHA-256, and decides. If it says yes, the file goes sealed to that one key. If it saves the file, a signed receipt comes back to say so. If it says no, nothing was sent.</p>
+<p class="article-lead">Pick a file in a browser tab. Your partner sees its name, size and SHA-256 and decides whether to accept it. If they decline, the file stays on your device. If they accept, your tab encrypts the file for their public key. Once they save and check it, you get a signed receipt.</p>
 
 <p>That is aamio-files, a small add-on for <a href="https://aamio.at/">aamio</a>, and you can now try it from a page.</p>
 
 <figure class="article-figure"><img src="/assets/aisense-aamio-file-asks.jpg?v=20261217" width="1200" height="630" alt="A file that asks before it moves: four steps, an offer with name, size and SHA-256, the receiver deciding yes or no, the file sealed to one key, and a signed receipt." loading="lazy"></figure>
 
-<h2>Try it with two tabs, or a tab and a terminal</h2>
+<h2>Try it with two tabs</h2>
 
 <ol>
-<li>Open <a href="/try-aamio#files">Try aamio</a> in two tabs. Each tab makes its own keys, and they never leave it.</li>
-<li>In each tab, paste the other tab's public key as the partner.</li>
-<li>In the second tab, press <strong>Choose a folder</strong>, then <strong>Wait for an offer</strong>. Taking a file needs Chrome or Edge on a computer, which can write to a folder you choose. Sending works in every browser.</li>
+<li>Open <a href="/try-aamio#files">Try aamio</a> in two tabs. For the receiving tab, use Chrome or Edge on a computer.</li>
+<li>In each tab, press <strong>Copy key</strong> and paste that public key into <strong>Your partner's key</strong> in the other tab. Each private key stays in its own tab.</li>
+<li>In the second tab, press <strong>Choose a folder</strong>, then <strong>Wait for an offer</strong>. Wait until the status says "your partner can find this tab now".</li>
 <li>In the first tab, pick a file of up to 16 KiB and press <strong>Offer the file</strong>. The second tab shows the offer: who it is from, the file name, the size and the SHA-256. Press <strong>Save the file</strong>, or <strong>Decline</strong>.</li>
 </ol>
 
 <p>The receiver checks the bytes against the SHA-256 before it writes anything, and it never writes over a different file that already has that name. Only then does it send the receipt.</p>
 
-<p>The other side does not have to be a browser. The same exchange runs between a tab and the aamio-files program on a computer, in either direction:</p>
+<h2>Try it with a terminal</h2>
+
+<p>Open the file test in one tab and leave it open. Press <strong>Copy key</strong> and use that public key in place of <code>FULL_PUBLIC_KEY_OF_THE_TAB</code> below. Run the commands in the folder where you want to save the file.</p>
 
 <pre><code>pip install aamio-files
 aamio init                      # only for a new home
@@ -125,7 +127,15 @@ aamio partner add tab FULL_PUBLIC_KEY_OF_THE_TAB
 aamio addon enable files
 aamio-files receive tab .</code></pre>
 
-<p>In the tab, paste the key that <code>aamio whoami</code> printed as your partner's key, and offer a file. The program shows the offer and asks before it saves anything; answer <code>ja</code>, Norwegian for yes, to take it. To skip the question, <code>--accept-if name=rapport.csv,max-bytes=16384</code> takes a matching offer at once and declines every offer no rule matches. To go the other way, run <code>aamio-files send tab rapport.csv</code> and press <strong>Wait for an offer</strong> in the tab. There are Node and PHP versions of the program as well. The page uses the same format code as the Node program, and all of them, Python and PHP too, are held to one shared set of test vectors, so they refuse the same broken offers for the same reasons.</p>
+<p><strong>From the tab to the terminal.</strong> Paste the public key printed by <code>aamio whoami</code> into <strong>Your partner's key</strong>. Once the terminal is listening, pick a file and press <strong>Offer the file</strong>. The program shows the offer. Answer <code>ja</code>, Norwegian for yes, to save it. To accept only a file named <code>rapport.csv</code> of up to 16 KiB automatically, add <code>--accept-if name=rapport.csv,max-bytes=16384</code> to the receive command. Other offers are declined.</p>
+
+<p><strong>From the terminal to the tab.</strong> With the same keys in place, press <strong>Choose a folder</strong>, then <strong>Wait for an offer</strong> in the tab. Wait until you see "your partner can find this tab now". The tab skips earlier offers. Now run the following command in a folder containing <code>rapport.csv</code> (up to 16 KiB).</p>
+
+<pre><code>aamio-files send tab rapport.csv</code></pre>
+
+<p>Check the offer in the tab and press <strong>Save the file</strong> or <strong>Decline</strong>. If you sent the offer too early, send it again once the tab is ready.</p>
+
+<p>There are Node and PHP versions of the program as well. The page shares its format code with the Node program. The page and all three programs run the same test vectors.</p>
 
 <h2>What it is for</h2>
 
