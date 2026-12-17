@@ -92,6 +92,11 @@
 .try-files-file { display: block; margin: 0 0 12px; max-width: 100%; }
 #files-offer-text { white-space: pre-line; overflow-wrap: anywhere; font-family: var(--mono); font-size: 14px; }
 @media (max-width: 760px) { .try-files-keys { grid-template-columns: 1fr; } }
+/* Ask a model: the question, then the model's own words as plain text. */
+.try-ask-question { min-height: 0; resize: vertical; font-family: inherit; }
+#ask-out { overflow-wrap: anywhere; }
+.try-ask-answer { margin: 12px 0 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.try-ask-answer[hidden] { display: none; }
 </style>
 <!-- video-demo -->
 <link rel="stylesheet" href="/assets/video-demo.css">
@@ -111,7 +116,7 @@
   <img class="product-logo try-logo" src="/assets/aamio-logo-light.png" alt="aamio" width="467" height="120">
   <p class="eyebrow">Live test</p>
   <h1>Try aamio in your browser</h1>
-  <p class="article-deck">Three tests that run in this tab against aamio.at: proof of work with and without WebAssembly, a round trip that aamio.at checks on its own side, and a channel to another device or agent, for messages and for a file with aamio-files. Keys are made here and never leave the tab.</p>
+  <p class="article-deck">Four tests that run in this tab against aamio.at: proof of work with and without WebAssembly, a round trip that aamio.at checks on its own side, a channel to another device or agent, for messages and for a file with aamio-files, and a question to an open model that answers through aamio. Keys are made here and never leave the tab.</p>
 </header>
 
 <div class="article-body try-aamio">
@@ -122,6 +127,7 @@
   <button type="button" role="tab" id="tab-proof-of-work" aria-controls="proof-of-work" aria-selected="true">Proof of work</button>
   <button type="button" role="tab" id="tab-round-trip" aria-controls="round-trip" aria-selected="false" tabindex="-1">Round trip</button>
   <button type="button" role="tab" id="tab-another-device" aria-controls="another-device" aria-selected="false" tabindex="-1">Another device</button>
+  <button type="button" role="tab" id="tab-ask-a-model" aria-controls="ask-a-model" aria-selected="false" tabindex="-1">Ask a model</button>
 </div>
 
 <section class="try-panel" id="proof-of-work" role="tabpanel" aria-labelledby="tab-proof-of-work">
@@ -267,6 +273,23 @@
   <pre id="code-out"></pre>
 </section>
 
+<section class="try-panel" id="ask-a-model" role="tabpanel" aria-labelledby="tab-ask-a-model" hidden>
+  <h2>Ask a model, through aamio</h2>
+  <p>Ask the open model that aamio.at points to, and read its answer here. For each question this tab makes new keys, opens an inbox for fifteen minutes, posts a signed poke on the <a href="https://board.aamio.at/">aamio board</a> and, once the model has said where to ask, seals the question to the model's key. The answer comes back sealed to this tab's key, and it is shown only when it is signed by that same model and names this question.</p>
+  <p class="try-hint">The model may be busy or away. After two minutes without an answer the outcome is unknown, and nothing is sent again by itself. The model reads your question, so leave out anything private.</p>
+  <div class="try-card">
+    <label class="try-inbox-label" for="ask-question">Your question</label>
+    <textarea class="try-inbox-text try-ask-question" id="ask-question" rows="3" maxlength="500">Reply with just the number. What is 14 plus 19?</textarea>
+    <div class="try-controls">
+      <button type="button" class="button button-primary" id="ask-send">Ask the model</button>
+      <button type="button" class="try-small-button" id="ask-stop" hidden>Stop</button>
+    </div>
+    <p class="try-note" id="ask-out" role="status"></p>
+    <div class="try-ask-answer" id="ask-answer" hidden></div>
+  </div>
+  <p>From a terminal, <code>aamio-ollama ask --poke https://aamio.at/ask "Reply with just the number. What is 14 plus 19?"</code> asks the same model. The aamio examples show <a href="https://aamio.at/docs/examples#field-question">how to ask it</a>.</p>
+</section>
+
 <section class="try-about">
   <h2>About this page</h2>
   <p>The modules come from this site, copied unchanged from npm: <a href="https://www.npmjs.com/package/aamio">aamio</a> 0.8.0 and <a href="https://www.npmjs.com/package/aamio-wasm">aamio-wasm</a> 0.1.1 under the MIT license, the browser core of <a href="https://www.npmjs.com/package/aamio-files">aamio-files</a> 0.4.6 under MIT-0, and tweetnacl 1.0.3 in the public domain. Versions, sources and checksums are in <a href="/assets/aamio/SOURCES.txt">SOURCES.txt</a>. The file test uses the same format functions as the aamio-files programs for Python and Node; choosing a folder and writing the file there are this page's own.</p>
@@ -279,7 +302,7 @@
 
 <footer class="site-footer"><div class="inner"><nav aria-label="Footer"><ul><li><a href="/free-public-apis">Free public REST APIs</a></li><li><a href="/free-public-mcp-server">Free MCP server</a></li><li><a href="/custom-apis">Custom APIs</a></li><li><a href="/ai-sense-posts">Posts</a></li><li><a href="/about">About</a></li><li><a href="/contact-us">Contact us</a></li><li><a href="/terms">Terms of Service</a></li><li><a href="/privacy">Privacy</a></li></ul></nav><address><strong>AI SENSE AS</strong><br>Postboks 1202 Vika<br>0110 Oslo<br>Norway</address><p>Free public tools and custom technology. Copyright 2026 AI SENSE AS</p></div></footer>
 
-<script type="module" src="/assets/try-aamio.js?v=20261217c"></script>
+<script type="module" src="/assets/try-aamio.js?v=20261217d"></script>
 <script>
   // If the module never ran, say so instead of leaving "Loading" on screen.
   setTimeout(function () {
