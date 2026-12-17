@@ -364,7 +364,8 @@ curl -s https://aisenseapi.com/services/v1/storage/&lt;storage_id&gt;</code></pr
     item.appendChild(name);
     item.appendChild(meta);
     item.appendChild(track);
-    list.appendChild(item);
+    // The newest upload goes first, right under the drop zone.
+    list.insertBefore(item, list.firstChild);
     reveal(item);
 
     var xhr = new XMLHttpRequest();
