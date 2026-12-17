@@ -1,47 +1,20 @@
 // aamio-files version 1 in the browser, for https://aisense.no/try-aamio.
 //
-// The format is aamio-files/core 0.4.5, copied unchanged from npm into assets/aamio/aamio-files-0.4.5 (versions and
+// The format is aamio-files/core 0.4.6, copied unchanged from npm into assets/aamio/aamio-files-0.4.6 (versions and
 // checksums in assets/aamio/SOURCES.txt). The Node add-on does its own work with the same functions, and the vectors
 // the Python edition writes hold the editions and the core to the same answers, so this page refuses the offers and
-// packets the editions refuse, with the same reasons.
+// packets the editions refuse, with the same reasons. The core's entryOf turns a message from this page's aamio client
+// into the entry frameOfEntry reads.
 //
-// What is here is only the page's: the entry the core reads, made from what this page's aamio client gives, where an
-// answer goes, and writing a taken file to a folder the visitor chose. Nothing here touches the network.
+// What is here is only the page's: where an answer goes, and writing a taken file to a folder the visitor chose.
+// Nothing here touches the network.
 
-import { Invalid, message, parsePy } from "./aamio/aamio-files-0.4.5/core.js";
+import { Invalid, message } from "./aamio/aamio-files-0.4.6/core.js";
 
-export * from "./aamio/aamio-files-0.4.5/core.js";
+export * from "./aamio/aamio-files-0.4.6/core.js";
 
 /** An aamio write address: 20 characters of base32. */
 export const ADDRESS = /^[a-z2-7]{20}$/;
-
-/**
- * The entry frameOfEntry reads, from a message this page's aamio client gave. That client (aamio 0.8.0) checks the
- * hash and the signature against the address it read at, so verified means signed by from, and from is null when
- * they did not check out. encrypted holds only for an envelope that opened. The body is read from the opened text
- * with parsePy, as Python reads it, so an offer that writes v as 1.0 is refused here as the editions refuse it. A
- * message seen before is a replay, and one without a hash cannot be told from one and is taken as unknown.
- */
-export function entryOf(received, replayed) {
-  let body;
-  if (typeof received?.plain === "string") {
-    try {
-      body = parsePy(received.plain);
-    } catch {
-      body = undefined;
-    }
-  }
-  const verified = received?.verified === true && received?.checked === true;
-  return {
-    verified,
-    encrypted: received?.encrypted === true && !received?.error,
-    signed: verified,
-    replay: replayed === true,
-    replay_unknown: typeof received?.sha256 !== "string",
-    from_key: verified ? received.from : null,
-    body,
-  };
-}
 
 /** Where a frame asks to be answered: the editions answer no frame without a reply address. */
 export function replyAddress(entry) {
