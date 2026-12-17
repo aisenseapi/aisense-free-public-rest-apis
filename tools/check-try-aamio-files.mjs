@@ -1,10 +1,14 @@
 // node tools/check-try-aamio-files.mjs
 //
-// The browser's aamio-files frames on try-aamio against the cases aamio-files 0.4.4 tests in its Node and Python
-// editions (aamio-js/addons/files/test, MIT-0): which names a file may have, which offers and data packets are
-// refused and why, the four-key control frames, and saving without replacing another file.
+// The aamio-files frames on try-aamio. The format is aamio-files/core 0.4.5, copied from npm into
+// web/assets/aamio/aamio-files-0.4.5. First, that the copies are the files SOURCES.txt names, byte for byte. Then the
+// cases aamio-files tests in its Node and Python editions (aamio-js/addons/files/test, MIT-0), run against the page's
+// copy: which names a file may have, which offers and data packets are refused and why, the four-key control frames.
+// Last, the page's own part: the entry it makes from its aamio client's message, numbers read as Python reads them,
+// the reply address, and saving without replacing another file.
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 import * as files from "../web/assets/try-aamio-files.js";
 
 let passed = 0;
@@ -31,28 +35,54 @@ const bytesOf = (text) => new TextEncoder().encode(text);
 const refusedFor = (reason) => (error) => error instanceof files.Invalid && error.reason === reason;
 const ID = "0123456789abcdef0123456789abcdef";
 const KEY = "K".repeat(43);
+const ADDR = "abcdefghijklmnopqrst";
+
+// The copies are the published files.
+const assets = new URL("../web/assets/aamio/", import.meta.url);
+const sourceLines = readFileSync(new URL("SOURCES.txt", assets), "utf8").split("\n").map((line) => line.trim());
+for (const name of ["core.js", "json.js", "accept-rules.js"]) {
+  check(`aamio-files-0.4.5/${name} is the file SOURCES.txt names`, () => {
+    const at = sourceLines.findIndex((line) => line.startsWith(`aamio-files-0.4.5/${name} `) && line.endsWith(`package/src/${name}`));
+    assert.ok(at >= 0, "not listed");
+    const listed = sourceLines[at + 1];
+    assert.ok(listed.startsWith("sha256 "), "no checksum under it");
+    assert.equal(digest(readFileSync(new URL(`aamio-files-0.4.5/${name}`, assets))), listed.slice(7));
+  });
+}
+check("the page module hands on the whole core", () => {
+  for (const name of ["offer", "inspect", "control", "message", "frameOf", "frameOfEntry", "pack", "unpack", "parsePy", "nameOnDisk", "encodeBase64"]) {
+    assert.equal(typeof files[name], "function", name);
+  }
+  assert.equal(files.LIMIT, 16384);
+});
 
 // Names, from parity-python.test.mjs: taken by the editions, and refused by them.
 for (const name of ["rapport.txt", "Øvelse 1.txt", "日本語.txt", "a".repeat(96), "x-y_z.tar.gz", "0"]) {
   check(`name taken: ${name.slice(0, 16)}`, () => assert.equal(files.nameOnDisk(name), name));
 }
+const smiley = String.fromCodePoint(0x1f600);
 for (const name of ["CON.txt", "con .txt", "Nul .tar.gz", "lpt9", "COM¹.txt", "CONIN$.log", ".skjult", "x.", "x ",
-  "a+b.txt", "a\u{1f600}.txt", "a".repeat(97), "ø".repeat(91), "", "a/b", "a\\b", "-a"]) {
+  "a+b.txt", `a${smiley}.txt`, "a".repeat(97), "ø".repeat(91), "", "a/b", "a" + String.fromCharCode(92) + "b", "-a"]) {
   check(`name refused: ${JSON.stringify(name.slice(0, 16))}`, () => assert.throws(() => files.nameOnDisk(name), refusedFor("invalid_name")));
 }
 check("a name that is no string is refused", () => assert.throws(() => files.nameOnDisk(5), refusedFor("invalid_name")));
 
 // Offers.
 const content = bytesOf("hei\n".repeat(100));
-const good = files.offer("rapport.txt", content, digest, ID);
+const good = await files.offer("rapport.txt", content, { id: ID });
 check("an offer says the name, the size and the SHA-256", () => assert.deepEqual(good,
   { v: 1, kind: "offer", id: ID, name: "rapport.txt", size: 400, sha256: digest(content) }));
-check("an empty file and one of 16384 bytes may be offered", () => {
-  assert.equal(files.offer("tom.txt", new Uint8Array(0), digest, ID).size, 0);
-  assert.equal(files.offer("full.bin", new Uint8Array(16384), digest, ID).size, 16384);
+await checkAsync("an empty file and one of 16384 bytes may be offered", async () => {
+  assert.equal((await files.offer("tom.txt", new Uint8Array(0), { id: ID })).size, 0);
+  assert.equal((await files.offer("full.bin", new Uint8Array(16384), { id: ID })).size, 16384);
 });
-check("16385 bytes are not offered", () => assert.throws(() => files.offer("over.bin", new Uint8Array(16385), digest, ID), refusedFor("file_limit")));
-check("a bad name is refused before the size is looked at", () => assert.throws(() => files.offer("CON", new Uint8Array(16385), digest, ID), refusedFor("invalid_name")));
+await checkAsync("an offer without an id gets a fresh one", async () => {
+  const made = await files.offer("rapport.txt", content);
+  assert.match(made.id, /^[0-9a-f]{32}$/);
+  assert.notEqual(made.id, (await files.offer("rapport.txt", content)).id);
+});
+await checkAsync("16385 bytes are not offered", () => assert.rejects(files.offer("over.bin", new Uint8Array(16385), { id: ID }), refusedFor("file_limit")));
+await checkAsync("a bad name is refused before the size is looked at", () => assert.rejects(files.offer("CON", new Uint8Array(16385), { id: ID }), refusedFor("invalid_name")));
 check("a good offer passes inspect", () => assert.equal(files.inspect(good), good));
 const badOffers = {
   "size -1": { ...good, size: -1 },
@@ -73,50 +103,74 @@ for (const [label, frame] of Object.entries(badOffers)) {
 check("an offer with a bad name is refused for the name", () => assert.throws(() => files.inspect({ ...good, name: "x." }), refusedFor("invalid_name")));
 
 // Data packets.
-const packet = files.pack(good, content, digest);
+const packet = await files.pack(content, good);
 check("the packet is the four control keys and base64", () => assert.deepEqual(packet,
   { v: 1, kind: "data", id: ID, sha256: good.sha256, base64: Buffer.from(content).toString("base64") }));
-check("its bytes come back unchanged", () => assert.deepEqual(files.unpack(good, packet, digest), content));
-check("changed bytes are not packed", () => assert.throws(() => files.pack(good, bytesOf("annet"), digest), refusedFor("content_changed")));
-check("a packet of another transfer", () => assert.throws(() => files.unpack(good, { ...packet, id: "cd".repeat(16) }, digest), refusedFor("wrong_transfer")));
-check("a packet with more in it", () => assert.throws(() => files.unpack(good, { ...packet, more: 1 }, digest), refusedFor("wrong_transfer")));
-check("a packet cut short", () => assert.throws(() => files.unpack(good, { ...packet, base64: packet.base64.slice(4) }, digest), refusedFor("bad_length")));
-check("a packet with characters base64 does not have", () => assert.throws(() => files.unpack(good, { ...packet, base64: "!" + packet.base64.slice(1) }, digest), refusedFor("bad_encoding")));
-check("a packet whose bytes are not the offer's", () => {
+await checkAsync("its bytes come back unchanged, with the saved receipt", async () => {
+  const opened = await files.unpack(good, packet);
+  assert.deepEqual(opened.bytes, content);
+  assert.deepEqual(opened.receipt, files.control("saved", good));
+});
+await checkAsync("changed bytes are not packed", () => assert.rejects(files.pack(bytesOf("annet"), good), refusedFor("content_changed")));
+await checkAsync("a packet of another transfer", () => assert.rejects(files.unpack(good, { ...packet, id: "cd".repeat(16) }), refusedFor("wrong_transfer")));
+await checkAsync("a packet with more in it", () => assert.rejects(files.unpack(good, { ...packet, more: 1 }), refusedFor("wrong_transfer")));
+await checkAsync("a packet cut short", () => assert.rejects(files.unpack(good, { ...packet, base64: packet.base64.slice(4) }), refusedFor("bad_length")));
+await checkAsync("a packet with characters base64 does not have", () => assert.rejects(files.unpack(good, { ...packet, base64: "!" + packet.base64.slice(1) }), refusedFor("bad_encoding")));
+await checkAsync("a packet whose bytes are not the offer's", async () => {
   const other = Buffer.from(content);
   other[0] ^= 1;
-  assert.throws(() => files.unpack(good, { ...packet, base64: other.toString("base64") }, digest), refusedFor("content_changed"));
+  await assert.rejects(files.unpack(good, { ...packet, base64: other.toString("base64") }), refusedFor("content_changed"));
 });
-check("an empty file packs to empty base64", () => {
-  const empty = files.offer("tom.txt", new Uint8Array(0), digest, ID);
-  assert.deepEqual(files.unpack(empty, files.pack(empty, new Uint8Array(0), digest), digest), new Uint8Array(0));
+await checkAsync("an empty file packs to empty base64", async () => {
+  const empty = await files.offer("tom.txt", new Uint8Array(0), { id: ID });
+  assert.deepEqual((await files.unpack(empty, await files.pack(new Uint8Array(0), empty))).bytes, new Uint8Array(0));
 });
 check("base64 matches Node's for every size up to the limit", () => {
   for (const size of [1, 2, 3, 4, 8191, 8192, 8193, 16384]) {
     const data = randomBytes(size);
-    assert.equal(files.base64Of(new Uint8Array(data)), data.toString("base64"));
+    assert.equal(files.encodeBase64(new Uint8Array(data)), data.toString("base64"));
   }
 });
 
-// Frames as the aamio client reads them.
+// Frames as this page's aamio client reads them, through the entry the core checks.
 const accept = files.control("accept", good);
-const message = (frame, more = {}) => ({ verified: true, encrypted: true, from: KEY, json: files.bodyOf(frame, "abcdefghijklmnopqrst"), ...more });
+const received = (frame, more = {}) => ({
+  verified: true, checked: true, encrypted: true, from: KEY, sha256: "ab".repeat(32),
+  plain: JSON.stringify(files.bodyOf(frame, ADDR)), ...more,
+});
+const take = (message, kinds, agreement = null, replayed = false) => files.frameOfEntry(files.entryOf(message, replayed), KEY, kinds, agreement);
 check("a control frame has exactly four keys", () => assert.deepEqual(Object.keys(accept), ["v", "kind", "id", "sha256"]));
-check("the body is the editions' body over an inbox", () => assert.deepEqual(files.bodyOf(accept, "abcdefghijklmnopqrst"),
-  { text: "aamio-files accept", data: { files: accept }, reply_to: "abcdefghijklmnopqrst" }));
-check("a sealed, verified frame from the partner is taken", () => assert.deepEqual(files.frameOf(message(accept), KEY, ["accept"], good), accept));
-check("not a readable one", () => assert.equal(files.frameOf(message(accept, { encrypted: false }), KEY, ["accept"], good), null));
-check("not an unverified one", () => assert.equal(files.frameOf(message(accept, { verified: false }), KEY, ["accept"], good), null));
-check("not one that did not open", () => assert.equal(files.frameOf(message(accept, { error: "envelope does not open" }), KEY, ["accept"], good), null));
-check("not one from another key", () => assert.equal(files.frameOf(message(accept), "L".repeat(43), ["accept"], good), null));
-check("not a small frame with more in it", () => assert.equal(files.frameOf(message({ ...accept, more: 1 }), KEY, ["accept"], good), null));
-check("not one of another transfer", () => assert.equal(files.frameOf(message(accept), KEY, ["accept"], { id: "c".repeat(32), sha256: good.sha256 }), null));
-check("not one of a kind not waited for", () => assert.equal(files.frameOf(message(accept), KEY, ["saved", "failed"], good), null));
-check("an offer is taken without an agreement", () => assert.deepEqual(files.frameOf(message(good), KEY, ["offer"]), good));
+check("the body is the editions' body over an inbox", () => assert.deepEqual(files.bodyOf(accept, ADDR),
+  { text: "aamio-files accept", data: { files: accept }, reply_to: ADDR }));
+check("a sealed, verified frame from the partner is taken", () => assert.deepEqual(take(received(accept), ["accept"], good), accept));
+check("not a readable one", () => assert.equal(take(received(accept, { encrypted: false }), ["accept"], good), null));
+check("not an unverified one", () => assert.equal(take(received(accept, { verified: false }), ["accept"], good), null));
+check("not one the client did not check against its address", () => assert.equal(take(received(accept, { checked: false }), ["accept"], good), null));
+check("not one that did not open", () => assert.equal(take(received(accept, { error: "envelope does not open" }), ["accept"], good), null));
+check("not one from another key", () => assert.equal(take(received(accept, { from: "L".repeat(43) }), ["accept"], good), null));
+check("not one seen before", () => assert.equal(take(received(accept), ["accept"], good, true), null));
+check("not one without a hash, which cannot be told from a replay", () => assert.equal(take(received(accept, { sha256: undefined }), ["accept"], good), null));
+check("not a small frame with more in it", () => assert.equal(take(received({ ...accept, more: 1 }), ["accept"], good), null));
+check("not one of another transfer", () => assert.equal(take(received(accept), ["accept"], { id: "c".repeat(32), sha256: good.sha256 }), null));
+check("not one of a kind not waited for", () => assert.equal(take(received(accept), ["saved", "failed"], good), null));
+check("an offer is taken without an agreement", () => assert.deepEqual(take(received(good), ["offer"]), good));
+check("an unverified message names no sender", () => assert.equal(files.entryOf(received(accept, { verified: false })).from_key, null));
+check("v written as 1.0 is refused, as Python refuses it", () => {
+  const text = JSON.stringify(files.bodyOf(accept, ADDR)).replace('"v":1,', '"v":1.0,');
+  assert.ok(text.includes('"v":1.0,'));
+  assert.equal(take(received(accept, { plain: text }), ["accept"], good), null);
+});
+check("a size written as 4e2 is no integer, as in Python", () => {
+  const text = JSON.stringify(files.bodyOf(good, ADDR)).replace('"size":400', '"size":4e2');
+  assert.ok(text.includes('"size":4e2'));
+  assert.throws(() => files.inspect(take(received(good, { plain: text }), ["offer"])), refusedFor("invalid_offer"));
+});
+check("text that is not JSON carries no frame", () => assert.equal(take(received(accept, { plain: "hei" }), ["accept"], good), null));
 check("the reply address is read and checked", () => {
-  assert.equal(files.replyAddress(message(accept)), "abcdefghijklmnopqrst");
-  assert.equal(files.replyAddress({ json: { reply_to: "ABC" } }), null);
-  assert.equal(files.replyAddress({ json: {} }), null);
+  assert.equal(files.replyAddress(files.entryOf(received(accept))), ADDR);
+  assert.equal(files.replyAddress({ body: { reply_to: "ABC" } }), null);
+  assert.equal(files.replyAddress({ body: {} }), null);
+  assert.equal(files.replyAddress({}), null);
 });
 
 // Saving, with a folder like the one a browser hands over.

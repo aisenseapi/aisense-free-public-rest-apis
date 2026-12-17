@@ -28,7 +28,7 @@ import {
   describeSeconds,
   isKey,
 } from "aamio";
-import * as aamioFiles from "./try-aamio-files.js?v=20261217";
+import * as aamioFiles from "./try-aamio-files.js?v=20261217b";
 
 window.__tryAamioLoaded = true;
 
@@ -634,7 +634,6 @@ let fileRun = null;
 
 class FileStop extends Error {}
 
-const filesDigest = (bytes) => sha256hex(bytes);
 const fileSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 $("files-mine").textContent = filesClient.keys.public;
@@ -685,7 +684,7 @@ async function drainFileInbox() {
     for (const message of messages) {
       if (Number.isInteger(message.seq) && message.seq > fileLink.after) fileLink.after = message.seq;
       if (message.sha256) fileLink.seen.add(message.sha256);
-      const frame = aamioFiles.frameOf(message, fileLink.partner, ["offer"]);
+      const frame = aamioFiles.frameOfEntry(aamioFiles.entryOf(message, false), fileLink.partner, ["offer"]);
       if (frame) passed.push(frame.id);
     }
   }
@@ -710,12 +709,11 @@ async function nextFileFrame(kinds, seconds, agreement, signal) {
     if (signal.aborted) throw new FileStop("Stopped.");
     for (const message of page.messages || []) {
       if (Number.isInteger(message.seq) && message.seq > fileLink.after) fileLink.after = message.seq;
-      if (message.sha256) {
-        if (fileLink.seen.has(message.sha256)) continue;
-        fileLink.seen.add(message.sha256);
-      }
-      const frame = aamioFiles.frameOf(message, fileLink.partner, kinds, agreement);
-      const reply = aamioFiles.replyAddress(message);
+      const replayed = typeof message.sha256 === "string" && fileLink.seen.has(message.sha256);
+      if (typeof message.sha256 === "string") fileLink.seen.add(message.sha256);
+      const entry = aamioFiles.entryOf(message, replayed);
+      const frame = aamioFiles.frameOfEntry(entry, fileLink.partner, kinds, agreement);
+      const reply = aamioFiles.replyAddress(entry);
       if (!frame || !reply) continue;
       fileLink.target = reply;
       return frame;
@@ -732,7 +730,7 @@ async function sendFile(signal) {
   aamioFiles.nameOnDisk(file.name);
   if (file.size > aamioFiles.LIMIT) throw new aamioFiles.Invalid("file_limit", "Select a file of at most 16384 bytes.");
   const bytes = new Uint8Array(await file.arrayBuffer());
-  const offer = aamioFiles.offer(file.name, bytes, filesDigest, crypto.randomUUID().replaceAll("-", ""));
+  const offer = await aamioFiles.offer(file.name, bytes);
   setText(out, "Opening this tab's inbox and looking your partner up...");
   await filesInbox(partner);
   const target = await filesClient.presence.find(partner);
@@ -747,7 +745,7 @@ async function sendFile(signal) {
     setText(out, "Your partner declined. No file content was sent.", "is-bad");
     return;
   }
-  await sendFileFrame(aamioFiles.pack(offer, bytes, filesDigest));
+  await sendFileFrame(await aamioFiles.pack(bytes, offer));
   setText(out, "Your partner said yes, and the file is sent, sealed to their key. Waiting for the receipt...");
   let result;
   try {
@@ -809,13 +807,16 @@ async function takeFile(signal) {
   const packet = await nextFileFrame(["data", "cancel"], FILE_SECONDS, offer, signal);
   if (packet.kind === "cancel") throw new FileStop("The sender stopped before the file content was sent.");
   let stored;
+  let receipt;
   try {
-    stored = await aamioFiles.store(fileFolder, offer, aamioFiles.unpack(offer, packet, filesDigest));
+    const opened = await aamioFiles.unpack(offer, packet);
+    receipt = opened.receipt;
+    stored = await aamioFiles.store(fileFolder, offer, opened.bytes);
   } catch (error) {
     await sendFileFrame(aamioFiles.control("failed", offer)).catch(() => {});
     throw error;
   }
-  await sendFileFrame(aamioFiles.control("saved", offer));
+  await sendFileFrame(receipt);
   setText(out, `${stored.again ? "The same file was already there: " : "Saved and checked: "}${fileFolder.name}/${offer.name}, SHA-256 ${offer.sha256}. The receipt has gone to your partner.`, "is-ok");
 }
 
