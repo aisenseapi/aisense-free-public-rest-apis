@@ -27,6 +27,9 @@ import {
   expectedSeconds,
   describeSeconds,
   isKey,
+  hashPrefix,
+  b64url,
+  unb64url,
 } from "aamio";
 import * as aamioFiles from "./try-aamio-files.js?v=20261217c";
 
@@ -35,7 +38,7 @@ window.__tryAamioLoaded = true;
 const BASE = "https://aamio.at";
 const PAGE = "https://aisense.no/try-aamio";
 const QR_ENDPOINT = "https://aisenseapi.com/services/v1/qrcode_encode";
-const TABS = ["proof-of-work", "round-trip", "another-device"];
+const TABS = ["proof-of-work", "round-trip", "another-device", "ask-a-model"];
 const ADDRESS = /^[a-z2-7]{20}$/;
 // The work runs on this page, and a tab that stands still for minutes looks
 // broken, whatever the inbox allows.
@@ -936,28 +939,191 @@ document.querySelectorAll("#code-tabs button").forEach((button) => {
 });
 renderCode();
 
+
+// ------------------------------------------------------------ ask a model --
+//
+// The open model aamio.at points to at https://aamio.at/ask, asked from this tab with the steps
+// aamio-ollama takes: new keys for every question, an inbox for fifteen minutes that asks writers
+// for work, a signed poke on the board, and the question sealed to the model's key once it has
+// said where to ask. Only a verified, sealed answer from exactly that key, naming this question
+// and the SHA-256 of the envelope sent, is shown, and only as text. Nothing is tried again, no
+// other model is asked, and after 120 seconds without an answer the outcome is unknown.
+
+const ASK_SECONDS = 120;
+let askRun = null;
+
+class AskStop extends Error {}
+
+// The data.ollama part of a body, when it is version 1 as an integer (read with parsePy, so 1.0 is not).
+function ollamaOf(body) {
+  const data = body && typeof body === "object" ? body.data : null;
+  const spec = data && typeof data === "object" ? data.ollama : null;
+  return spec && typeof spec === "object" && Number.isInteger(spec.v) && spec.v === 1 ? spec : {};
+}
+
+// The model aamio.at names, with its key checked against the prefix and the link before anything is sent.
+async function askTarget() {
+  let response;
+  try {
+    response = await fetch("https://aamio.at/ask", { headers: { Accept: "application/json" }, cache: "no-store" });
+  } catch {
+    throw new AskStop("aamio.at could not be reached to name the model. Nothing was sent.");
+  }
+  if (!response.ok) throw new AskStop(`aamio.at did not name a model (HTTP ${response.status}). Nothing was sent.`);
+  let named = null;
+  try {
+    named = await response.json();
+  } catch {
+    named = null;
+  }
+  const key = named && typeof named.key === "string" ? named.key : "";
+  if (!isKey(key) || b64url(unb64url(key)) !== key) throw new AskStop("aamio.at did not name a valid key. Nothing was sent.");
+  const prefix = hashPrefix(key);
+  if (named.prefix !== prefix || named.link !== `https://poke.aamio.at/${prefix}#key=${key}`) {
+    throw new AskStop("The key aamio.at named does not match its prefix. Nothing was sent.");
+  }
+  return { key, prefix };
+}
+
+// The next sealed message from key that accept takes. Anything else in the inbox is passed over.
+async function askNext(client, inbox, key, state, accept, signal) {
+  while (Date.now() < state.deadline) {
+    if (signal.aborted) throw new AskStop("Stopped.");
+    let page;
+    try {
+      page = await client.read(inbox, { after: state.after, wait: Math.max(1, Math.min(10, Math.floor((state.deadline - Date.now()) / 1000))) });
+    } catch (error) {
+      if (error instanceof AamioError && error.status === 429) {
+        await fileSleep(2000);
+        continue;
+      }
+      throw new AskStop("This tab's inbox stopped answering. The outcome is unknown, and nothing is sent again by itself.");
+    }
+    if (signal.aborted) throw new AskStop("Stopped.");
+    for (const message of page.messages || []) {
+      if (Number.isInteger(message.seq) && message.seq > state.after) state.after = message.seq;
+      if (message.verified !== true || message.checked !== true || message.from !== key || message.encrypted !== true || message.error) continue;
+      let body = null;
+      try {
+        body = aamioFiles.parsePy(message.plain);
+      } catch {
+        continue;
+      }
+      if (body && typeof body === "object" && accept(body)) return body;
+    }
+  }
+  throw new AskStop(`No answer in ${ASK_SECONDS} seconds. The outcome is unknown: the question may have reached the model. Nothing is sent again by itself.`);
+}
+
+async function askModel(signal) {
+  const out = $("ask-out");
+  const answer = $("ask-answer");
+  answer.hidden = true;
+  answer.textContent = "";
+  const question = $("ask-question").value.trim();
+  if (!question) throw new AskStop("Write a question first.");
+  setText(out, "Asking aamio.at which model answers...");
+  const { key, prefix } = await askTarget();
+  if (signal.aborted) throw new AskStop("Stopped. Nothing was sent.");
+  setText(out, `aamio.at names a model whose key starts ${key.slice(0, 8)}, prefix ${prefix}, checked against the key. Opening an inbox for its answer...`);
+  const client = new Aamio({ keys: Keys.generate() });
+  setWorkSolver(wasmSolver || null);
+  const state = { deadline: Date.now() + ASK_SECONDS * 1000, after: 0 };
+  let inbox = null;
+  let postId = null;
+  try {
+    inbox = await client.open({ ttl: 900, allow: ["*"], gate: { require: { pow: { bits: 16 }, per_key: 20 } } });
+    setText(out, `Posting a signed poke on the aamio board for the model with prefix ${prefix}...`);
+    const { post } = await client.board.post({ kind: "need", title: "Poke", text: "Please tell me where to ask.", tags: ["poke." + prefix], ttl: 600 }, { inbox });
+    postId = post && typeof post.id === "string" && post.id ? post.id : null;
+    if (!postId) throw new AskStop("The board did not confirm the poke. Nothing more was sent, and the poke is not posted again.");
+    setText(out, "Waiting for the model to say where to ask...");
+    const hello = await askNext(client, inbox, key, state, (body) => ollamaOf(body).kind === "hello" && body.post === postId
+      && typeof body.reply_to === "string" && /^[a-z2-7]{20}$/.test(body.reply_to), signal);
+    const door = hello.reply_to;
+    const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+    // Sealed here rather than by send(), so the SHA-256 the answer must name is the one of these bytes.
+    const envelope = client.keys.seal(key, JSON.stringify({ text: question, reply_to: inbox.w, data: { ollama: { v: 1, kind: "ask", id } } }));
+    const digest = sha256hex(envelope);
+    const headers = { "Content-Type": "application/json", "X-Key": client.keys.public, "X-Sig": client.keys.sign(threadSigningInput(door, envelope)) };
+    const plan = await client.planFor(door);
+    if (plan.bits) {
+      setText(out, `The model's inbox asks for ${plan.bits} bits of work. Working in ${wasmSolver ? "WebAssembly" : "JavaScript"}...`);
+      headers["X-Work"] = client.work(door, client.keys.public, envelope, plan.bits);
+    }
+    if (signal.aborted) throw new AskStop("Stopped. The question was not sent.");
+    if (Date.now() >= state.deadline) throw new AskStop("No time was left to send the question. It was not sent.");
+    try {
+      await client.request("POST", "/" + door, { body: envelope, headers });
+    } catch (error) {
+      // A refusal is an answer. A lost connection or a server error may still have delivered it.
+      if (error instanceof AamioError && error.status >= 400 && error.status < 500) {
+        throw new AskStop(`The model's inbox refused the question. ${describe(error)} It is not sent again.`);
+      }
+    }
+    setText(out, "The question went sealed to the model's key. Waiting for the answer...");
+    const reply = await askNext(client, inbox, key, state, (body) => {
+      const spec = ollamaOf(body);
+      return spec.id === id && (spec.kind === "answer" || spec.kind === "error") && body.re === digest
+        && typeof body.text === "string" && body.text.trim() !== "";
+    }, signal);
+    const spec = ollamaOf(reply);
+    answer.textContent = reply.text;
+    answer.hidden = false;
+    if (spec.kind === "answer") {
+      setText(out, `The model answered, sealed to this tab's key and signed by the key with prefix ${prefix}.`, "is-ok");
+    } else {
+      setText(out, `The model could not answer${typeof spec.code === "string" ? ` (${spec.code})` : ""}. Its own words are below. Nothing is sent again by itself.`, "is-bad");
+    }
+  } finally {
+    if (postId) client.board.withdraw(postId).catch(() => {});
+    if (inbox) client.close(inbox).catch(() => {});
+    setWorkSolver(null);
+  }
+}
+
+$("ask-send").addEventListener("click", async () => {
+  if (askRun) return;
+  const stop = new AbortController();
+  askRun = stop;
+  $("ask-send").disabled = true;
+  $("ask-stop").hidden = false;
+  try {
+    await askModel(stop.signal);
+  } catch (error) {
+    setText($("ask-out"), error instanceof AskStop ? error.message : "Stopped. " + describe(error), "is-bad");
+  } finally {
+    askRun = null;
+    $("ask-send").disabled = false;
+    $("ask-stop").hidden = true;
+  }
+});
+$("ask-stop").addEventListener("click", () => askRun?.abort());
+
 // ------------------------------------------------------------------ start --
 //
-// #round-trip or #another-device opens that tab. The QR code links to
-// #another-device&to=<address>, which fills in the send form. The fragment
-// never leaves the browser.
+// #round-trip, #another-device or #ask-a-model opens that tab, and #files opens
+// Another device at the file test, where the post on aamio-files links. The QR
+// code links to #another-device&to=<address>, which fills in the send form. The
+// fragment never leaves the browser.
 
 function readHash() {
   const parts = location.hash.slice(1).split("&");
-  const tab = TABS.includes(parts[0]) ? parts[0] : null;
+  const files = parts[0] === "files";
+  const tab = files ? "another-device" : TABS.includes(parts[0]) ? parts[0] : null;
   const found = parts.map((part) => /^to=([a-z2-7]{20})$/.exec(part)).find(Boolean);
-  return { tab, to: found ? found[1] : null };
+  return { tab, to: found ? found[1] : null, anchor: files ? "files" : null };
 }
 
 function followHash({ scroll }) {
-  const { tab, to } = readHash();
+  const { tab, to, anchor } = readHash();
   if (!tab && !to) return;
   if (!busy) selectTab(to ? "another-device" : tab, { updateHash: false });
   if (to) {
     $("send-to").value = to;
     setText($("send-out"), "The address came from the link. Press Send to write to it.");
   }
-  if (scroll) $("try-tabs").scrollIntoView({ block: "start" });
+  if (scroll) $(anchor || "try-tabs").scrollIntoView({ block: "start" });
 }
 
 // On arrival, and when a link on the page or the back button changes the
