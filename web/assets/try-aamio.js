@@ -26,7 +26,9 @@ import {
   threadSigningInput,
   expectedSeconds,
   describeSeconds,
+  isKey,
 } from "aamio";
+import * as aamioFiles from "./try-aamio-files.js?v=20261217";
 
 window.__tryAamioLoaded = true;
 
@@ -613,6 +615,258 @@ $("send-go").addEventListener("click", exclusive(async () => {
     : "It asks for no work.";
   setText(out, `Delivered as message ${sent.seq}, signed as ${short(client.keys.public)}, ${fmt(took)} in all. ${work}${mine ? " It carries your inbox as reply_to." : ""}`, "is-ok");
 }, (error) => setText($("send-out"), "Stopped. " + describe(error), "is-bad")));
+
+// ------------------------------------------------- 3. another device: a file --
+//
+// aamio-files version 1 over inboxes, as its Python and Node editions send it. This tab has an inbox only the
+// partner's key may write to, and says where it is in presence, as the program does while it waits. Every frame is
+// sealed to the partner, signed, and names that inbox as reply_to, and a frame is taken only when it is verified,
+// sealed, from the partner's key, new, and names where to answer. A file is taken only into a folder the visitor
+// chose, so "saved" means what it means in the program: written, put in place and read back.
+
+const FILE_SECONDS = 180; // per step, the program's default --timeout
+const OFFER_SECONDS = 600; // the longest the program can be told to wait for an offer
+const canTake = typeof window.showDirectoryPicker === "function";
+const filesClient = new Aamio({ keys: Keys.generate() });
+const fileLink = { inbox: null, partner: null, after: 0, seen: new Set(), target: null, timer: null };
+let fileFolder = null;
+let fileRun = null;
+
+class FileStop extends Error {}
+
+const filesDigest = (bytes) => sha256hex(bytes);
+const fileSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+$("files-mine").textContent = filesClient.keys.public;
+if (!canTake) {
+  $("files-take").hidden = true;
+  $("files-take-none").hidden = false;
+}
+
+function partnerKey() {
+  const key = $("files-partner").value.trim();
+  if (!isKey(key)) throw new FileStop("Write your partner's full public key: 43 characters, as aamio whoami prints it.");
+  if (key === filesClient.keys.public) throw new FileStop("That is this tab's own key. Write your partner's key.");
+  return key;
+}
+
+async function publishFilesPresence() {
+  const inbox = fileLink.inbox;
+  if (!inbox || inbox.expireAt - Date.now() / 1000 < 10) return;
+  await filesClient.presence.publish({ w: inbox.w, tags: [], ttl: 120 });
+}
+
+// One inbox per partner, for half an hour, that only the partner's key may write to. Presence names it for two
+// minutes at a time and is said again every minute while the inbox lives.
+async function filesInbox(partner) {
+  const left = fileLink.inbox ? fileLink.inbox.expireAt - Date.now() / 1000 : 0;
+  if (fileLink.inbox && fileLink.partner === partner && left > OFFER_SECONDS + 2 * FILE_SECONDS) return fileLink.inbox;
+  if (fileLink.inbox) filesClient.close(fileLink.inbox).catch(() => {});
+  clearInterval(fileLink.timer);
+  const inbox = await filesClient.open({ ttl: 1800, allow: [partner] });
+  Object.assign(fileLink, { inbox, partner, after: 0, seen: new Set(), target: null });
+  await publishFilesPresence();
+  fileLink.timer = setInterval(() => publishFilesPresence().catch(() => {}), 60_000);
+  return inbox;
+}
+
+async function sendFileFrame(frame) {
+  await filesClient.send(fileLink.target, aamioFiles.bodyOf(frame, fileLink.inbox.w), { encryptTo: fileLink.partner });
+}
+
+// What is in the inbox when a take starts came before it: an offer there is passed over, as the program passes it
+// over, since its sender may have given up. Returns the transfers passed over.
+async function drainFileInbox() {
+  const passed = [];
+  for (;;) {
+    const page = await filesClient.read(fileLink.inbox, { after: fileLink.after, wait: 0 });
+    const messages = page.messages || [];
+    if (!messages.length) return passed;
+    for (const message of messages) {
+      if (Number.isInteger(message.seq) && message.seq > fileLink.after) fileLink.after = message.seq;
+      if (message.sha256) fileLink.seen.add(message.sha256);
+      const frame = aamioFiles.frameOf(message, fileLink.partner, ["offer"]);
+      if (frame) passed.push(frame.id);
+    }
+  }
+}
+
+// The next frame of kinds from the partner, read as the program reads it. A frame is answered where it asks.
+async function nextFileFrame(kinds, seconds, agreement, signal) {
+  const end = Date.now() + seconds * 1000;
+  while (Date.now() < end) {
+    if (signal.aborted) throw new FileStop("Stopped.");
+    let page;
+    try {
+      page = await filesClient.read(fileLink.inbox, { after: fileLink.after, wait: Math.max(1, Math.min(5, Math.floor((end - Date.now()) / 1000))) });
+    } catch (error) {
+      if (error instanceof AamioError && error.status === 429) {
+        await fileSleep(2000);
+        continue;
+      }
+      if (error instanceof AamioError && error.status === 410) throw new FileStop("This tab's inbox has ended. Start again for a new one.");
+      throw error;
+    }
+    if (signal.aborted) throw new FileStop("Stopped.");
+    for (const message of page.messages || []) {
+      if (Number.isInteger(message.seq) && message.seq > fileLink.after) fileLink.after = message.seq;
+      if (message.sha256) {
+        if (fileLink.seen.has(message.sha256)) continue;
+        fileLink.seen.add(message.sha256);
+      }
+      const frame = aamioFiles.frameOf(message, fileLink.partner, kinds, agreement);
+      const reply = aamioFiles.replyAddress(message);
+      if (!frame || !reply) continue;
+      fileLink.target = reply;
+      return frame;
+    }
+  }
+  throw new FileStop(`Nothing came from your partner in ${seconds >= 120 ? Math.round(seconds / 60) + " minutes" : seconds + " seconds"}.`);
+}
+
+async function sendFile(signal) {
+  const out = $("files-send-out");
+  const partner = partnerKey();
+  const file = $("files-file").files[0];
+  if (!file) throw new FileStop("Choose the file to send.");
+  aamioFiles.nameOnDisk(file.name);
+  if (file.size > aamioFiles.LIMIT) throw new aamioFiles.Invalid("file_limit", "Select a file of at most 16384 bytes.");
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const offer = aamioFiles.offer(file.name, bytes, filesDigest, crypto.randomUUID().replaceAll("-", ""));
+  setText(out, "Opening this tab's inbox and looking your partner up...");
+  await filesInbox(partner);
+  const target = await filesClient.presence.find(partner);
+  if (!target) {
+    throw new FileStop("Your partner is not online right now. Start aamio-files receive there, or Wait for an offer on the other page, then offer again.");
+  }
+  fileLink.target = target;
+  await sendFileFrame(offer);
+  setText(out, `Offer sent: ${offer.name} (${offer.size.toLocaleString("en")} bytes), transfer ${offer.id}. Waiting for your partner's answer...`);
+  const decision = await nextFileFrame(["accept", "decline"], FILE_SECONDS, offer, signal);
+  if (decision.kind === "decline") {
+    setText(out, "Your partner declined. No file content was sent.", "is-bad");
+    return;
+  }
+  await sendFileFrame(aamioFiles.pack(offer, bytes, filesDigest));
+  setText(out, "Your partner said yes, and the file is sent, sealed to their key. Waiting for the receipt...");
+  let result;
+  try {
+    result = await nextFileFrame(["saved", "failed"], FILE_SECONDS, offer, signal);
+  } catch (error) {
+    throw new FileStop(`The file content was sent. Saving is unconfirmed. ${error.message}`);
+  }
+  if (result.kind === "failed") {
+    setText(out, "Your partner could not save and check the file.", "is-bad");
+    return;
+  }
+  setText(out, `Saved by your partner: ${offer.name}, SHA-256 ${offer.sha256}`, "is-ok");
+}
+
+function askToSave(signal) {
+  return new Promise((resolve, reject) => {
+    const box = $("files-offer");
+    const done = (value) => {
+      box.hidden = true;
+      $("files-save").onclick = null;
+      $("files-decline").onclick = null;
+      resolve(value);
+    };
+    box.hidden = false;
+    $("files-save").onclick = () => done(true);
+    $("files-decline").onclick = () => done(false);
+    signal.addEventListener("abort", () => {
+      box.hidden = true;
+      reject(new FileStop("Stopped."));
+    }, { once: true });
+    $("files-save").focus();
+  });
+}
+
+async function takeFile(signal) {
+  const out = $("files-take-out");
+  if (!fileFolder) throw new FileStop("Choose the folder the file goes to first.");
+  // Asked first, while the click still counts as the visitor's.
+  if ((await fileFolder.queryPermission({ mode: "readwrite" })) !== "granted"
+      && (await fileFolder.requestPermission({ mode: "readwrite" })) !== "granted") {
+    throw new FileStop("The browser did not let this page write to the folder.");
+  }
+  const partner = partnerKey();
+  setText(out, "Opening this tab's inbox and saying where it is...");
+  await filesInbox(partner);
+  const passed = await drainFileInbox();
+  setText(out, `Waiting up to ten minutes for an offer from ${short(partner)}, and your partner can find this tab now.`
+    + (passed.length ? ` ${passed.length === 1 ? "An offer that" : passed.length + " offers that"} came before you started waiting ${passed.length === 1 ? "was" : "were"} passed over; the sender can offer again.` : ""));
+  const offer = aamioFiles.inspect(await nextFileFrame(["offer"], OFFER_SECONDS, null, signal));
+  $("files-offer-text").textContent = `From ${partner}\nTransfer ${offer.id}\nFile ${offer.name}, ${offer.size.toLocaleString("en")} bytes\nSHA-256 ${offer.sha256}\nTo ${fileFolder.name}/${offer.name}`;
+  setText(out, "An offer has come. Save the file, or decline it.");
+  if (!(await askToSave(signal))) {
+    await sendFileFrame(aamioFiles.control("decline", offer));
+    setText(out, "Declined. Your partner has been told, and no file content was sent.");
+    return;
+  }
+  await sendFileFrame(aamioFiles.control("accept", offer));
+  setText(out, "Accepted. Waiting for the file...");
+  const packet = await nextFileFrame(["data", "cancel"], FILE_SECONDS, offer, signal);
+  if (packet.kind === "cancel") throw new FileStop("The sender stopped before the file content was sent.");
+  let stored;
+  try {
+    stored = await aamioFiles.store(fileFolder, offer, aamioFiles.unpack(offer, packet, filesDigest));
+  } catch (error) {
+    await sendFileFrame(aamioFiles.control("failed", offer)).catch(() => {});
+    throw error;
+  }
+  await sendFileFrame(aamioFiles.control("saved", offer));
+  setText(out, `${stored.again ? "The same file was already there: " : "Saved and checked: "}${fileFolder.name}/${offer.name}, SHA-256 ${offer.sha256}. The receipt has gone to your partner.`, "is-ok");
+}
+
+// One transfer at a time in this tab. The other tests stay open: a wait for an offer can last ten minutes.
+function fileRunner(out, stopButton, flow) {
+  return async () => {
+    if (fileRun) return;
+    const stop = new AbortController();
+    fileRun = { stop };
+    $("files-send").disabled = true;
+    $("files-wait").disabled = true;
+    stopButton.hidden = false;
+    setText(out, "");
+    try {
+      await flow(stop.signal);
+    } catch (error) {
+      const said = error instanceof FileStop || error instanceof aamioFiles.Invalid ? error.message : "Stopped. " + describe(error);
+      setText(out, said, "is-bad");
+    } finally {
+      fileRun = null;
+      stopButton.hidden = true;
+      $("files-offer").hidden = true;
+      $("files-send").disabled = false;
+      $("files-wait").disabled = !fileFolder;
+    }
+  };
+}
+
+$("files-send").addEventListener("click", fileRunner($("files-send-out"), $("files-send-stop"), sendFile));
+$("files-wait").addEventListener("click", fileRunner($("files-take-out"), $("files-wait-stop"), takeFile));
+for (const id of ["files-send-stop", "files-wait-stop"]) $(id).addEventListener("click", () => fileRun?.stop.abort());
+
+$("files-folder").addEventListener("click", async () => {
+  try {
+    fileFolder = await window.showDirectoryPicker({ id: "aamio-files", mode: "readwrite" });
+    $("files-folder-name").textContent = fileFolder.name;
+    $("files-wait").disabled = Boolean(fileRun);
+  } catch (error) {
+    if (error?.name !== "AbortError") setText($("files-take-out"), "The folder could not be opened. " + (error?.message ?? ""), "is-bad");
+  }
+});
+
+$("files-copy").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(filesClient.keys.public);
+    $("files-copy").textContent = "Copied";
+  } catch {
+    $("files-copy").textContent = "Select it and copy";
+  }
+  setTimeout(() => ($("files-copy").textContent = "Copy key"), 1500);
+});
 
 // ---------------------------------------------------- 3. from your own code --
 
