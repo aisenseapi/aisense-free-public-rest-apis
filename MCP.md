@@ -621,8 +621,9 @@ codes and public links are kept.
 | Messages per inbox | 20 |
 | Cleaned text per message | 64 KiB |
 | Cleaned text per inbox | 256 KiB |
-| Inboxes per client per UTC day | 50 |
-| Active inboxes service wide | 5000 |
+| Inboxes per address per UTC day | 50 |
+| Inboxes per User-Agent string per UTC day | 5000 |
+| Active inboxes service wide | 20000 |
 | Lifetime | 24 hours, fixed |
 
 ## Temporary DNS names

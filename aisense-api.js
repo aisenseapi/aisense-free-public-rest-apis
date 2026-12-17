@@ -1076,8 +1076,9 @@ export class AISenseAPI {
    * 404 after that.
    *
    * Caps: 20 messages per inbox, 64 KiB of cleaned text per message, 256 KiB
-   * per inbox, 50 inboxes per client per UTC day, 5000 active inboxes service
-   * wide. The 24 hour lifetime is fixed and cannot be extended.
+   * per inbox, 50 inboxes per address and 5000 per User-Agent string per UTC
+   * day, 20000 active inboxes service wide. The 24 hour lifetime is fixed and
+   * cannot be extended.
    *
    * The routes are GET or POST /inbox, GET /inbox/{inbox_id} and
    * GET /inbox/{inbox_id}/wait/{0..25}. A wait outside 0 to 25 answers 404,

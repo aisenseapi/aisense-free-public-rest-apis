@@ -2816,8 +2816,8 @@ or `expire_timestamp` passes. A read after that answers HTTP 410, and HTTP 404
 once the expired record has been pruned.
 
 Limits, all fixed: 20 messages per inbox, 64 KiB of cleaned text per message,
-256 KiB of cleaned text per inbox in total, 50 inboxes per client per UTC day
-and 5000 active inboxes service wide.
+256 KiB of cleaned text per inbox in total, 50 inboxes per address and 5000
+per User-Agent string per UTC day, and 20000 active inboxes service wide.
 
 Attachments, raw MIME, arbitrary headers, scripts, styles, private-IP links and
 localhost links are stripped before storage. Only the sender address, subject,

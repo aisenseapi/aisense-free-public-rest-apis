@@ -525,9 +525,9 @@ localhost links are stripped before storage. Only the sender address, subject,
 received time, cleaned text, codes and public links are kept.
 
 Limits: 20 messages per inbox, 64 KiB of cleaned text per message, 256 KiB per
-inbox in total, 50 inboxes per client per UTC day and 5000 active inboxes
-service wide. The 24-hour lifetime is fixed and cannot be extended, so read the
-code well inside it.
+inbox in total, 50 inboxes per address and 5000 per User-Agent string per UTC
+day, and 20000 active inboxes service wide. The 24-hour lifetime is fixed and
+cannot be extended, so read the code well inside it.
 
 MCP exposes `create_agent_inbox` and `read_agent_inbox`. `read_agent_inbox`
 takes `inbox_id` (uuid, required) and `wait_seconds` (integer 0 to 25, default
