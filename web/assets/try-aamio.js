@@ -28,7 +28,7 @@ import {
   describeSeconds,
   isKey,
 } from "aamio";
-import * as aamioFiles from "./try-aamio-files.js?v=20261217b";
+import * as aamioFiles from "./try-aamio-files.js?v=20261217c";
 
 window.__tryAamioLoaded = true;
 
@@ -683,8 +683,9 @@ async function drainFileInbox() {
     if (!messages.length) return passed;
     for (const message of messages) {
       if (Number.isInteger(message.seq) && message.seq > fileLink.after) fileLink.after = message.seq;
+      const entry = aamioFiles.entryOf(message, fileLink.seen);
       if (message.sha256) fileLink.seen.add(message.sha256);
-      const frame = aamioFiles.frameOfEntry(aamioFiles.entryOf(message, false), fileLink.partner, ["offer"]);
+      const frame = aamioFiles.frameOfEntry(entry, fileLink.partner, ["offer"]);
       if (frame) passed.push(frame.id);
     }
   }
@@ -709,9 +710,9 @@ async function nextFileFrame(kinds, seconds, agreement, signal) {
     if (signal.aborted) throw new FileStop("Stopped.");
     for (const message of page.messages || []) {
       if (Number.isInteger(message.seq) && message.seq > fileLink.after) fileLink.after = message.seq;
-      const replayed = typeof message.sha256 === "string" && fileLink.seen.has(message.sha256);
+      // Each message is read once: its hash joins seen as soon as its entry is made, since entryOf never adds it.
+      const entry = aamioFiles.entryOf(message, fileLink.seen);
       if (typeof message.sha256 === "string") fileLink.seen.add(message.sha256);
-      const entry = aamioFiles.entryOf(message, replayed);
       const frame = aamioFiles.frameOfEntry(entry, fileLink.partner, kinds, agreement);
       const reply = aamioFiles.replyAddress(entry);
       if (!frame || !reply) continue;

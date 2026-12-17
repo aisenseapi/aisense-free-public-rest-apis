@@ -11,6 +11,10 @@ declare( strict_types = 1 );
 
 $root = dirname( __DIR__ );
 $extensions = [ 'md', 'html', 'json', 'txt' ];
+// Files copied unchanged from a package, whose checksum another check holds them to: their text is the
+// package's, not ours. tools/aamio-files-format1.json is aamio-files 0.4.6's vectors/format1.json
+// (tools/check-try-aamio-files.mjs).
+$verbatim = [ 'tools/aamio-files-format1.json' ];
 $patterns = [
     'British color spelling'=>'/\b[a-z]*colour[a-z]*\b/i',
     'en dash'=>'/\x{2013}/u',
@@ -40,6 +44,10 @@ foreach ( $walker as $file ){
     }
 
     if ( !in_array( strtolower( $file->getExtension() ), $extensions, true ) ){
+        continue;
+    }
+
+    if ( in_array( str_replace( '\\', '/', substr( $file->getPathname(), strlen( $root ) + 1 ) ), $verbatim, true ) ){
         continue;
     }
 

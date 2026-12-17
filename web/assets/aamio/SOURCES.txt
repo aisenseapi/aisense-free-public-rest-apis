@@ -1,7 +1,7 @@
 Modules served for https://aisense.no/try-aamio
 
 Copied unchanged from npm. aamio 0.8.0 on 18 November 2026, aamio-files
-0.4.5 on 17 December 2026, the other two on 18 September 2026. Nothing on the
+0.4.6 on 17 December 2026, the other two on 18 September 2026. Nothing on the
 page loads code from any other host.
 
 aamio 0.8.0, MIT, Copyright (c) 2026 AI SENSE AS
@@ -18,14 +18,14 @@ aamio-wasm 0.1.1, MIT, Copyright (c) 2026 AI SENSE AS
   aamio-wasm-0.1.1/web/aamio_wasm_bg.wasm   package/web/aamio_wasm_bg.wasm
     sha256 894c2dd05a20e8fe2ff58e381f37143cc51920cc9136aadf66d7e479d3b75303
 
-aamio-files 0.4.5, MIT No Attribution, Copyright 2026 AI SENSE AS
-  source   https://registry.npmjs.org/aamio-files/-/aamio-files-0.4.5.tgz
+aamio-files 0.4.6, MIT No Attribution, Copyright 2026 AI SENSE AS
+  source   https://registry.npmjs.org/aamio-files/-/aamio-files-0.4.6.tgz
            the browser core, aamio-files/core: format 1 without a file system
-  aamio-files-0.4.5/core.js                 package/src/core.js
-    sha256 8e331c44e3c5979c9c97c02801e66e7b7acf596c431a881b9e3ab73424e3f9a1
-  aamio-files-0.4.5/json.js                 package/src/json.js
+  aamio-files-0.4.6/core.js                 package/src/core.js
+    sha256 d0d3b15c1e55ff255d41510066c08605f7055548a359792760c6ac66b0b11b36
+  aamio-files-0.4.6/json.js                 package/src/json.js
     sha256 5a63f0df336905a771a29b902e30ea2f805146d48ca60e472588b671063c861b
-  aamio-files-0.4.5/accept-rules.js         package/src/accept-rules.js
+  aamio-files-0.4.6/accept-rules.js         package/src/accept-rules.js
     sha256 2cc19b5cb69cfd17e585925ef8f5be188369d1a3e7c9512494d66231f3bbd21b
 
 tweetnacl 1.0.3, public domain (Unlicense)

@@ -1,14 +1,15 @@
 // node tools/check-try-aamio-files.mjs
 //
-// The aamio-files frames on try-aamio. The format is aamio-files/core 0.4.5, copied from npm into
-// web/assets/aamio/aamio-files-0.4.5. First, that the copies are the files SOURCES.txt names, byte for byte. Then the
-// cases aamio-files tests in its Node and Python editions (aamio-js/addons/files/test, MIT-0), run against the page's
-// copy: which names a file may have, which offers and data packets are refused and why, the four-key control frames.
-// Last, the page's own part: the entry it makes from its aamio client's message, numbers read as Python reads them,
-// the reply address, and saving without replacing another file.
+// The aamio-files frames on try-aamio. The format is aamio-files/core 0.4.6, copied from npm into
+// web/assets/aamio/aamio-files-0.4.6. First, that the copies are the files SOURCES.txt names, byte for byte, and the
+// vectors aamio-files ships, run against the page's copy. Then the cases aamio-files tests in its Node and Python
+// editions (aamio-js/addons/files/test, MIT-0): which names a file may have, which offers and data packets are refused
+// and why, the four-key control frames. Last, the page's part: the entry the core's entryOf makes from this page's
+// aamio client's message, numbers read as Python reads them, the reply address, and saving without replacing a file.
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 import * as files from "../web/assets/try-aamio-files.js";
 
 let passed = 0;
@@ -41,20 +42,106 @@ const ADDR = "abcdefghijklmnopqrst";
 const assets = new URL("../web/assets/aamio/", import.meta.url);
 const sourceLines = readFileSync(new URL("SOURCES.txt", assets), "utf8").split("\n").map((line) => line.trim());
 for (const name of ["core.js", "json.js", "accept-rules.js"]) {
-  check(`aamio-files-0.4.5/${name} is the file SOURCES.txt names`, () => {
-    const at = sourceLines.findIndex((line) => line.startsWith(`aamio-files-0.4.5/${name} `) && line.endsWith(`package/src/${name}`));
+  check(`aamio-files-0.4.6/${name} is the file SOURCES.txt names`, () => {
+    const at = sourceLines.findIndex((line) => line.startsWith(`aamio-files-0.4.6/${name} `) && line.endsWith(`package/src/${name}`));
     assert.ok(at >= 0, "not listed");
     const listed = sourceLines[at + 1];
     assert.ok(listed.startsWith("sha256 "), "no checksum under it");
-    assert.equal(digest(readFileSync(new URL(`aamio-files-0.4.5/${name}`, assets))), listed.slice(7));
+    assert.equal(digest(readFileSync(new URL(`aamio-files-0.4.6/${name}`, assets))), listed.slice(7));
   });
 }
 check("the page module hands on the whole core", () => {
-  for (const name of ["offer", "inspect", "control", "message", "frameOf", "frameOfEntry", "pack", "unpack", "parsePy", "nameOnDisk", "encodeBase64"]) {
+  for (const name of ["offer", "inspect", "control", "message", "frameOf", "frameOfEntry", "entryOf", "pack", "unpack", "parsePy", "nameOnDisk", "encodeBase64"]) {
     assert.equal(typeof files[name], "function", name);
   }
   assert.equal(files.LIMIT, 16384);
 });
+
+// The vectors aamio-files 0.4.6 ships (vectors/format1.json, written by the Python edition, copied unchanged into
+// tools/aamio-files-format1.json), run against the page's copy of the core: every editions' answer, offline.
+const vectorText = readFileSync(new URL("./aamio-files-format1.json", import.meta.url));
+check("the vectors are the ones aamio-files 0.4.6 ships", () => assert.equal(digest(vectorText), "1ab43ddf7b32f7d4d030ec74be6344abfcd2e3363cd00bc72e0c4e510ff534a4"));
+const vectors = JSON.parse(vectorText.toString("utf8"));
+check("the vectors are for format 1 and its limit", () => {
+  assert.equal(vectors.format, 1);
+  assert.equal(vectors.limit, files.LIMIT);
+});
+// A vector writes content as base64, or as one byte value repeated count times.
+const contentBytes = (content) => content.base64 !== undefined ? new Uint8Array(Buffer.from(content.base64, "base64")) : new Uint8Array(content.count).fill(content.repeat);
+const outcome = async (run) => {
+  try {
+    return { ok: true, value: await run() };
+  } catch (error) {
+    return error instanceof files.Invalid ? { ok: false, reason: error.reason, fix: error.message } : { ok: false, reason: "thrown " + error.name };
+  }
+};
+const vectorFailures = [];
+const expectOutcome = (label, got, want) => {
+  if (want.ok !== got.ok || (!want.ok && (got.reason !== want.reason || (want.fix !== undefined && got.fix !== want.fix)))) {
+    vectorFailures.push(`${label}: expected ${JSON.stringify({ ok: want.ok, reason: want.reason })}, got ${JSON.stringify({ ok: got.ok, reason: got.reason })}`);
+    return false;
+  }
+  return true;
+};
+let vectorCount = 0;
+for (const item of vectors.names) {
+  vectorCount++;
+  expectOutcome(`name ${JSON.stringify(item.name).slice(0, 30)}`, await outcome(() => files.nameOnDisk(item.name)), item);
+}
+for (const item of vectors.offers) {
+  vectorCount++;
+  expectOutcome(`offer ${item.label}`, await outcome(() => files.inspect(files.parsePy(item.frame_json))), item);
+}
+for (const item of vectors.offers_from_bytes) {
+  vectorCount++;
+  const got = await outcome(() => files.offer(item.name, contentBytes(item.content), { id: item.id }));
+  if (item.reason !== undefined) expectOutcome(`offer of ${item.name}`, got, { ok: false, reason: item.reason });
+  else if (!got.ok || !isDeepStrictEqual(got.value, item.frame)) vectorFailures.push(`offer of ${item.name}: ${JSON.stringify(got)}`);
+}
+for (const item of vectors.controls) {
+  vectorCount++;
+  const made = files.control(item.kind, { id: item.frame.id, sha256: item.frame.sha256 });
+  if (!isDeepStrictEqual(made, item.frame) || files.message(made).text !== item.text) vectorFailures.push(`control ${item.kind}`);
+}
+for (const item of vectors.frames) {
+  vectorCount++;
+  const entry = files.parsePy(item.entry_json);
+  const want = item.frame ?? null;
+  const got = files.frameOfEntry(entry, item.key, item.kinds, item.agreement);
+  if (!isDeepStrictEqual(got, want)) vectorFailures.push(`frame ${item.label}: the entry gave ${JSON.stringify(got)}`);
+  if (item.body_only && !isDeepStrictEqual(files.frameOf(entry.body, item.kinds, item.agreement), want)) vectorFailures.push(`frame ${item.label}: the body alone gave another answer`);
+}
+for (const item of vectors.packets) {
+  vectorCount++;
+  const got = await outcome(() => files.unpack(item.agreement, files.parsePy(item.packet_json)));
+  if (!expectOutcome(`packet ${item.label}`, got, item)) continue;
+  if (item.ok && (!isDeepStrictEqual(got.value.bytes, contentBytes(item.content)) || !isDeepStrictEqual(got.value.receipt, item.receipt))) {
+    vectorFailures.push(`packet ${item.label}: the bytes or the receipt differ`);
+  }
+}
+for (const item of vectors.rules.texts) {
+  vectorCount++;
+  let rule;
+  try {
+    rule = files.parseRule(item.text);
+  } catch (error) {
+    if (item.error === undefined || error.message !== item.error) vectorFailures.push(`rule ${item.text}: refused with ${error.message}`);
+    continue;
+  }
+  if (item.error !== undefined) {
+    vectorFailures.push(`rule ${item.text}: taken, the editions refuse it`);
+    continue;
+  }
+  if (!isDeepStrictEqual(rule, item.rule)) {
+    vectorFailures.push(`rule ${item.text}: read as ${JSON.stringify(rule)}`);
+    continue;
+  }
+  vectors.rules.offers.forEach((offer, index) => {
+    const decision = files.decide([rule], offer);
+    if (!isDeepStrictEqual(decision, item.decisions[index])) vectorFailures.push(`rule ${item.text} on ${offer.name}: ${JSON.stringify(decision)}`);
+  });
+}
+check(`all ${vectorCount} vectors give the Python edition's answers`, () => assert.deepEqual(vectorFailures, []));
 
 // Names, from parity-python.test.mjs: taken by the editions, and refused by them.
 for (const name of ["rapport.txt", "Øvelse 1.txt", "日本語.txt", "a".repeat(96), "x-y_z.tar.gz", "0"]) {
@@ -138,7 +225,7 @@ const received = (frame, more = {}) => ({
   verified: true, checked: true, encrypted: true, from: KEY, sha256: "ab".repeat(32),
   plain: JSON.stringify(files.bodyOf(frame, ADDR)), ...more,
 });
-const take = (message, kinds, agreement = null, replayed = false) => files.frameOfEntry(files.entryOf(message, replayed), KEY, kinds, agreement);
+const take = (message, kinds, agreement = null, replayed = false) => files.frameOfEntry(files.entryOf(message, new Set(replayed ? [message.sha256] : [])), KEY, kinds, agreement);
 check("a control frame has exactly four keys", () => assert.deepEqual(Object.keys(accept), ["v", "kind", "id", "sha256"]));
 check("the body is the editions' body over an inbox", () => assert.deepEqual(files.bodyOf(accept, ADDR),
   { text: "aamio-files accept", data: { files: accept }, reply_to: ADDR }));
