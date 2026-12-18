@@ -108,6 +108,7 @@ let wasmSolver = null;
 
 const tabButtons = TABS.map((name) => $("tab-" + name));
 let busy = false;
+let pendingLink = false;
 
 function selectTab(name, { focus = false, updateHash = true } = {}) {
   TABS.forEach((tab, index) => {
@@ -150,6 +151,10 @@ function exclusive(run, onError) {
       setWorkSolver(null);
       busy = false;
       locked.forEach((element) => (element.disabled = false));
+      if (pendingLink) {
+        pendingLink = false;
+        followHash({ scroll: true });
+      }
     }
   };
 }
@@ -451,6 +456,55 @@ $("trip-run").addEventListener("click", exclusive(async () => {
   sink = null;
 }));
 
+// The same forms and sessions stay mounted on a phone. Switch views only on a
+// tap or a link, never because a message arrived while someone was typing.
+const compact = matchMedia("(max-width: 760px)");
+const deviceTools = $("device-tools");
+const deviceButtons = [...$("device-switch").querySelectorAll("[data-view]")];
+const roleButtons = [...$("earshot-panel").querySelectorAll("[data-role]")];
+const header = document.querySelector(".site-header");
+if (header && window.ResizeObserver) {
+  new ResizeObserver(() => {
+    deviceTools.style.setProperty("--device-top", Math.ceil(header.getBoundingClientRect().height) + "px");
+  }).observe(header);
+}
+
+function showDevice(view) {
+  deviceTools.dataset.view = view;
+  for (const button of deviceButtons) button.setAttribute("aria-pressed", String(button.dataset.view === view));
+  for (const pane of deviceTools.querySelectorAll("[data-pane]")) pane.dataset.active = String(pane.dataset.pane === view);
+  if (view === "inbox" && !$("device-unread").hidden) {
+    // A hidden textarea had no height when the message arrived.
+    $("recv-out").scrollTop = $("recv-out").scrollHeight;
+    $("device-unread").hidden = true;
+  }
+  if (view === "earshot") $("device-posts").hidden = true;
+}
+
+function switchDevice(view) {
+  showDevice(view);
+  const fragment = view === "earshot" || view === "files" ? view : "another-device";
+  history.replaceState(null, "", "#" + fragment);
+  if (view === "files" && !$("files-offer").hidden) {
+    $("files-offer").scrollIntoView({ block: "center", behavior: "instant" });
+  } else if (view === "inbox" && mine) {
+    $("recv-out").scrollIntoView({ block: "center", behavior: "instant" });
+  } else {
+    deviceTools.scrollIntoView({ block: "start", behavior: "instant" });
+  }
+}
+
+function selectRole(role) {
+  $("earshot-panel").dataset.role = role;
+  for (const button of roleButtons) button.setAttribute("aria-pressed", String(button.dataset.role === role));
+  if (role === "play") $("earshot-new").hidden = true;
+}
+
+for (const button of deviceButtons) button.addEventListener("click", () => switchDevice(button.dataset.view));
+for (const button of roleButtons) button.addEventListener("click", () => selectRole(button.dataset.role));
+showDevice("inbox");
+selectRole("listen");
+
 // ---------------------------------------------------- 3. another device: receive --
 
 let mine = null;
@@ -512,6 +566,7 @@ function inboxState(state) {
   box.dataset.state = state;
   box.dataset.empty = String($("recv-out").value === "");
   if (state === "ended" && $("recv-out").value === "") $("recv-out").placeholder = "The inbox has ended.";
+  updateReplyControls();
 }
 
 async function listenTo(session) {
@@ -522,6 +577,7 @@ async function listenTo(session) {
       if (mine !== session) return;
       area.value = area.value ? `${area.value}\n----------\n${messageText(message)}` : messageText(message);
       area.scrollTop = area.scrollHeight;
+      if (compact.matches && deviceTools.dataset.view !== "inbox") $("device-unread").hidden = false;
       count++;
       inboxState("listening");
       setText($("recv-state"), `${count} ${count === 1 ? "message has" : "messages have"} arrived. The newest is at the bottom.`);
@@ -552,6 +608,7 @@ const openNew = exclusive(async () => {
   const client = new Aamio({ keys: Keys.generate() });
   const inbox = await openInbox(600, { signedOnly: false, gate: { advise: { pow: { bits: 16 } } } });
   mine = { client, inbox, stop: new AbortController(), ended: false };
+  $("device-unread").hidden = true;
   $("recv-w").textContent = inbox.w;
   $("recv-box").hidden = false;
   inboxState("listening");
@@ -782,15 +839,18 @@ function askToSave(signal) {
     const box = $("files-offer");
     const done = (value) => {
       box.hidden = true;
+      $("device-offer").hidden = true;
       $("files-save").onclick = null;
       $("files-decline").onclick = null;
       resolve(value);
     };
     box.hidden = false;
+    $("device-offer").hidden = false;
     $("files-save").onclick = () => done(true);
     $("files-decline").onclick = () => done(false);
     signal.addEventListener("abort", () => {
       box.hidden = true;
+      $("device-offer").hidden = true;
       reject(new FileStop("Stopped."));
     }, { once: true });
     $("files-save").focus();
@@ -968,6 +1028,19 @@ const LISTEN_SECONDS = 20;
 let played = null;
 let heard = null;
 
+const bandHelp = $("earshot-help");
+function showBandHelp(open) {
+  bandHelp.setAttribute("aria-expanded", String(open));
+  $("earshot-band-help").hidden = !open;
+}
+bandHelp.addEventListener("click", () => showBandHelp($("earshot-band-help").hidden));
+$("earshot-player").addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !$("earshot-band-help").hidden) {
+    showBandHelp(false);
+    bandHelp.focus();
+  }
+});
+
 async function audioRequest(path, options) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 30000);
@@ -1033,13 +1106,18 @@ function showPost(state, post) {
     answer.textContent = "Answer";
     answer.addEventListener("click", () => {
       $("send-to").value = post.w;
-      $("send-to").scrollIntoView({ block: "center" });
+      if (compact.matches) switchDevice("send");
+      else $("send-to").scrollIntoView({ block: "center" });
       $("send-text").focus({ preventScroll: true });
     });
     item.append(answer);
   }
   $("earshot-posts").append(item);
   $("earshot-posts").hidden = false;
+  if (compact.matches) {
+    if (deviceTools.dataset.view !== "earshot") $("device-posts").hidden = false;
+    if ($("earshot-panel").dataset.role !== "play") $("earshot-new").hidden = false;
+  }
   state.seen++;
   setWaiting($("earshot-play-out"), watchingText(state));
 }
@@ -1074,6 +1152,8 @@ async function watchScope(state) {
 
 $("earshot-play").addEventListener("click", exclusive(async () => {
   const out = $("earshot-play-out");
+  selectRole("play");
+  showBandHelp(false);
   if (played) played.stop.abort();
   // The key the card names is the one this tab signs its messages with while an inbox is open.
   const client = mine && !mine.ended ? mine.client : new Aamio({ keys: Keys.generate() });
@@ -1087,7 +1167,8 @@ $("earshot-play").addEventListener("click", exclusive(async () => {
   const state = { client, scopeKey, expires, card: made.card, sound, band, stop: new AbortController(), seen: 0 };
   played = state;
   $("earshot-card").textContent = made.card;
-  $("earshot-card").hidden = false;
+  $("earshot-sent-details").hidden = false;
+  $("earshot-sent-details").open = false;
   $("earshot-posts").replaceChildren();
   $("earshot-posts").hidden = true;
   setWaiting(out, "Playing the card...");
@@ -1095,25 +1176,30 @@ $("earshot-play").addEventListener("click", exclusive(async () => {
   watchScope(state);
 }, (error) => setText($("earshot-play-out"), "Stopped. " + describe(error), "is-bad")));
 
-$("earshot-again").addEventListener("click", exclusive(async () => {
-  const state = played;
-  if (!state || state.stop.signal.aborted) return;
+function canReplay(state) {
+  if (!state || played !== state || state.stop.signal.aborted) return false;
   if (Date.now() / 1000 >= state.expires) {
     $("earshot-again").hidden = true;
     setText($("earshot-play-out"), "The card has expired. Play a new one to go on.");
-    return;
+    return false;
   }
+  return true;
+}
+
+$("earshot-again").addEventListener("click", exclusive(async () => {
+  const state = played;
+  if (!canReplay(state)) return;
   const band = $("earshot-band").value;
   if (band !== state.band) {
     setWaiting($("earshot-play-out"), "Turning the card into sound in the new band...");
     state.sound = await cardSound(state.card, band);
+    if (!canReplay(state)) return;
     state.band = band;
   }
   setWaiting($("earshot-play-out"), "Playing the card again...");
   await playSound(state.sound);
-  if (played !== state || state.stop.signal.aborted) return;
-  if (Date.now() / 1000 >= state.expires) setText($("earshot-play-out"), "The card has expired. Play a new one to go on.");
-  else if (state.watching) setWaiting($("earshot-play-out"), watchingText(state));
+  if (!canReplay(state)) return;
+  if (state.watching) setWaiting($("earshot-play-out"), watchingText(state));
   else watchScope(state);
 }, (error) => setText($("earshot-play-out"), "Stopped. " + describe(error), "is-bad")));
 
@@ -1221,17 +1307,65 @@ function heardSummary(card) {
     : `It ends at ${new Date(card.expires_at * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}.`);
   const other = (card.via || []).filter((medium) => medium.split(":")[0] !== "internet");
   if (other.length) parts.push(`It also names ${other.map((medium) => medium.split(":")[0]).join(" and ")}, which this tab cannot use.`);
-  parts.push("A card on its own is unverified.");
   return parts.join(" ");
 }
+
+// Opening an inbox is a separate, explicit action. Reuse Receive's session
+// without replacing a live inbox or posting anything on the visitor's behalf.
+function updateReplyControls() {
+  const ready = listening();
+  $("earshot-open").hidden = ready;
+  $("earshot-post").hidden = !ready;
+  $("earshot-inbox").hidden = !mine;
+  $("earshot-inbox-hint").textContent = ready
+    ? "This post includes your inbox address for replies."
+    : "Open a ten-minute inbox for replies. You decide when to post.";
+}
+
+$("earshot-open").addEventListener("click", async () => {
+  if (busy || !heard || listening()) return;
+  const out = $("earshot-post-out");
+  if (!usableCard(heard).ok) {
+    setText(out, "The card has expired. Listen for a new one.", "is-bad");
+    return;
+  }
+  setWaiting(out, "Opening an inbox...");
+  await openNew();
+  updateReplyControls();
+  if (listening()) setText(out, "");
+  else setText(out, $("recv-state").textContent, "is-bad");
+});
+
+$("earshot-inbox").addEventListener("click", () => {
+  if (compact.matches) switchDevice("inbox");
+  else $("recv-out").scrollIntoView({ block: "center", behavior: "instant" });
+  $("recv-out").focus({ preventScroll: true });
+});
+
+function listenStep(step) {
+  $("earshot-heading").textContent = step === "received" ? "Card received" : "Listen for a card";
+  $("earshot-setup").hidden = step !== "ready";
+  $("earshot-listen").hidden = step !== "ready";
+  $("earshot-meter").hidden = true;
+  $("earshot-heard").hidden = step !== "received";
+}
+
+$("earshot-reset").addEventListener("click", () => {
+  heard = null;
+  listenStep("ready");
+  setText($("earshot-listen-out"), "");
+  $("earshot-listen").focus({ preventScroll: true });
+});
 
 $("earshot-listen").addEventListener("click", exclusive(async () => {
   const out = $("earshot-listen-out");
   heard = null;
-  $("earshot-heard").hidden = true;
+  selectRole("listen");
+  listenStep("recording");
   setText($("earshot-post-out"), "");
   const wav = await recordCard(out);
   if (wav === null) {
+    listenStep("ready");
     setText(out, "Cancelled. The recording was discarded, and nothing was sent.");
     return;
   }
@@ -1247,21 +1381,31 @@ $("earshot-listen").addEventListener("click", exclusive(async () => {
   }
   heard = read.card;
   $("earshot-heard-card").textContent = text;
-  $("earshot-heard").hidden = false;
-  setText(out, heardSummary(read.card), read.card.expires_at * 1000 <= Date.now() ? "" : "is-ok");
-}, (error) => setText($("earshot-listen-out"), "Stopped. " + describe(error), "is-bad")));
+  $("earshot-received-details").open = false;
+  $("earshot-summary").textContent = heardSummary(heard);
+  updateReplyControls();
+  listenStep("received");
+  const grace = heard.expires_at * 1000 <= Date.now() ? "Within the two-minute grace period. " : "";
+  setText(out, grace + "A card on its own is unverified.");
+}, (error) => {
+  listenStep("ready");
+  setText($("earshot-listen-out"), "Stopped. " + describe(error), "is-bad");
+}));
 
 $("earshot-post").addEventListener("click", exclusive(async () => {
   const out = $("earshot-post-out");
   if (!heard) throw new Error("Listen for a card first.");
   if (!usableCard(heard).ok) throw new Error("The card's end passed more than two minutes ago, so it is not used. Listen for a new card.");
-  if (!listening()) throw new Error("Open an inbox under Receive first, so the scope's owner has an address to answer.");
+  if (!listening()) {
+    updateReplyControls();
+    throw new Error("Open an inbox for replies first.");
+  }
   const text = $("earshot-text").value.trim();
   if (!text) throw new Error("Write a message first.");
   setWorkSolver(wasmSolver || null);
   setWaiting(out, "Posting into the scope, with the work the board advises...");
   const { post } = await mine.client.board.post({ kind: "need", title: "Heard your card", text, scope: heard.address }, { inbox: mine.inbox });
-  setText(out, `Posted into the scope${post && typeof post.id === "string" ? " as " + post.id : ""}. An answer arrives in the inbox above.`, "is-ok");
+  setText(out, `Posted into the scope${post && typeof post.id === "string" ? " as " + post.id : ""}. Choose View inbox to read replies.`, "is-ok");
 }, (error) => setText($("earshot-post-out"), "Stopped. " + describe(error), "is-bad")));
 
 // ------------------------------------------------------------ ask a model --
@@ -1463,17 +1607,25 @@ function readHash() {
 }
 
 function followHash({ scroll }) {
-  const { tab, to, anchor } = readHash();
-  if (!tab && !to) {
-    if (location.hash === "" && !busy) selectTab("another-device");
+  if (busy) {
+    pendingLink = true;
     return;
   }
-  if (!busy) selectTab(to ? "another-device" : tab, { updateHash: false });
+  const { tab, to, anchor } = readHash();
+  if (!tab && !to) {
+    if (location.hash === "") selectTab("another-device");
+    return;
+  }
+  selectTab(to ? "another-device" : tab, { updateHash: false });
+  if (to || tab === "another-device") showDevice(to ? "send" : anchor || "inbox");
   if (to) {
     $("send-to").value = to;
     setText($("send-out"), "The address came from the link. Press Send to write to it.");
   }
-  if (scroll) $(anchor || "try-tabs").scrollIntoView({ block: "start" });
+  if (scroll) {
+    const mobileTarget = compact.matches && (to || anchor);
+    $(mobileTarget ? "device-tools" : anchor || "try-tabs").scrollIntoView({ block: "start", behavior: mobileTarget ? "instant" : "auto" });
+  }
 }
 
 // On arrival, and when a link on the page or the back button changes the

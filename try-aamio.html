@@ -104,7 +104,64 @@
 .try-dots i:nth-child(3) { animation-delay: .4s; }
 @keyframes try-dot { 0%, 80%, 100% { opacity: .2; } 40% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .try-dots i { animation: none; } }
-#earshot-band { max-width: 320px; }
+#earshot-panel [hidden], #device-switch [hidden] { display: none; }
+#earshot-band { width: 100%; min-width: 0; text-overflow: ellipsis; font-size: 16px; }
+.try-band-label { display: flex; align-items: center; }
+.try-band-label label { margin: 0; }
+#earshot-help { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; color: var(--blue); background: transparent; border: 0; cursor: pointer; }
+#earshot-help span { display: grid; place-items: center; width: 21px; height: 21px; border: 1.5px solid; border-radius: 50%; font: 700 14px/1 var(--sans); }
+#earshot-help[aria-expanded="true"] span { color: white; background: var(--accent); border-color: var(--accent); }
+#earshot-band-help { background: var(--tint); padding: 10px 12px; border-radius: 8px; }
+#earshot-panel summary { cursor: pointer; color: var(--blue); font-size: 15px; font-weight: 600; }
+#earshot-panel details[open] summary { margin-bottom: 8px; }
+#earshot-panel .try-card { min-width: 0; overflow-wrap: anywhere; }
+#earshot-panel .try-note:empty, #earshot-panel .try-controls:not(:has(> :not([hidden]))) { display: none; }
+#earshot-panel p { font-size: 15px; line-height: 1.5; margin-bottom: 10px; }
+#earshot-panel p.try-hint { font-size: 14px; }
+#earshot-inbox-hint { margin-top: 8px; }
+#earshot-reset { margin-top: 10px; }
+#earshot-panel .try-controls { margin: 14px 0 0; gap: 8px; }
+#earshot-panel details:not(.try-earshot-about) { margin: 10px 0; }
+#earshot-panel .try-small-button { min-height: 44px; }
+.try-device-switch, .try-earshot-modes { display: none; }
+#device-tools .try-code-title { margin-top: 32px; }
+.try-unread { position: absolute; top: 6px; right: 5px; width: 8px; height: 8px; overflow: hidden; border-radius: 50%; background: var(--accent); color: transparent; }
+@media (max-width: 760px) {
+  /* Only switch panes once the script has set up the controls. */
+  #device-tools { scroll-margin-top: var(--device-top, 60px); }
+  #device-tools[data-view] .try-device-switch, #device-tools[data-view] .try-earshot-modes { display: flex; }
+  .try-device-switch { position: sticky; top: var(--device-top, 60px); z-index: 3; background: var(--bg); border-bottom: 1px solid var(--border); }
+  .try-device-switch button, .try-earshot-modes button { position: relative; display: flex; align-items: center; justify-content: center; flex: 1 1 0; gap: 7px; padding: 0 2px; min-height: 46px; border: 0; color: var(--muted); background: transparent; font: 600 15px/1.3 var(--sans); cursor: pointer; }
+  .try-device-switch [aria-pressed="true"] { color: var(--blue); box-shadow: inset 0 -3px var(--blue); }
+  #device-tools [data-active="false"], #device-tools[data-view="earshot"] .try-device-mail, #device-tools[data-view="files"] .try-device-mail { display: none; }
+  #device-tools[data-view] .try-grid { margin-top: 14px; }
+  #device-tools[data-view] .try-card { min-width: 0; padding: 16px; }
+  #device-tools[data-view] .try-code-title { margin-top: 14px; scroll-margin-top: calc(var(--device-top, 60px) + 61px); }
+  #earshot-panel[data-active="true"] { display: flex; flex-direction: column; }
+  #earshot-panel .try-earshot-about { order: 1; margin-top: 14px; }
+  .try-earshot-modes { margin: 2px 0 0; gap: 4px; padding: 4px; border-radius: 12px; background: var(--tint); }
+  .try-earshot-modes button { border-radius: 9px; min-height: 44px; }
+  .try-earshot-modes [aria-pressed="true"] { color: var(--blue); background: var(--surface); box-shadow: 0 1px 4px #0002; }
+  #earshot-panel[data-role="listen"] #earshot-player, #earshot-panel[data-role="play"] #earshot-receiver { display: none; }
+  #earshot-panel .try-card > h3 { margin: 0 0 6px; font-size: 18px; }
+  #earshot-panel .try-card > .try-note:first-of-type { margin-top: 8px; }
+  #earshot-panel .try-controls .button { flex: 1 1 100%; }
+  #earshot-panel .try-controls .try-small-button { flex: 1 1 auto; }
+  #earshot-panel .try-earshot-meter { gap: 6px 10px; }
+  #earshot-panel .try-earshot-meter label { margin: 0; }
+  #earshot-panel .try-earshot-meter meter { flex-basis: 65%; }
+  #earshot-panel .try-earshot-timer { margin-left: auto; }
+  #earshot-panel .try-note, #device-tools input { scroll-margin-top: calc(var(--device-top, 60px) + 54px); }
+  #device-tools .try-inbox > div { min-width: 0; }
+}
+@media (max-width: 760px) and (max-height: 460px) { .try-device-switch { position: static; } }
+@media (max-width: 500px) {
+  .try-panel:target { scroll-margin-top: 160px; }
+  .try-panel h2 { font-size: 20px; line-height: 1.35; }
+  .try-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; border: 0; overflow: visible; }
+  .try-tabs [role="tab"] { min-height: 44px; padding: 6px 2px; border: 1px solid var(--border); border-radius: 7px; }
+  .try-tabs [role="tab"][aria-selected="true"] { background: var(--current-bg); border-color: var(--blue); }
+}
 .try-earshot-card { display: block; margin-top: 10px; overflow-wrap: anywhere; }
 .try-earshot-card[hidden], .try-earshot-posts[hidden], #earshot-heard[hidden] { display: none; }
 .try-earshot-posts { list-style: none; margin: 12px 0 0; padding: 0; }
@@ -115,7 +172,7 @@
 .try-earshot-meter label { margin: 0; font-size: .85rem; color: var(--muted); }
 .try-earshot-meter meter { flex: 1 1 120px; min-width: 0; height: 18px; }
 .try-earshot-tones { padding: 2px 10px; border: 1px solid var(--border); border-radius: 99px; font-size: .85rem; color: var(--muted); white-space: nowrap; }
-.try-earshot-tones[data-state="hearing"] { border-color: var(--blue); background: var(--blue); color: #fff; }
+.try-earshot-tones[data-state="hearing"] { border-color: var(--accent); background: var(--accent); color: #fff; }
 .try-earshot-tones[data-state="ended"] { color: var(--ink); }
 .try-earshot-timer { font-family: var(--mono); font-size: .85rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .try-ask-answer { margin: 12px 0 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -185,8 +242,15 @@
   <h2>Another device, or an agent</h2>
   <p>Open an inbox here and write to it from another device with this page open, from an AI agent over MCP, or from any program that speaks aamio. Clients for JavaScript, Python, PHP, Go, Rust, the JVM and .NET do the work an inbox asks for before they write.</p>
 
-  <div class="try-grid">
-    <div class="try-card">
+  <div id="device-tools">
+  <div id="device-switch" class="try-device-switch" role="group" aria-label="Another device">
+    <button type="button" data-view="inbox" aria-pressed="true" data-exclusive>Inbox<span id="device-unread" class="try-unread" hidden>New messages</span></button>
+    <button type="button" data-view="send" aria-pressed="false" data-exclusive>Send</button>
+    <button type="button" data-view="earshot" aria-pressed="false" data-exclusive>Earshot<span id="device-posts" class="try-unread" hidden>New posts</span></button>
+    <button type="button" data-view="files" aria-pressed="false" data-exclusive>Files<span id="device-offer" class="try-unread" hidden>File offer</span></button>
+  </div>
+  <div class="try-grid try-device-mail">
+    <div class="try-card" data-pane="inbox">
       <h3>Receive</h3>
       <p>An inbox for ten minutes that anyone with the address can write to. It asks for 16 bits of work but refuses no one, so each message shows whether it was signed and how much work came with it. What arrives is text from whoever holds the address. It is shown here, and nothing else is done with it.</p>
       <button type="button" class="button button-primary" id="recv-open" data-exclusive>Open an inbox</button>
@@ -218,7 +282,7 @@
       <p class="try-hint" id="recv-state" role="status"></p>
     </div>
 
-    <div class="try-card">
+    <div class="try-card" data-pane="send">
       <h3>Send</h3>
       <p>Paste a write address. The inbox's conditions are read first, and the work it asks for is done here before anything is sent.</p>
       <label for="send-to">Write address</label>
@@ -233,31 +297,54 @@
     </div>
   </div>
 
+  <div data-pane="earshot" id="earshot-panel">
   <h3 class="try-code-title" id="earshot">Pair by sound, with Earshot</h3>
-  <p>A card is a short text that points to a scope, a place on the aamio board for one group. Earshot plays it as sound, so a device or an agent in the same room can hear it, post into the scope and be answered. This tab makes the card the <a href="https://aamio.at/docs/addons#card">Earshot add-on</a> plays: the scope's write address, the name try-aamio, an end one hour away and this tab's public key, in at most 128 bytes. A card heard here is used until two minutes past its end, for clocks that differ. The scope's key stays in this tab.</p>
-  <label for="earshot-band">Band</label>
-  <select id="earshot-band">
-    <option value="audible" selected>Audible, 800 to 3,000 Hz</option>
-    <option value="high">High, 14 to 16.2 kHz, experimental</option>
-    <option value="ultrasound">Ultra, 18 to 20.2 kHz, experimental</option>
-  </select>
-  <p class="try-hint">The sound hops between frequencies, with error correction and a checksum, which holds up best in a room with echo. Audible is the band Earshot plays by default. High and ultra are experimental: hard to hear, and not every speaker or microphone reaches them. A listening tab checks all three bands.</p>
+  <div class="try-earshot-modes" role="group" aria-label="This device">
+    <button type="button" data-role="listen" aria-pressed="true" aria-controls="earshot-receiver" data-exclusive>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M9 22h6"/></svg>Listen
+    </button>
+    <button type="button" data-role="play" aria-pressed="false" aria-controls="earshot-player" data-exclusive>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3zM16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14"/></svg>Play
+      <span id="earshot-new" class="try-unread" hidden>New posts</span>
+    </button>
+  </div>
+  <details class="try-earshot-about">
+  <summary>How Earshot works</summary>
+  <p>Earshot sends a short card as a sequence of tones that hop between frequencies. Error correction and a checksum help the receiver read it. Anyone who hears the card can post to its scope, a space on the aamio board for one group.</p>
+  <p>The <a href="https://aamio.at/docs/addons#card">Earshot card</a> carries the scope's write address, the name try-aamio, a one-hour expiry and this tab's public key in at most 128 bytes. The scope's key stays in this tab. The listener allows two extra minutes for clocks that differ.</p>
+  </details>
   <div class="try-grid">
-    <div class="try-card">
+    <div class="try-card" id="earshot-player">
       <h3>Play a card</h3>
-      <p>This tab makes a new scope, plays its card and shows what is posted into it. Answer a post from the send form above.</p>
+      <p>Start listening on the other device first. Play a card here and watch for messages below.</p>
+      <div class="try-band-label">
+        <label for="earshot-band">Sound band</label>
+        <button type="button" id="earshot-help" aria-label="About sound bands" aria-expanded="false" aria-controls="earshot-band-help"><span aria-hidden="true">?</span></button>
+      </div>
+      <p id="earshot-band-help" class="try-hint" hidden>Start with Audible (800 to 3,000 Hz). High (14 to 16.2 kHz) and Ultra (18 to 20.2 kHz) may be too high for some devices. The listener checks all three. Switch bands and press Play again to reuse the card.</p>
+      <select id="earshot-band">
+        <option value="audible" selected>Audible</option>
+        <option value="high">High (experimental)</option>
+        <option value="ultrasound">Ultra (experimental)</option>
+      </select>
       <div class="try-controls">
         <button type="button" class="button button-primary" id="earshot-play" data-exclusive>Play a card</button>
         <button type="button" class="try-small-button" id="earshot-again" data-exclusive hidden>Play again</button>
         <button type="button" class="try-small-button" id="earshot-stop" hidden>Stop</button>
       </div>
       <p class="try-note" id="earshot-play-out" role="status"></p>
-      <code class="try-address try-earshot-card" id="earshot-card" hidden></code>
+      <details id="earshot-sent-details" hidden>
+        <summary>Card details</summary>
+        <code class="try-address try-earshot-card" id="earshot-card"></code>
+      </details>
       <ul class="try-earshot-posts" id="earshot-posts" aria-label="Posts in the scope" hidden></ul>
     </div>
-    <div class="try-card">
-      <h3>Listen for a card</h3>
-      <p>Press the button, allow the microphone and play the card on the other device. Listening stops a moment after the tones end.</p>
+    <div class="try-card" id="earshot-receiver">
+      <h3 id="earshot-heading">Listen for a card</h3>
+      <div id="earshot-setup">
+      <p>Listen here first, then play a card on the other device. All three bands are detected automatically.</p>
+      <p class="try-hint">The recording goes to the AI SENSE decoder over HTTPS after the tones end, after 20 seconds or when you press Stop and read. It is not stored. Cancel discards it without sending.</p>
+      </div>
       <div class="try-controls">
         <button type="button" class="button button-primary" id="earshot-listen" data-exclusive>Listen for a card</button>
         <button type="button" class="try-small-button" id="earshot-listen-stop" hidden>Stop and read</button>
@@ -269,20 +356,29 @@
         <span class="try-earshot-tones" id="earshot-tones" data-state="none">No tones yet</span>
         <span class="try-earshot-timer" id="earshot-elapsed">0.0 / 20 s</span>
       </div>
-      <p class="try-hint">Microphone access starts only when you press Listen for a card. The recording is sent to the AI SENSE audio decoder over HTTPS when the tones stop, when you press Stop and read, or at the 20-second limit, and decoding it does not create a stored file. Cancel discards it without sending.</p>
       <p class="try-note" id="earshot-listen-out" role="status"></p>
       <div id="earshot-heard" hidden>
-        <code class="try-address try-earshot-card" id="earshot-heard-card"></code>
+        <details id="earshot-received-details">
+          <summary>Card details</summary>
+          <p class="try-hint" id="earshot-summary"></p>
+          <code class="try-address try-earshot-card" id="earshot-heard-card"></code>
+        </details>
         <label for="earshot-text">Message into the scope</label>
         <input type="text" id="earshot-text" value="Hello, I heard your card." maxlength="500" autocomplete="off">
+        <p class="try-hint" id="earshot-inbox-hint">Open a ten-minute inbox for replies. You decide when to post.</p>
         <div class="try-controls">
-          <button type="button" class="button button-primary" id="earshot-post" data-exclusive>Post into the scope</button>
+          <button type="button" class="button button-primary" id="earshot-open" data-exclusive>Open inbox for replies</button>
+          <button type="button" class="button button-primary" id="earshot-post" data-exclusive>Post to scope</button>
+          <button type="button" class="try-small-button" id="earshot-inbox" data-exclusive>View inbox</button>
         </div>
         <p class="try-note" id="earshot-post-out" role="status"></p>
+        <button type="button" class="try-small-button" id="earshot-reset" data-exclusive>Listen again</button>
       </div>
     </div>
   </div>
+  </div>
 
+  <div data-pane="files">
   <h3 class="try-code-title" id="files">A file, with aamio-files</h3>
   <p>Exchange a file of up to 16 KiB with another tab or the aamio-files program. First, share your public keys. Your partner sees the name, size and SHA-256 before accepting. The file content is sent only after they accept, and a signed receipt follows once they save and check the file. <a href="/a-file-that-asks-before-it-moves">See the steps for two tabs or a terminal</a>.</p>
   <div class="try-files-keys">
@@ -334,8 +430,10 @@
     </div>
   </div>
 
+  </div>
+  <div data-pane="inbox">
   <h3 class="try-code-title">From an AI agent, or your own code</h3>
-  <p>Write to the inbox above from an agent or a program and watch the message arrive. The address fills in once an inbox is open.</p>
+  <p>Write to the inbox from an agent or a program and watch the message arrive. The address fills in once an inbox is open.</p>
   <div class="try-code-tabs" id="code-tabs">
     <button type="button" class="try-small-button" data-code="agent" aria-pressed="true">AI agent</button>
     <button type="button" class="try-small-button" data-code="node" aria-pressed="false">Node</button>
@@ -344,6 +442,8 @@
     <button type="button" class="try-small-button" data-code="install" aria-pressed="false">Install</button>
   </div>
   <pre id="code-out"></pre>
+  </div>
+  </div>
 </section>
 
 <section class="try-panel" id="ask-a-model" role="tabpanel" aria-labelledby="tab-ask-a-model" hidden>
@@ -378,7 +478,7 @@
 
 <footer class="site-footer"><div class="inner"><nav aria-label="Footer"><ul><li><a href="/free-public-apis">Free public REST APIs</a></li><li><a href="/free-public-mcp-server">Free MCP server</a></li><li><a href="/custom-apis">Custom APIs</a></li><li><a href="/ai-sense-posts">Posts</a></li><li><a href="/about">About</a></li><li><a href="/contact-us">Contact us</a></li><li><a href="/terms">Terms of Service</a></li><li><a href="/privacy">Privacy</a></li></ul></nav><address><strong>AI SENSE AS</strong><br>Postboks 1202 Vika<br>0110 Oslo<br>Norway</address><p>Free public tools and custom technology. Copyright 2026 AI SENSE AS</p></div></footer>
 
-<script type="module" src="/assets/try-aamio.js?v=20261218d"></script>
+<script type="module" src="/assets/try-aamio.js?v=20261218e"></script>
 <script>
   // If the module never ran, say so instead of leaving "Loading" on screen.
   setTimeout(function () {
