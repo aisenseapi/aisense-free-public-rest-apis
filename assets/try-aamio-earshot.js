@@ -125,6 +125,20 @@ export function decodedText(result) {
   return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
 }
 
+// The level meter shows the peak from -60 to 0 dBFS, as on the audio pages: on a linear scale a quiet
+// high tone barely moves it, although the decoder reads it well.
+export function meterValue(peak) {
+  if (!(peak > 0)) return 0;
+  return Math.min(1, Math.max(0, 1 + Math.log10(Math.min(1, peak)) / 3));
+}
+
+// What the capture worklet has heard: no tones yet, tones now (the last under half a second ago), or
+// tones that have ended. A run under a tenth of a second is a click, not a card.
+export function toneState(toneSamples, lastToneSample, samples, rate) {
+  if (!(toneSamples >= rate * 0.1)) return "none";
+  return samples - lastToneSample < rate * 0.5 ? "hearing" : "ended";
+}
+
 // A scope key of 32 characters of a to z and 0 to 9, drawn without bias. Whoever holds it reads the scope.
 export function randomScopeKey(random = (bytes) => crypto.getRandomValues(bytes)) {
   const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";

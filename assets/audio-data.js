@@ -58,9 +58,16 @@
     return Math.min(1, Math.max(0, 1 + Math.log10(Math.min(1, peak)) / 3));
   }
 
+  // What the capture worklet has heard: no tones yet, tones now (the last under half a second ago), or
+  // tones that have ended. A run under a tenth of a second is a click, not a message.
+  function toneState(toneSamples, lastToneSample, samples, rate) {
+    if (!(toneSamples >= rate * 0.1)) return 'none';
+    return samples - lastToneSample < rate * 0.5 ? 'hearing' : 'ended';
+  }
+
   // Export the byte and WAV contract for offline tests without touching a browser.
   if (typeof module === 'object' && module.exports) {
-    module.exports = { inputBytes, wavFromChunks, validateFile, meterValue, MAX_BYTES, MAX_SECONDS, MAX_WAV_BYTES };
+    module.exports = { inputBytes, wavFromChunks, validateFile, meterValue, toneState, MAX_BYTES, MAX_SECONDS, MAX_WAV_BYTES };
     return;
   }
 
@@ -225,6 +232,12 @@
     const meter = byId('audio-level');
     const progress = byId('audio-progress');
     const elapsed = byId('audio-elapsed');
+    const tones = byId('audio-tones');
+    const showTones = state => {
+      if (!tones) return;
+      tones.dataset.state = state;
+      tones.textContent = { none: 'No tones yet', hearing: 'Hearing tones', ended: 'Tones ended' }[state];
+    };
     const file = byId('audio-file');
     function receiveSettingsChanged() {
       updateModeNote();
@@ -325,9 +338,9 @@
       if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { say('Microphone capture needs HTTPS and a browser with microphone access. You can still upload a WAV file.', true); return; }
       if (!AudioContextClass || !window.AudioWorkletNode) { say('This browser cannot capture PCM audio here. Use a current browser or upload a WAV file.', true); return; }
       const epoch = ++cancelEpoch;
-      const capture = { context: null, stream: null, source: null, node: null, mute: null, chunks: [], samples: 0, stopping: false, autoStop: byId('audio-auto-stop').checked };
+      const capture = { context: null, stream: null, source: null, node: null, mute: null, chunks: [], samples: 0, stopping: false, heard: 'none', autoStop: byId('audio-auto-stop').checked };
       recorder = capture;
-      setBusy(true); cancel.disabled = false; output.hidden = true; progress.value = 0; elapsed.textContent = '0.0 / 40 s';
+      setBusy(true); cancel.disabled = false; output.hidden = true; progress.value = 0; elapsed.textContent = '0.0 / 40 s'; showTones('none');
       say('Allow microphone access. The recording starts when the browser is ready.');
       try {
         // Resume from the button gesture before the permission prompt (needed on mobile).
@@ -355,6 +368,12 @@
           meter.value = meterValue(event.data.level || 0);
           progress.value = seconds;
           elapsed.textContent = seconds.toFixed(1) + ' / 40 s';
+          const heard = toneState(event.data.toneSamples, event.data.lastToneSample, capture.samples, capture.context.sampleRate);
+          if (heard !== capture.heard) {
+            capture.heard = heard;
+            showTones(heard);
+            if (heard === 'hearing') say(capture.autoStop ? 'Hearing tones. Decoding starts after they end.' : 'Hearing tones. Choose Stop and decode after they end.');
+          }
           if (seconds >= MAX_SECONDS) finishCapture();
           else if (capture.autoStop && event.data.toneSamples >= capture.context.sampleRate * METHODS[method.value].minimum &&
             capture.samples - event.data.lastToneSample >= capture.context.sampleRate * 1.2) finishCapture();

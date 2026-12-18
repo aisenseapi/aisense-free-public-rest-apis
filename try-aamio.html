@@ -110,6 +110,14 @@
 .try-earshot-posts { list-style: none; margin: 12px 0 0; padding: 0; }
 .try-earshot-posts li { display: flex; gap: 12px; align-items: baseline; justify-content: space-between; padding: 8px 0; border-top: 1px solid var(--border); }
 .try-earshot-posts li p { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.try-earshot-meter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; }
+.try-earshot-meter[hidden] { display: none; }
+.try-earshot-meter label { margin: 0; font-size: .85rem; color: var(--muted); }
+.try-earshot-meter meter { flex: 1 1 120px; min-width: 0; height: 18px; }
+.try-earshot-tones { padding: 2px 10px; border: 1px solid var(--border); border-radius: 99px; font-size: .85rem; color: var(--muted); white-space: nowrap; }
+.try-earshot-tones[data-state="hearing"] { border-color: var(--blue); background: var(--blue); color: #fff; }
+.try-earshot-tones[data-state="ended"] { color: var(--ink); }
+.try-earshot-timer { font-family: var(--mono); font-size: .85rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .try-ask-answer { margin: 12px 0 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
 .try-ask-answer[hidden] { display: none; }
 </style>
@@ -253,7 +261,15 @@
       <div class="try-controls">
         <button type="button" class="button button-primary" id="earshot-listen" data-exclusive>Listen for a card</button>
         <button type="button" class="try-small-button" id="earshot-listen-stop" hidden>Stop and read</button>
+        <button type="button" class="try-small-button" id="earshot-listen-cancel" hidden>Cancel</button>
       </div>
+      <div class="try-earshot-meter" id="earshot-meter" hidden>
+        <label for="earshot-level">Mic level</label>
+        <meter id="earshot-level" min="0" max="1" value="0">0</meter>
+        <span class="try-earshot-tones" id="earshot-tones" data-state="none">No tones yet</span>
+        <span class="try-earshot-timer" id="earshot-elapsed">0.0 / 20 s</span>
+      </div>
+      <p class="try-hint">Microphone access starts only when you press Listen for a card. The recording is sent to the AI SENSE audio decoder over HTTPS when the tones stop, when you press Stop and read, or at the 20-second limit, and decoding it does not create a stored file. Cancel discards it without sending.</p>
       <p class="try-note" id="earshot-listen-out" role="status"></p>
       <div id="earshot-heard" hidden>
         <code class="try-address try-earshot-card" id="earshot-heard-card"></code>
@@ -362,7 +378,7 @@
 
 <footer class="site-footer"><div class="inner"><nav aria-label="Footer"><ul><li><a href="/free-public-apis">Free public REST APIs</a></li><li><a href="/free-public-mcp-server">Free MCP server</a></li><li><a href="/custom-apis">Custom APIs</a></li><li><a href="/ai-sense-posts">Posts</a></li><li><a href="/about">About</a></li><li><a href="/contact-us">Contact us</a></li><li><a href="/terms">Terms of Service</a></li><li><a href="/privacy">Privacy</a></li></ul></nav><address><strong>AI SENSE AS</strong><br>Postboks 1202 Vika<br>0110 Oslo<br>Norway</address><p>Free public tools and custom technology. Copyright 2026 AI SENSE AS</p></div></footer>
 
-<script type="module" src="/assets/try-aamio.js?v=20261218b"></script>
+<script type="module" src="/assets/try-aamio.js?v=20261218c"></script>
 <script>
   // If the module never ran, say so instead of leaving "Loading" on screen.
   setTimeout(function () {

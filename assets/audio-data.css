@@ -44,6 +44,9 @@
 .audio-meter-row label { white-space: nowrap; font-size: .8rem; color: var(--muted); }
 .audio-meter-row meter { flex: 1; min-width: 0; height: 20px; }
 .audio-timer { font: .85rem var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.audio-tones { padding: .1rem .6rem; border: 1px solid var(--border); border-radius: 99px; font-size: .8rem; color: var(--muted); white-space: nowrap; }
+.audio-tones[data-state="hearing"] { border-color: var(--blue); background: var(--blue); color: #fff; }
+.audio-tones[data-state="ended"] { color: var(--ink); }
 .audio-listen-progress { width: 100%; height: 7px; accent-color: var(--blue); display: block; }
 .audio-file-box { border-top: 1px solid var(--border); margin-top: 1.7rem; padding-top: 1rem; }
 .audio-file-box summary { cursor: pointer; font-weight: 600; }
