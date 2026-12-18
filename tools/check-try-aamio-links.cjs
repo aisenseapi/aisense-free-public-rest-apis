@@ -18,7 +18,7 @@ let holdAamio = false;
 // Earshot: stand-ins for the audio endpoints and the board, and what the page sent them.
 let earshotMock = false;
 const earshotSeen = { encode: null, decodeBytes: 0 };
-let replyInbox, posted, openCount, answer, answerKey, rejectOpen, expireInbox;
+let replyInbox, posted, openCount, answer, answerKey, rejectOpen, expireInbox, lastTtl, lastExpire, inboxSeconds = null;
 const base32 = (bytes) => {
   const alphabet = 'abcdefghijklmnopqrstuvwxyz234567';
   let bits = 0; let value = 0; let out = '';
@@ -74,7 +74,9 @@ async function earshotRoute(route, url) {
       if (rejectOpen) return json({ error: 'Inbox unavailable' }, 503);
       replyInbox = url.pathname.slice(1);
       openCount++;
-      return json({ expire_at: Math.floor(Date.now() / 1000) + 600, allow: [] }, 201);
+      lastTtl = request.headers()['x-ttl'];
+      lastExpire = Math.floor(Date.now() / 1000) + (inboxSeconds ?? Number(lastTtl || 600));
+      return json({ expire_at: lastExpire, allow: [] }, 201);
     }
     if (url.pathname === '/bcdefghijklmnopqrstu/gate') return json({});
     if (url.pathname === '/bcdefghijklmnopqrstu' && request.method() === 'POST') {
@@ -294,8 +296,13 @@ async function run(browser, width) {
     assert.ok((await page.innerText('#earshot-play-out')).includes('Stopped watching the scope'));
     assert.ok(await page.isVisible('#earshot-again'), 'after an error Play again stays');
     assert.equal(openCount, 1, 'Play opens the normal reply inbox');
+    assert.equal(lastTtl, '3600', 'Play opens the reply inbox for as long as a card lasts');
     const playerInbox = replyInbox;
     assert.equal(await page.textContent('#recv-w'), playerInbox);
+    for (const id of ['#recv-w', '#send-to', '#files-partner', '#files-mine']) {
+      assert.equal(await page.locator(id).evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(24, 52, 61)', `${id} uses the code face`);
+    }
+    assert.ok(await page.locator('#recv-w').evaluate(el => el.scrollWidth <= el.clientWidth), 'the inbox address wraps inside its box');
     assert.equal(await page.getAttribute('#recv-inbox', 'data-state'), 'listening');
     assert.equal(posted, null, 'Play does not post');
     assert.equal(answer, null, 'Play does not send');
@@ -304,6 +311,10 @@ async function run(browser, width) {
     await page.locator('#earshot-posts li').waitFor({ state: 'visible' });
     await page.click('#earshot-sent-details summary');
     const card = await page.textContent('#earshot-card');
+    const tabKey = await page.textContent('#files-mine');
+    assert.equal(new URL(card).searchParams.get('k'), tabKey, 'the card and the file test name the same tab key');
+    assert.ok((await page.textContent('#recv-state')).includes(tabKey.slice(0, 8)), 'the inbox signs with the tab key');
+    assert.equal(Number(new URL(card).searchParams.get('t')), lastExpire, 'the card ends when its inbox ends');
     await checkCardView(page, '#earshot-sent-details', card);
     await page.evaluate(() => { window.rejectCopy = true; });
     await page.click('#earshot-sent-details .try-copy');
@@ -410,6 +421,7 @@ async function run(browser, width) {
     assert.ok(await page.isHidden('#earshot-open'), 'reuse the open inbox');
     if (mobile) await page.click('button[data-role=play]');
     const listenerInbox = replyInbox;
+    const listenerExpire = lastExpire;
     findCalls = 0;
     await page.click('#earshot-play');
     await page.waitForSelector('#earshot-play-out.is-bad');
@@ -419,6 +431,7 @@ async function run(browser, width) {
     assert.equal(openCount, 1);
     posted = null;
     const originalCard = await page.textContent('#earshot-card');
+    assert.equal(Number(new URL(originalCard).searchParams.get('t')), listenerExpire, 'a card from an open inbox ends with that inbox');
     expireInbox = true;
     await page.waitForFunction(() => document.getElementById('recv-inbox').dataset.state === 'ended');
     expireInbox = false;
@@ -443,6 +456,17 @@ async function run(browser, width) {
     assert.equal(answerKey, new URL(originalCard).searchParams.get('k'), 'the card key still signs the answer');
     assert.ok(!(await page.innerText('#send-out')).includes('reply_to'));
     if (mobile) await page.click('button[data-view=earshot]');
+    // A card never outlives its inbox, and an inbox that ends within two minutes is too short for a new card.
+    inboxSeconds = 60;
+    earshotSeen.encode = null;
+    await page.click('#earshot-play');
+    await page.waitForFunction(() => document.getElementById('earshot-play-out').textContent.includes('too soon for a new card'));
+    inboxSeconds = null;
+    assert.equal(earshotSeen.encode, null, 'no card is made for an inbox about to end');
+    assert.equal(await page.textContent('#earshot-card'), originalCard, 'the previous card stays');
+    expireInbox = true;
+    await page.waitForFunction(() => document.getElementById('recv-inbox').dataset.state === 'ended');
+    expireInbox = false;
     await page.click('#earshot-stop');
     if (mobile) await page.click('button[data-role=listen]');
     await page.click('#earshot-reset');

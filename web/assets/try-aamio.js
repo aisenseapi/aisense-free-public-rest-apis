@@ -44,6 +44,10 @@ const PAGE = "https://aisense.no/try-aamio";
 const QR_ENDPOINT = "https://aisenseapi.com/services/v1/qrcode_encode";
 const TABS = ["proof-of-work", "round-trip", "another-device", "ask-a-model"];
 const ADDRESS = /^[a-z2-7]{20}$/;
+// One key for the whole tab, as aamio has one key per agent: every inbox, the card, the answers, first contact and
+// the file test sign with it, and it ends when the tab closes. The round trip and Ask a model make their own keys.
+const tabKeys = Keys.generate();
+const tabClient = new Aamio({ keys: tabKeys });
 // The work runs on this page, and a tab that stands still for minutes looks
 // broken, whatever the inbox allows.
 const PAGE_WORK_SECONDS = 60;
@@ -605,9 +609,12 @@ async function listenTo(session) {
 // that is lost (Admin, 13 December 2026: "da mister man den gamle og det blir surr").
 const listening = () => Boolean(mine && !mine.ended && Date.now() / 1000 < mine.inbox.expireAt);
 
-// Play already owns the exclusive lock. Both buttons use the same unwrapped inbox operation.
-async function startInbox(client = new Aamio({ keys: Keys.generate() })) {
-  const inbox = await openInbox(600, { signedOnly: false, gate: { advise: { pow: { bits: 16 } } } });
+// Play already owns the exclusive lock. Both buttons use the same unwrapped inbox operation. Open a new inbox gives
+// ten minutes; Play a card asks for as long as its card.
+const INBOX_SECONDS = 600;
+async function startInbox(seconds = INBOX_SECONDS) {
+  const client = tabClient;
+  const inbox = await openInbox(seconds, { signedOnly: false, gate: { advise: { pow: { bits: 16 } } } });
   $("recv-confirm").hidden = true;
   if (mine) {
     mine.stop.abort();
@@ -689,9 +696,9 @@ $("send-go").addEventListener("click", exclusive(async () => {
     $("send-text").focus();
     return;
   }
-  // The key stays after the inbox ends, so an answer to a card's post is still signed with the card's key.
+  // The tab's key signs every answer, so it matches the card's key also after the inbox ends.
   // Only a listening inbox is offered as reply_to, below.
-  const client = mine ? mine.client : new Aamio({ keys: Keys.generate() });
+  const client = tabClient;
   const useWasm = $("send-wasm").checked && Boolean(wasmSolver);
   const gate = await client.gate(to);
   const bits = gate?.require?.pow?.bits ?? gate?.advise?.pow?.bits ?? 0;
@@ -725,7 +732,7 @@ $("send-go").addEventListener("click", exclusive(async () => {
 const FILE_SECONDS = 180; // per step, the program's default --timeout
 const OFFER_SECONDS = 600; // the longest the program can be told to wait for an offer
 const canTake = typeof window.showDirectoryPicker === "function";
-const filesClient = new Aamio({ keys: Keys.generate() });
+const filesClient = new Aamio({ keys: tabKeys });
 const fileLink = { inbox: null, partner: null, after: 0, seen: new Set(), target: null, timer: null };
 let fileFolder = null;
 let fileRun = null;
@@ -1055,13 +1062,16 @@ renderCode();
 // ---------------------------------------------------------------- earshot --
 //
 // Pairing by sound with the card of the Earshot add-on (https://aamio.at/docs/addons#card): the
-// write address of a scope, an end one hour away and this tab's public key, made into sound by the
+// write address of a scope, an end that is the end of the inbox for replies, and this tab's public key, made into sound by the
 // AI SENSE audio endpoints with frequency hopping in the band the visitor picks, and heard in any of
 // the three. The scope's key stays in this tab. Whoever hears the card can post into the scope, and
 // this tab reads the scope with the key and shows the posts as text. A card on its own is unverified.
 
 const AUDIO = "https://aisenseapi.com/services/v1/";
 const CARD_SECONDS = 3600;
+// A card is never made for an inbox that ends sooner than this: the listener needs time to hear it and post.
+const MIN_CARD_SECONDS = 120;
+const clockTime = (seconds) => new Date(seconds * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 // A signed card plays for up to 17 seconds, a second of quiet, then its proof in the band above for about 15 more,
 // so listening runs to 40 seconds and waits 2.5 seconds of quiet before it stops, past the gap before the proof.
 const LISTEN_SECONDS = 40;
@@ -1127,7 +1137,7 @@ async function playSound(sound) {
 }
 
 function watchingText(state) {
-  const until = new Date(state.expires * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  const until = clockTime(state.expires);
   return state.seen
     ? `${state.seen} ${state.seen === 1 ? "post has" : "posts have"} arrived in the scope. Watching for more until ${until}...`
     : `The card has played. Watching the scope for posts until ${until}...`;
@@ -1189,20 +1199,19 @@ async function watchScope(state) {
   }
 }
 
-async function playerInbox(out, client) {
-  if (client && listening() && client !== mine.client) {
-    throw new Error("Your inbox has changed. Choose Play a card to share the new key.");
-  }
+// Play and Play again use the inbox that listens, or open one that lasts until the card ends, an hour for a new card.
+// They never close an inbox that listens. The inbox's end is the card's end, so the page shows one clock.
+async function playerInbox(out, until = Math.floor(Date.now() / 1000) + CARD_SECONDS) {
   if (!listening()) {
     setWaiting(out, "Opening an inbox for replies...");
     try {
-      await startInbox(client);
+      await startInbox(Math.max(60, Math.ceil(until - Date.now() / 1000)));
     } catch (error) {
       throw new Error("Could not open an inbox for replies. " + describe(error));
     }
   }
   $("earshot-player-inbox").hidden = false;
-  return mine.client;
+  return Math.floor(mine.inbox.expireAt);
 }
 
 // Show the parsed fields by default. Never reconstruct the original card from them.
@@ -1254,10 +1263,13 @@ $("earshot-play").addEventListener("click", exclusive(async () => {
   const out = $("earshot-play-out");
   selectRole("play");
   showBandHelp(false);
-  // The card and the answers sent from this inbox use the same key.
-  const client = await playerInbox(out);
+  // The card names the tab's key, which signs the answers too, and ends when the inbox for replies ends.
+  const expires = await playerInbox(out);
+  if (expires - Date.now() / 1000 < MIN_CARD_SECONDS) {
+    throw new Error(`Your inbox ends at ${clockTime(expires)}, too soon for a new card. Open a new inbox, then play.`);
+  }
+  const client = tabClient;
   const scopeKey = randomScopeKey();
-  const expires = Math.floor(Date.now() / 1000) + CARD_SECONDS;
   const made = makeCard({ address: scopeAddress(scopeKey), name: "try-aamio", expires, key: client.keys.public });
   if (!made.card) throw new Error(`The card could not be made (${made.refused}).`);
   const band = $("earshot-band").value;
@@ -1291,7 +1303,7 @@ $("earshot-again").addEventListener("click", exclusive(async () => {
   const state = played;
   if (!canReplay(state)) return;
   // A card can outlive its inbox. Reopen only on a click, with the key on the card.
-  await playerInbox($("earshot-play-out"), state.client);
+  await playerInbox($("earshot-play-out"), state.expires);
   if (!canReplay(state)) return;
   const band = $("earshot-band").value;
   if (band !== state.band) {
@@ -1630,7 +1642,7 @@ $("earshot-contact").addEventListener("click", exclusive(async () => {
     throw new Error("The card's end has passed, so this tab does not knock: the aamio core would refuse it as well. Listen for a new card.");
   }
   if (contact) endContact("A new contact replaced this one.");
-  const client = mine && !mine.ended ? mine.client : new Aamio({ keys: Keys.generate() });
+  const client = tabClient;
   setWorkSolver(wasmSolver || null);
   setWaiting(out, "Opening an inbox for the contact's hour...");
   const inbox = await client.board.inbox(CONTACT_SECONDS);
