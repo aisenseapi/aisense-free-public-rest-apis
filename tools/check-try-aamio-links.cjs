@@ -309,6 +309,8 @@ async function run(browser, width) {
     assert.ok(await page.isHidden('#recv-reply'));
     await page.click('#earshot-again');
     await page.locator('#earshot-posts li').waitFor({ state: 'visible' });
+    const postsSeen = await page.locator('#earshot-posts').evaluate(el => { const r = el.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; });
+    assert.equal(await page.locator('.try-notice[data-kind=posts]').count(), postsSeen ? 0 : 1, 'a post gets a notice only when it arrives out of sight');
     await page.click('#earshot-sent-details summary');
     const card = await page.textContent('#earshot-card');
     const tabKey = await page.textContent('#files-mine');
@@ -409,6 +411,16 @@ async function run(browser, width) {
     await page.waitForFunction(() => document.getElementById('recv-out').value.includes('Reply from the other device'));
     assert.ok(await page.isVisible('#earshot-text'), 'incoming reply does not switch views');
     if (mobile) assert.ok(await page.isVisible('#device-unread'));
+    // A message out of sight gets a notice that takes you to it, on a phone and on a computer.
+    const inboxNotice = page.locator('.try-notice[data-kind=inbox]');
+    await inboxNotice.waitFor({ state: 'visible' });
+    assert.equal(await inboxNotice.locator('.try-notice-go span').textContent(), 'A new message in your inbox');
+    assert.ok(await inboxNotice.evaluate(el => { const r = el.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; }), 'the notice fits the screen');
+    await inboxNotice.locator('.try-notice-go').click();
+    assert.equal(await inboxNotice.count(), 0, 'the notice goes when clicked');
+    assert.ok(await page.locator('#recv-out').evaluate(el => { const r = el.getBoundingClientRect(); return el.getClientRects().length > 0 && r.bottom > 0 && r.top < innerHeight; }), 'the notice brings the inbox into view');
+    assert.ok(await page.isHidden('#device-unread'));
+    if (mobile) await page.click('button[data-view=earshot]');
     await page.click('#earshot-inbox');
     assert.ok(await page.isVisible('#recv-out'));
     assert.ok(await page.isHidden('#device-unread'));

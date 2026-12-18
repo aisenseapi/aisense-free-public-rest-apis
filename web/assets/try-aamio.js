@@ -67,6 +67,80 @@ function setText(element, text, kind = "") {
   if (kind) element.classList.add(kind);
 }
 
+// ------------------------------------------------------------------ notices --
+//
+// Much here arrives on its own, often out of sight: in another view on a phone, below the fold on a computer,
+// or in another tab of this page. An arrival out of sight gets a notice at the bottom of the screen that takes
+// you there. One notice per kind, counting repeats. It goes when clicked, when closed, or once its place is in view.
+
+const notices = new Map();
+
+function inView(element) {
+  if (!element || !element.getClientRects().length) return false;
+  const box = element.getBoundingClientRect();
+  return box.bottom > 0 && box.top < innerHeight && box.right > 0 && box.left < innerWidth;
+}
+
+function dismiss(kind) {
+  const notice = notices.get(kind);
+  if (!notice) return;
+  notices.delete(kind);
+  notice.box.remove();
+}
+
+function notify(kind, { one, many = one, target, go }) {
+  if (document.visibilityState === "visible" && inView(target)) return;
+  let notice = notices.get(kind);
+  if (!notice) {
+    const box = document.createElement("div");
+    box.className = "try-notice";
+    box.dataset.kind = kind;
+    const open = document.createElement("button");
+    open.type = "button";
+    open.className = "try-notice-go";
+    const label = document.createElement("span");
+    const action = document.createElement("b");
+    action.textContent = "Show";
+    open.append(label, action);
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "try-notice-close";
+    close.setAttribute("aria-label", "Dismiss this notice");
+    close.textContent = "×";
+    box.append(open, close);
+    notice = { box, label, count: 0 };
+    open.addEventListener("click", () => {
+      dismiss(kind);
+      notice.go();
+    });
+    close.addEventListener("click", () => dismiss(kind));
+    notices.set(kind, notice);
+    $("try-notices").append(box);
+  }
+  notice.count++;
+  notice.target = target;
+  notice.go = go;
+  notice.label.textContent = notice.count === 1 ? one : many.replace("{n}", String(notice.count));
+}
+
+// A notice goes by itself once its place is in view: after a scroll, a resize, or a change of tab, view or role.
+function sweepNotices() {
+  if (document.visibilityState !== "visible") return;
+  for (const [kind, notice] of notices) if (inView(notice.target)) dismiss(kind);
+}
+addEventListener("scroll", sweepNotices, { passive: true });
+addEventListener("resize", sweepNotices);
+document.addEventListener("visibilitychange", sweepNotices);
+
+// Brings a place into view: its tab, its role and, on a phone, its view. A field there gets the focus.
+function reveal({ tab = "another-device", view = null, role = null, element }) {
+  if ($(`tab-${tab}`).getAttribute("aria-selected") !== "true") selectTab(tab);
+  if (role) selectRole(role);
+  if (view && compact.matches) switchDevice(view);
+  element.scrollIntoView({ block: "center", behavior: "instant" });
+  if (element.matches("textarea, input, button, select")) element.focus({ preventScroll: true });
+}
+
 // A status that is still waiting ends in three dots that pulse, still for a visitor who prefers
 // less motion. Only this page's own waiting texts use it, so a text from elsewhere never pulses.
 function setWaiting(element, text) {
@@ -125,6 +199,7 @@ function selectTab(name, { focus = false, updateHash = true } = {}) {
   });
   if (focus) tabButtons[TABS.indexOf(name)].focus();
   if (updateHash) history.replaceState(null, "", "#" + name);
+  sweepNotices();
 }
 
 tabButtons.forEach((button, index) => {
@@ -485,6 +560,7 @@ function showDevice(view) {
     $("device-unread").hidden = true;
   }
   if (view === "earshot") $("device-posts").hidden = true;
+  sweepNotices();
 }
 
 function switchDevice(view) {
@@ -504,6 +580,7 @@ function selectRole(role) {
   $("earshot-panel").dataset.role = role;
   for (const button of roleButtons) button.setAttribute("aria-pressed", String(button.dataset.role === role));
   if (role === "play") $("earshot-new").hidden = true;
+  sweepNotices();
 }
 
 for (const button of deviceButtons) button.addEventListener("click", () => switchDevice(button.dataset.view));
@@ -585,6 +662,8 @@ async function listenTo(session) {
       area.value = area.value ? `${area.value}\n----------\n${messageText(message)}` : messageText(message);
       area.scrollTop = area.scrollHeight;
       if (compact.matches && deviceTools.dataset.view !== "inbox") $("device-unread").hidden = false;
+      notify("inbox", { one: "A new message in your inbox", many: "{n} new messages in your inbox", target: area,
+        go: () => reveal({ view: "inbox", element: area }) });
       // Only the latest message supplies a reply address. Never change a draft on arrival.
       const address = message.json?.reply_to;
       session.replyTo = typeof address === "string" && ADDRESS.test(address) ? address : null;
@@ -864,6 +943,7 @@ async function sendFile(signal) {
     return;
   }
   setText(out, `Saved by your partner: ${offer.name}, SHA-256 ${offer.sha256}`, "is-ok");
+  notify("receipt", { one: "Your partner saved the file", target: out, go: () => reveal({ view: "files", element: out }) });
 }
 
 function askToSave(signal) {
@@ -872,17 +952,20 @@ function askToSave(signal) {
     const done = (value) => {
       box.hidden = true;
       $("device-offer").hidden = true;
+      dismiss("offer");
       $("files-save").onclick = null;
       $("files-decline").onclick = null;
       resolve(value);
     };
     box.hidden = false;
     $("device-offer").hidden = false;
+    notify("offer", { one: "A file is offered to you", target: box, go: () => reveal({ view: "files", element: box }) });
     $("files-save").onclick = () => done(true);
     $("files-decline").onclick = () => done(false);
     signal.addEventListener("abort", () => {
       box.hidden = true;
       $("device-offer").hidden = true;
+      dismiss("offer");
       reject(new FileStop("Stopped."));
     }, { once: true });
     $("files-save").focus();
@@ -1166,6 +1249,8 @@ function showPost(state, post) {
   }
   state.seen++;
   setWaiting($("earshot-play-out"), watchingText(state));
+  notify("posts", { one: "A new post in your card's scope", many: "{n} new posts in your card's scope", target: $("earshot-posts"),
+    go: () => reveal({ view: "earshot", role: "play", element: $("earshot-posts") }) });
 }
 
 async function watchScope(state) {
@@ -1543,6 +1628,7 @@ $("earshot-listen").addEventListener("click", exclusive(async () => {
   $("earshot-summary").textContent = heardSummary(heard);
   updateReplyControls();
   listenStep("received");
+  notify("card", { one: "A card was heard", target: $("earshot-heard"), go: () => reveal({ view: "earshot", role: "listen", element: $("earshot-heard") }) });
   const grace = heard.expires_at * 1000 <= Date.now() ? "Within the two-minute grace period. " : "";
   if (heard.verified && heard.ended) setText(out, "Signed, but the card's end has passed, so this tab does not knock: the aamio core would refuse it as well. Ask for a new card.");
   else if (heard.verified) setText(out, grace + "Signed: the proof fits the card. Make contact to knock the way aamio does.", "is-ok");
@@ -1625,6 +1711,8 @@ async function watchContact(state) {
         if (!state.replyTo && !firstAnswer(body, state.postId, state.prefix)) continue;
         if (typeof body.reply_to === "string" && ADDRESS.test(body.reply_to)) state.replyTo = body.reply_to;
         contactLine("They", typeof body.text === "string" && body.text.trim() ? body.text : "(a message without words)");
+        notify("contact", { one: "The card's owner wrote to you", many: "{n} messages from the card's owner", target: $("earshot-contact-log"),
+          go: () => reveal({ view: "earshot", role: "listen", element: $("earshot-contact-box") }) });
         $("earshot-contact-send").hidden = false;
         setText(out, `The agent answered, signed by its card's key. Write back until ${until}.`, "is-ok");
       }
@@ -1834,6 +1922,8 @@ async function askModel(signal) {
     const spec = ollamaOf(reply);
     answer.textContent = reply.text;
     answer.hidden = false;
+    notify("ask", { one: spec.kind === "answer" ? "The model answered" : "The model could not answer", target: answer,
+      go: () => reveal({ tab: "ask-a-model", element: answer }) });
     if (spec.kind === "answer") {
       setText(out, `The model answered, sealed to this tab's key and signed by the key with prefix ${prefix}.`, "is-ok");
     } else {
