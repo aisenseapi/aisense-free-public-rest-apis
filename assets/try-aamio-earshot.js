@@ -229,11 +229,14 @@ export function meterValue(peak) {
   return Math.min(1, Math.max(0, 1 + Math.log10(Math.min(1, peak)) / 3));
 }
 
-// What the capture worklet has heard: no tones yet, tones now (the last under half a second ago), or
-// tones that have ended. A run under a tenth of a second is a click, not a card.
-export function toneState(toneSamples, lastToneSample, samples, rate) {
+// What the capture worklet has heard: no tones yet, tones now (the last under half a second ago), a pause shorter
+// than quietSeconds, such as the second between a signed card and its proof, or tones that have ended. A run under
+// a tenth of a second is a click, not a card.
+export function toneState(toneSamples, lastToneSample, samples, rate, quietSeconds = 0.5) {
   if (!(toneSamples >= rate * 0.1)) return "none";
-  return samples - lastToneSample < rate * 0.5 ? "hearing" : "ended";
+  const quiet = samples - lastToneSample;
+  if (quiet < rate * 0.5) return "hearing";
+  return quiet < rate * quietSeconds ? "pause" : "ended";
 }
 
 // A scope key of 32 characters of a to z and 0 to 9, drawn without bias. Whoever holds it reads the scope.

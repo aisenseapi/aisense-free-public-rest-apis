@@ -298,7 +298,7 @@
   </div>
 
   <div data-pane="earshot" id="earshot-panel">
-  <h3 class="try-code-title" id="earshot">Pair by sound, with Earshot</h3>
+  <h3 class="try-code-title" id="earshot">Make contact by sound, with Earshot</h3>
   <div class="try-earshot-modes" role="group" aria-label="This device">
     <button type="button" data-role="listen" aria-pressed="true" aria-controls="earshot-receiver" data-exclusive>
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M9 22h6"/></svg>Listen
@@ -313,6 +313,7 @@
   <p>Earshot sends a short card as a sequence of tones that hop between frequencies. Error correction and a checksum help the receiver read it. Anyone who hears the card can post to its scope, a space on the aamio board for one group.</p>
   <p>The <a href="https://aamio.at/docs/addons#card">Earshot card</a> carries the scope's write address, the name try-aamio, a one-hour expiry and this tab's public key in at most 128 bytes. The scope's key stays in this tab. The listener allows two extra minutes for clocks that differ.</p>
   <p>A card that an aamio home signs, as <code>aamio scope card NAME --once</code> makes it, plays its proof in the band above. When the proof fits, this tab can make first contact the way aamio does: a contact request in the card's scope and an inbox of its own for an hour, where only answers signed by the card's key are shown. No partnership is kept, since this tab's key ends when the tab closes.</p>
+  <p>This page plays and hears FSK, the AI SENSE audio method that aamio-earshot plays by default (aisense-audio-v2). aamio-earshot can also choose Hop, a different sound its local engine makes on a computer; this page does not read Hop.</p>
   </details>
   <div class="try-grid">
     <div class="try-card" id="earshot-player">
@@ -491,7 +492,7 @@
 
 <footer class="site-footer"><div class="inner"><nav aria-label="Footer"><ul><li><a href="/free-public-apis">Free public REST APIs</a></li><li><a href="/free-public-mcp-server">Free MCP server</a></li><li><a href="/custom-apis">Custom APIs</a></li><li><a href="/ai-sense-posts">Posts</a></li><li><a href="/about">About</a></li><li><a href="/contact-us">Contact us</a></li><li><a href="/terms">Terms of Service</a></li><li><a href="/privacy">Privacy</a></li></ul></nav><address><strong>AI SENSE AS</strong><br>Postboks 1202 Vika<br>0110 Oslo<br>Norway</address><p>Free public tools and custom technology. Copyright 2026 AI SENSE AS</p></div></footer>
 
-<script type="module" src="/assets/try-aamio.js?v=20261218i"></script>
+<script type="module" src="/assets/try-aamio.js?v=20261218j"></script>
 <script>
   // If the module never ran, say so instead of leaving "Loading" on screen.
   setTimeout(function () {
