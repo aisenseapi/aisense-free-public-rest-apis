@@ -260,7 +260,7 @@ async function run(browser, width) {
     earshotSeen.decodeBytes = 0;
     await page.click('#earshot-listen');
     await page.locator('#earshot-meter').waitFor({ state: 'visible' });
-    await page.waitForFunction(() => document.getElementById('earshot-elapsed').textContent !== '0.0 / 20 s');
+    await page.waitForFunction(() => document.getElementById('earshot-elapsed').textContent !== '0.0 / 40 s');
     assert.match(await page.innerText('#earshot-tones'), /^(No tones yet|Hearing tones|Tones ended)$/);
     if (mobile) {
       await page.evaluate(() => { location.hash = 'another-device&to=abcdefghijklmnopqrst'; });
