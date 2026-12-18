@@ -213,7 +213,13 @@ export function decodedText(result) {
   }
   const bytes = Uint8Array.from(atob(result.data_base64), (character) => character.charCodeAt(0));
   if (bytes.length !== result.byte_length) throw new Error("The decoded byte count does not match.");
-  return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  // The decoder returns bytes only when the whole packet passed its CRC, so bytes that are not UTF-8 are a real
+  // packet of data from some other sound, never a card: a card is plain ASCII. The answer then has text null.
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw new Error("Sound came through, but as data and not as text, so it is not an Earshot card.");
+  }
 }
 
 // The level meter shows the peak from -60 to 0 dBFS, as on the audio pages: on a linear scale a quiet

@@ -35,7 +35,7 @@ import {
 } from "aamio";
 import * as aamioFiles from "./try-aamio-files.js?v=20261217c";
 import { makeCard, readCard, usableCard, decodedText, meterValue, toneState, randomScopeKey, wavFromChunks, checkCard, proofBand, pokeFields,
-  firstAnswer, PROOF_PREFIX, CARD_SLACK_SECONDS, CONTACT_TEXT, CONTACT_SECONDS } from "./try-aamio-earshot.js?v=20261218d";
+  firstAnswer, PROOF_PREFIX, CARD_SLACK_SECONDS, CONTACT_TEXT, CONTACT_SECONDS } from "./try-aamio-earshot.js?v=20261218e";
 
 window.__tryAamioLoaded = true;
 
@@ -1385,9 +1385,17 @@ $("earshot-listen").addEventListener("click", exclusive(async () => {
   const decodeHeaders = { "Content-Type": "audio/wav", Accept: "application/json" };
   const response = await audioRequest("audio_decode/auto", { method: "POST", headers: decodeHeaders, body: wav });
   const answer = await response.json();
-  const text = decodedText(answer);
+  const again = "Play the card again, closer or a little louder.";
+  let text;
+  try {
+    text = decodedText(answer);
+  } catch (error) {
+    const heardAs = answer && typeof answer.mode === "string" && Number.isInteger(answer.byte_length)
+      ? ` It was heard in the ${answer.mode} band as ${answer.byte_length} bytes.` : "";
+    throw new Error(`${error.message}${heardAs} ${again}`);
+  }
   const read = readCard(text);
-  if (!read.card) throw new Error(`What was heard is not an Earshot card (${read.notUnderstood}).`);
+  if (!read.card) throw new Error(`What was heard is not an Earshot card (${read.notUnderstood}). ${again}`);
   const use = usableCard(read.card);
   if (!use.ok) {
     throw new Error(use.refused === "no_end" ? "The card names no end, so it is not used."

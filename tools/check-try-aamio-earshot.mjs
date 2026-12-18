@@ -86,7 +86,7 @@ check("the decoder's answer for FSK is read by its protocol, as aisenseapi.com a
   assert.equal(decodedText(answer), card);
   assert.throws(() => decodedText({ ...answer, protocol: undefined }));
   assert.throws(() => decodedText({ ...answer, byte_length: card.length + 1 }));
-  assert.throws(() => decodedText({ ...answer, data_base64: btoa("\xff\xfe"), byte_length: 2 }));
+  assert.throws(() => decodedText({ ...answer, data_base64: btoa("\xff\xfe"), byte_length: 2, text: null }), /but as data and not as text, so it is not an Earshot card/);
 });
 check("the level meter reads -60 to 0 dBFS, as on the audio pages", () => {
   assert.deepEqual([meterValue(0), meterValue(-1), meterValue(NaN), meterValue(0.001), meterValue(0.0316), meterValue(1), meterValue(2)].map((v) => Math.round(v * 100) / 100),

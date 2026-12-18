@@ -33,6 +33,8 @@ const scopeOf = (key) => base32(crypto.createHash('sha256').update('aamio-scope-
 const proofVectors = JSON.parse(fs.readFileSync(path.join(__dirname, 'aamio-card-vectors.json'), 'utf8')).proof;
 const signedCard = proofVectors.cases.find((item) => item.id === 'valid');
 let heardText = null;
+// Bytes that passed the decoder's CRC but are not text: some other sound, never a card.
+let heardData = false;
 let heardProof = null;
 const heardCard = `aamio:scope/${scopeOf('k'.repeat(32))}?n=rom-42&t=${Math.floor(Date.now() / 1000) + 3600}&k=${door.key}`;
 const silence = (() => {
@@ -84,6 +86,10 @@ async function earshotRoute(route, url) {
   }
   if (url.href === 'https://aisenseapi.com/services/v1/audio_decode/auto') {
     earshotSeen.decodeBytes = (request.postDataBuffer() || Buffer.alloc(0)).length;
+    if (heardData) {
+      return json({ data_base64: Buffer.from([0xff, 0xfe, 0x01]).toString('base64'), byte_length: 3, text: null, protocol: 'aisense-audio-v2', corrected_bits: 0,
+        mode: 'audible', sample_rate: 48000, duration_seconds: 20 });
+    }
     const said = heardText || heardCard;
     const bytes = Buffer.from(said);
     return route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'application/json' }, body: JSON.stringify({
@@ -337,6 +343,16 @@ async function run(browser, width) {
     assert.ok((await page.innerText('#earshot-contact-out')).startsWith('The contact has ended'));
     heardText = heardProof = null;
     await page.click('#earshot-reset');
+    // Data that is not text says so in words, with the band and the byte count, never the browser's own error.
+    heardData = true;
+    await page.click('#earshot-listen');
+    await page.waitForTimeout(800);
+    await page.locator('#earshot-listen-stop').click({ timeout: 1000 }).catch(() => {});
+    await page.waitForFunction(() => document.getElementById('earshot-listen-out').classList.contains('is-bad'));
+    const notText = await page.innerText('#earshot-listen-out');
+    assert.ok(notText.includes('but as data and not as text, so it is not an Earshot card. It was heard in the audible band as 3 bytes. Play the card again'), notText);
+    assert.ok(!notText.includes('TextDecoder'));
+    heardData = false;
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no horizontal overflow with Earshot');
     if (mobile) {
       // Start a band change on a valid card. The card expires while the encoder is working.
