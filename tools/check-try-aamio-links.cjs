@@ -174,6 +174,7 @@ async function run(browser, width) {
     await page.click('#earshot-posts li button');
     assert.equal(await page.inputValue('#send-to'), 'bcdefghijklmnopqrstu');
     await page.click('#earshot-stop');
+    assert.ok(await page.isHidden('#earshot-again'), 'Stop hides Play again at once');
     // Cancel discards the recording and sends nothing; the meter shows what the microphone hears meanwhile.
     earshotSeen.decodeBytes = 0;
     await page.click('#earshot-listen');

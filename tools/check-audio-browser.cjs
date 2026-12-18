@@ -255,6 +255,16 @@ test('the receiver shows when it hears tones and says so once', async () => {
   await page.fire('audio-cancel');
 });
 
+test('a badge that says Hearing tones when listening is cancelled says Tones ended', async () => {
+  const page = browser('decode', () => json({ data_base64: 'QQ==', byte_length: 1, text: 'A' }));
+  await page.fire('audio-listen');
+  page.nodes[0].port.onmessage({ data: { pcm: new Int16Array(4800), level: .3, toneSamples: 9600, lastToneSample: 4800 } });
+  assert.equal(page.elements['audio-tones'].dataset.state, 'hearing');
+  await page.fire('audio-cancel');
+  assert.equal(page.elements['audio-tones'].textContent, 'Tones ended');
+  assert.equal(page.calls.length, 0, 'cancel sends nothing');
+});
+
 test('sender requires action, counts bytes, uses JSON and never auto-plays', async () => {
   const page = browser('encode', wav);
   assert.equal(page.calls.length, 0);
