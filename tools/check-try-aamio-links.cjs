@@ -589,9 +589,19 @@ async function run(browser, width) {
     const status = await page.locator('#ask-out').boundingBox();
     const clock = await page.locator('#ask-clock').boundingBox();
     assert.ok(clock.x >= status.x + status.width && clock.x + clock.width <= width, 'the clock stands at the right');
-    await page.locator('#ask-clock').waitFor({ state: 'hidden' });
+    // On another tab, a question that ends without an answer still gets a notice that leads back.
+    await page.click('#tab-another-device');
+    // The whole tab is hidden now, so wait for the outcome itself, not for the clock to look hidden.
+    await page.waitForFunction(() => document.getElementById('ask-out').classList.contains('is-bad'));
+    assert.ok(await page.locator('#ask-clock').evaluate(el => el.hidden), 'the clock stops with the outcome');
     assert.equal(await page.locator('#ask-out .try-dots').count(), 0);
-    assert.ok(await page.evaluate(() => document.getElementById('ask-out').classList.contains('is-bad')));
+    const askNotice = page.locator('.try-notice[data-kind=ask]');
+    await askNotice.waitFor({ state: 'visible' });
+    assert.equal(await askNotice.locator('.try-notice-go span').textContent(), 'Ask a model stopped without an answer');
+    await askNotice.locator('.try-notice-go').click();
+    assert.equal(await page.getAttribute('#tab-ask-a-model', 'aria-selected'), 'true', 'the notice opens Ask a model again');
+    assert.ok(await page.locator('#ask-out').evaluate(el => { const r = el.getBoundingClientRect(); return el.getClientRects().length > 0 && r.bottom > 0 && r.top < innerHeight; }), 'the notice brings the status into view');
+    assert.equal(await askNotice.count(), 0);
   } finally {
     holdAamio = false;
   }
