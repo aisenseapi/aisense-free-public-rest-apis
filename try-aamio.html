@@ -168,7 +168,7 @@
   .try-tabs [role="tab"][aria-selected="true"] { background: var(--current-bg); border-color: var(--blue); }
 }
 /* Card fields and file keys share a code face. The raw text stays intact for copying. */
-.try-snippet, #files-mine { --snippet-bg: #18343d; --snippet-string: #a6e438; --snippet-label: #50e2df; border: 1px solid #365460; border-radius: 8px; background: var(--snippet-bg); color: #d3dfe3; }
+.try-snippet, #files-mine, #recv-w { --snippet-bg: #18343d; --snippet-string: #a6e438; --snippet-label: #50e2df; border: 1px solid #365460; border-radius: 8px; background: var(--snippet-bg); color: #d3dfe3; }
 .try-snippet { margin-top: 10px; }
 .try-snippet-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; padding: 4px 6px; border-bottom: 1px solid #365460; }
 .try-snippet-bar button, .try-copy { display: inline-flex; align-items: center; justify-content: center; padding: 6px 8px; min-height: 36px; border: 0; border-radius: 5px; background: transparent; cursor: pointer; color: #c2d6de; font: inherit; font-size: 13px; font-weight: 600; }
@@ -178,16 +178,20 @@
 .try-copy::before { content: ""; width: 9px; height: 11px; box-sizing: content-box; border: 1.5px solid; border-radius: 2px; box-shadow: -3px -3px 0 -1px var(--copy-bg, var(--snippet-bg)), -4px -4px 0 -1px currentColor; margin: 3px 0 0 4px; }
 .try-key-heading .try-copy { color: var(--blue); --copy-bg: var(--surface); }
 .try-key-heading .try-copy:hover { text-decoration: underline; }
-.try-snippet dl, .try-snippet code.try-address, #files-mine { margin: 0; padding: 12px; font: 600 14px/1.5 "Cascadia Mono", "JetBrains Mono", var(--mono); font-variant-ligatures: none; }
+.try-snippet dl, .try-snippet code.try-address, #files-mine, #recv-w { margin: 0; padding: 12px; font: 600 14px/1.5 "Cascadia Mono", "JetBrains Mono", var(--mono); font-variant-ligatures: none; }
 .try-snippet dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 10px; }
 .try-snippet dt, .try-snippet code.try-address b { color: var(--snippet-label); font-weight: 600; }
 .try-snippet dt::after { content: ":"; color: #d3dfe3; font-weight: 400; }
 .try-snippet dd { margin: 0; color: var(--snippet-string); overflow-wrap: anywhere; }
-.try-snippet dd, .try-snippet code.try-address, #files-mine { user-select: all; }
-.try-snippet dd, #files-mine { text-wrap: balance; }
+.try-snippet dd, .try-snippet code.try-address, #files-mine, #recv-w { user-select: all; }
+.try-snippet dd, #files-mine, #recv-w { text-wrap: balance; }
 .try-snippet dd[data-field="expires"], .try-snippet code.try-address span:first-child b { color: #98c2e8; }
-.try-snippet dd[data-field="key"], .try-snippet dd[data-field="scope"], #files-mine { word-break: break-all; }
-.try-snippet code.try-address, #files-mine { display: block; color: var(--snippet-string); }
+.try-snippet dd[data-field="key"], .try-snippet dd[data-field="scope"], #files-mine, #recv-w { word-break: break-all; }
+.try-snippet code.try-address, #files-mine, #recv-w { display: block; color: var(--snippet-string); }
+#recv-w { margin-bottom: 8px; }
+/* Fields that take an address or a key use the same code face as the values they take. */
+#send-to, #files-partner { border-color: #365460; border-radius: 8px; background: #18343d; color: #a6e438; caret-color: #a6e438; font: 600 16px/1.5 "Cascadia Mono", "JetBrains Mono", var(--mono); font-variant-ligatures: none; }
+#send-to::placeholder, #files-partner::placeholder { color: #9db4bd; font: 400 15px/1.5 var(--sans); opacity: 1; }
 .try-snippet code.try-address { background: none; border: 0; }
 .try-snippet code.try-address span { display: inline-block; max-width: 100%; word-break: break-all; vertical-align: top; }
 .try-snippet dl[hidden], .try-snippet code[hidden].try-address, .try-earshot-posts[hidden], #earshot-heard[hidden], #earshot-contact-box[hidden] { display: none; }
@@ -281,7 +285,7 @@
   <div class="try-grid try-device-mail">
     <div class="try-card" data-pane="inbox">
       <h3>Receive</h3>
-      <p>An inbox for ten minutes that anyone with the address can write to. It asks for 16 bits of work but refuses no one, so each message shows whether it was signed and how much work came with it. What arrives is text from whoever holds the address. It is shown here, and nothing else is done with it.</p>
+      <p>An inbox that anyone with the address can write to, for ten minutes, or for an hour when Play a card opens it. It asks for 16 bits of work but refuses no one, so each message shows whether it was signed and how much work came with it. What arrives is text from whoever holds the address. It is shown here, and nothing else is done with it.</p>
       <button type="button" class="button button-primary" id="recv-open" data-exclusive>Open an inbox</button>
       <div class="try-confirm" id="recv-confirm" role="group" aria-labelledby="recv-confirm-text" hidden>
         <p id="recv-confirm-text">A new inbox closes the one you have open, <code id="recv-confirm-w"></code>. What is written to it after that will not reach you here.</p>
@@ -341,14 +345,14 @@
   <details class="try-earshot-about">
   <summary>How Earshot works</summary>
   <p>Earshot sends a short card as a sequence of tones that shift between frequencies. Error correction and a checksum help the receiver read it. Anyone who hears the card can post to its scope, a space on the aamio board for one group.</p>
-  <p>The <a href="https://aamio.at/docs/addons#card">Earshot card</a> carries the scope's write address, the name try-aamio, a one-hour expiry and this tab's public key in at most 128 bytes. The scope's key stays in this tab. The listener allows two extra minutes for clocks that differ.</p>
+  <p>The <a href="https://aamio.at/docs/addons#card">Earshot card</a> carries the scope's write address, the name try-aamio, an expiry and this tab's public key in at most 128 bytes. The expiry is the end of the inbox for replies, at most an hour ahead. The scope's key stays in this tab. The listener allows two extra minutes for clocks that differ.</p>
   <p>A card that an aamio home signs, as <code>aamio scope card NAME --once</code> makes it, plays its proof in the band above. When the proof fits, this tab can make first contact the way aamio does: a contact request in the card's scope and an inbox of its own for an hour, where only answers signed by the card's key are shown. No partnership is kept, since this tab's key ends when the tab closes.</p>
   <p>This page plays and hears FSK, the AI SENSE audio method that aamio-earshot plays by default (aisense-audio-v2). aamio-earshot can also choose Hop, a different sound its local engine makes on a computer; this page does not read Hop.</p>
   </details>
   <div class="try-grid">
     <div class="try-card" id="earshot-player">
       <h3>Play a card</h3>
-      <p>Start listening on the other device first. Play uses your inbox for replies or opens one for ten minutes. Posts appear below.</p>
+      <p>Start listening on the other device first. Play uses your open inbox for replies, or opens one for an hour, and the card ends when that inbox ends. Posts appear below.</p>
       <div class="try-band-label">
         <label for="earshot-band">Sound band</label>
         <button type="button" id="earshot-help" aria-label="About sound bands" aria-expanded="false" aria-controls="earshot-band-help"><span aria-hidden="true">?</span></button>
@@ -540,7 +544,7 @@
 
 <footer class="site-footer"><div class="inner"><nav aria-label="Footer"><ul><li><a href="/free-public-apis">Free public REST APIs</a></li><li><a href="/free-public-mcp-server">Free MCP server</a></li><li><a href="/custom-apis">Custom APIs</a></li><li><a href="/ai-sense-posts">Posts</a></li><li><a href="/about">About</a></li><li><a href="/contact-us">Contact us</a></li><li><a href="/terms">Terms of Service</a></li><li><a href="/privacy">Privacy</a></li></ul></nav><address><strong>AI SENSE AS</strong><br>Postboks 1202 Vika<br>0110 Oslo<br>Norway</address><p>Free public tools and custom technology. Copyright 2026 AI SENSE AS</p></div></footer>
 
-<script type="module" src="/assets/try-aamio.js?v=20261218n"></script>
+<script type="module" src="/assets/try-aamio.js?v=20261218o"></script>
 <script>
   // If the module never ran, say so instead of leaving "Loading" on screen.
   setTimeout(function () {
