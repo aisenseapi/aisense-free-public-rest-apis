@@ -33,7 +33,7 @@ import {
   scopeAddress,
 } from "aamio";
 import * as aamioFiles from "./try-aamio-files.js?v=20261217c";
-import { makeCard, readCard, randomScopeKey, wavFromChunks } from "./try-aamio-earshot.js?v=20261218a";
+import { makeCard, readCard, usableCard, randomScopeKey, wavFromChunks } from "./try-aamio-earshot.js?v=20261218a";
 
 window.__tryAamioLoaded = true;
 
@@ -1073,7 +1073,7 @@ $("earshot-play").addEventListener("click", exclusive(async () => {
   const client = mine && !mine.ended ? mine.client : new Aamio({ keys: Keys.generate() });
   const scopeKey = randomScopeKey();
   const expires = Math.floor(Date.now() / 1000) + CARD_SECONDS;
-  const made = makeCard({ address: scopeAddress(scopeKey), expires, key: client.keys.public });
+  const made = makeCard({ address: scopeAddress(scopeKey), name: "try-aamio", expires, key: client.keys.public });
   if (!made.card) throw new Error(`The card could not be made (${made.refused}).`);
   const band = $("earshot-band").value;
   setWaiting(out, "Turning the card into sound...");
@@ -1186,10 +1186,8 @@ function heardText(result) {
 function heardSummary(card) {
   const parts = [`The card points to the scope ${card.address}.`];
   if (card.key) parts.push(`It names a key that starts ${card.key.slice(0, 8)}.`);
-  if (card.expires_at !== null) {
-    parts.push(card.expires_at * 1000 <= Date.now() ? "It has expired, so posts may no longer reach anyone."
-      : `It ends at ${new Date(card.expires_at * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}.`);
-  }
+  parts.push(card.expires_at * 1000 <= Date.now() ? "Its end has just passed, and it stays usable for two minutes, for clocks that differ."
+    : `It ends at ${new Date(card.expires_at * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}.`);
   const other = (card.via || []).filter((medium) => medium.split(":")[0] !== "internet");
   if (other.length) parts.push(`It also names ${other.map((medium) => medium.split(":")[0]).join(" and ")}, which this tab cannot use.`);
   parts.push("A card on its own is unverified.");
@@ -1207,11 +1205,15 @@ $("earshot-listen").addEventListener("click", exclusive(async () => {
   const text = heardText(await response.json());
   const read = readCard(text);
   if (!read.card) throw new Error(`What was heard is not an Earshot card (${read.notUnderstood}).`);
+  const use = usableCard(read.card);
+  if (!use.ok) {
+    throw new Error(use.refused === "no_end" ? "The card names no end, so it is not used."
+      : "The card's end passed more than two minutes ago, so it is not used.");
+  }
   heard = read.card;
   $("earshot-heard-card").textContent = text;
   $("earshot-heard").hidden = false;
-  const expired = read.card.expires_at !== null && read.card.expires_at * 1000 <= Date.now();
-  setText(out, heardSummary(read.card), expired ? "" : "is-ok");
+  setText(out, heardSummary(read.card), read.card.expires_at * 1000 <= Date.now() ? "" : "is-ok");
 }, (error) => setText($("earshot-listen-out"), "Stopped. " + describe(error), "is-bad")));
 
 $("earshot-post").addEventListener("click", exclusive(async () => {
@@ -1228,7 +1230,7 @@ $("earshot-post").addEventListener("click", exclusive(async () => {
 
 // ------------------------------------------------------------ ask a model --
 //
-// The open model aamio.at points to at https://aamio.at/ask, asked from this tab with the steps
+// aamio's public field bot, the model aamio.at points to at https://aamio.at/ask, asked from this tab with the steps
 // aamio-ollama takes: new keys for every question, an inbox for fifteen minutes that asks writers
 // for work, a signed poke on the board, and the question sealed to the model's key once it has
 // said where to ask. Only a verified, sealed answer from exactly that key, naming this question
