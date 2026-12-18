@@ -29,6 +29,11 @@ const base32 = (bytes) => {
   return bits ? out + alphabet[(value << (5 - bits)) & 31] : out;
 };
 const scopeOf = (key) => base32(crypto.createHash('sha256').update('aamio-scope-v1\n' + key).digest()).slice(0, 20);
+// A signed card from the shared vectors, heard with its proof from the band above in the first-contact check.
+const proofVectors = JSON.parse(fs.readFileSync(path.join(__dirname, 'aamio-card-vectors.json'), 'utf8')).proof;
+const signedCard = proofVectors.cases.find((item) => item.id === 'valid');
+let heardText = null;
+let heardProof = null;
 const heardCard = `aamio:scope/${scopeOf('k'.repeat(32))}?n=rom-42&t=${Math.floor(Date.now() / 1000) + 3600}&k=${door.key}`;
 const silence = (() => {
   const samples = 9600; const wav = Buffer.alloc(44 + samples * 2);
@@ -70,11 +75,19 @@ async function earshotRoute(route, url) {
     earshotSeen.encode = JSON.parse(request.postData() || '{}');
     return route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'audio/wav' }, body: silence });
   }
+  if (url.href === 'https://aisenseapi.com/services/v1/audio_decode/high' || url.href === 'https://aisenseapi.com/services/v1/audio_decode/ultrasound') {
+    // The band above the card's: the proof when the stand-in card is signed, and no packet otherwise.
+    if (!heardProof) return json({ error: 'No packet was found in the recording.', fix: 'Play the sound again.' }, 422);
+    const bytes = Buffer.from(heardProof);
+    return json({ data_base64: bytes.toString('base64'), byte_length: bytes.length, text: heardProof, protocol: 'aisense-audio-v2', corrected_bits: 0,
+      mode: url.pathname.endsWith('/high') ? 'high' : 'ultrasound', sample_rate: 48000, duration_seconds: 12.1 });
+  }
   if (url.href === 'https://aisenseapi.com/services/v1/audio_decode/auto') {
     earshotSeen.decodeBytes = (request.postDataBuffer() || Buffer.alloc(0)).length;
-    const bytes = Buffer.from(heardCard);
+    const said = heardText || heardCard;
+    const bytes = Buffer.from(said);
     return route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'application/json' }, body: JSON.stringify({
-      data_base64: bytes.toString('base64'), byte_length: bytes.length, text: heardCard, protocol: 'aisense-audio-v2', corrected_bits: 0, mode: 'audible', sample_rate: 48000, duration_seconds: 9.7 }) });
+      data_base64: bytes.toString('base64'), byte_length: bytes.length, text: said, protocol: 'aisense-audio-v2', corrected_bits: 0, mode: 'audible', sample_rate: 48000, duration_seconds: 9.7 }) });
   }
   if (url.href === 'https://board.aamio.at/find') {
     const scope = scopeOf(JSON.parse(request.postData() || '{}').scope_key || '');
@@ -286,6 +299,35 @@ async function run(browser, width) {
     await page.click('#earshot-reset');
     assert.ok(await page.isVisible('#earshot-listen'));
     assert.ok(await page.isHidden('#earshot-heard'));
+    // First contact: a signed card's proof comes from the band above, Make contact takes the place of the plain
+    // post, the poke has the core's shape, and a message not signed by the card's key never enters the contact.
+    heardText = signedCard.card;
+    heardProof = signedCard.proof;
+    posted = null;
+    await page.click('#earshot-listen');
+    await page.waitForTimeout(800);
+    await page.locator('#earshot-listen-stop').click({ timeout: 1000 }).catch(() => {});
+    await page.locator('#earshot-heard').waitFor({ state: 'visible' });
+    assert.ok((await page.innerText('#earshot-listen-out')).startsWith('Signed: the proof fits the card.'), await page.innerText('#earshot-listen-out'));
+    assert.ok(await page.isVisible('#earshot-contact'));
+    assert.ok(await page.isHidden('#earshot-open') && await page.isHidden('#earshot-post') && await page.isHidden('#earshot-inbox'));
+    await page.click('#earshot-received-details summary');
+    assert.ok((await page.innerText('#earshot-summary')).includes('It carries a proof that its key made it.'));
+    const words = (await page.inputValue('#earshot-text')).trim() || 'I would like to get in touch.';
+    await page.click('#earshot-contact');
+    await page.locator('#earshot-contact-box').waitFor({ state: 'visible' });
+    await page.waitForFunction(() => document.getElementById('earshot-post-out').textContent.startsWith('Knocked as'));
+    const prefix = crypto.createHash('sha256').update(Buffer.from(proofVectors.public_key, 'base64url')).digest('hex').slice(0, 8);
+    assert.deepEqual([posted.kind, posted.title, posted.text, posted.tags, posted.scope], ['need', 'Contact request', words, ['poke.' + prefix], 'k7rq2m4xw5tbz3yd6ena']);
+    assert.equal(posted.w, replyInbox, 'the poke names the inbox opened for the contact');
+    assert.ok((await page.innerText('#earshot-contact-log')).includes('You: ' + words));
+    await page.waitForTimeout(600);
+    assert.ok(!(await page.innerText('#earshot-contact-log')).includes('They:'), 'a message not signed by the card key is not the contact');
+    assert.ok(await page.isHidden('#earshot-contact-send'), 'no writing back before the first answer');
+    await page.click('#earshot-contact-end');
+    assert.ok((await page.innerText('#earshot-contact-out')).startsWith('The contact has ended'));
+    heardText = heardProof = null;
+    await page.click('#earshot-reset');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no horizontal overflow with Earshot');
     if (mobile) {
       // Start a band change on a valid card. The card expires while the encoder is working.

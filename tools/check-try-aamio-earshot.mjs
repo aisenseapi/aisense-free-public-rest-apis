@@ -2,7 +2,10 @@
 // card vectors of aamio-python (tools/aamio-card-vectors.json, copied unchanged), offline.
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { CARD_MAX_BYTES, CARD_SLACK_SECONDS, makeCard, readCard, usableCard, decodedText, meterValue, toneState, randomScopeKey, wavFromChunks } from "../web/assets/try-aamio-earshot.js";
+import { CARD_MAX_BYTES, CARD_SLACK_SECONDS, makeCard, readCard, usableCard, decodedText, meterValue, toneState, randomScopeKey, wavFromChunks,
+  checkCard, proofBand, pokeFields, firstAnswer, CONTACT_TITLE, CONTACT_TEXT } from "../web/assets/try-aamio-earshot.js";
+// The tweetnacl the page loads, so the Ed25519 check here is the one in the browser.
+import nacl from "../web/assets/aamio/tweetnacl-1.0.3/tweetnacl.js";
 
 const vectors = JSON.parse(fs.readFileSync(new URL("./aamio-card-vectors.json", import.meta.url), "utf8"));
 let passed = 0;
@@ -29,6 +32,35 @@ for (const vector of vectors.read) {
 check("an early end is written as nine digits, as the read vector of a clock near 1970 has it", () => {
   assert.deepEqual(makeCard({ address: "k7rq2m4xw5tbz3yd6ena", expires: 3600 }), { card: "aamio:scope/k7rq2m4xw5tbz3yd6ena?t=000003600", bytes: 44 });
   assert.deepEqual(makeCard({ address: "k7rq2m4xw5tbz3yd6ena", expires: 1e12 }), { refused: "invalid_expiry" });
+});
+const b64 = (text) => Uint8Array.from(Buffer.from(text, "base64url"));
+const verify = (key, text, signature) => nacl.sign.detached.verify(new TextEncoder().encode(text), b64(signature), b64(key));
+for (const vector of vectors.proof.cases) {
+  check("proof: " + vector.id, () => assert.equal(checkCard(vector.card, vector.proof, vector.now, verify), vector.status));
+}
+check("a proof made with the vectors' seed is the vectors' proof", () => {
+  const pair = nacl.sign.keyPair.fromSeed(Uint8Array.from(Buffer.from(vectors.proof.seed_hex, "hex")));
+  assert.equal(Buffer.from(pair.publicKey).toString("base64url"), vectors.proof.public_key);
+  for (const vector of vectors.proof.cases.filter((item) => item.reissue)) {
+    const signed = nacl.sign.detached(new TextEncoder().encode("aamio:card-proof/1\u0000" + vector.card), pair.secretKey);
+    assert.equal(vectors.proof.proof_prefix + Buffer.from(signed).toString("base64url"), vector.proof);
+  }
+});
+check("a proof plays in the band above, and a card in ultrasound is never signed", () => {
+  assert.deepEqual([proofBand("audible"), proofBand("high"), proofBand("ultrasound"), proofBand("x")], ["high", "ultrasound", null, null]);
+});
+check("a medium may start with a digit and hold an underscore, as the reference reads it, and a key shaped as a scope key is refused", () => {
+  assert.deepEqual(readCard("aamio:scope/k7rq2m4xw5tbz3yd6ena?v=5g_x:a.b&k=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ").card.via, ["5g_x:a.b"]);
+  assert.deepEqual(readCard("aamio:scope/k7rq2m4xw5tbz3yd6ena?k=" + "a".repeat(43)), { notUnderstood: "invalid_key" });
+});
+check("the poke and the first answer have the core's shape", () => {
+  const card = { address: "k7rq2m4xw5tbz3yd6ena", key: vectors.proof.public_key };
+  assert.deepEqual(pokeFields(card, "abcd1234"), { kind: "need", title: CONTACT_TITLE, text: CONTACT_TEXT, tags: ["poke.abcd1234"], scope: card.address });
+  assert.equal(pokeFields(card, "abcd1234", "  Hello  ").text, "Hello");
+  assert.equal(firstAnswer({ post: "p1", reply_to: "bcdefghijklmnopqrstu", from: "abcd1234", text: "Hi" }, "p1", "abcd1234"), true);
+  assert.equal(firstAnswer({ post: "p2", reply_to: "bcdefghijklmnopqrstu", from: "abcd1234" }, "p1", "abcd1234"), false);
+  assert.equal(firstAnswer({ post: "p1", reply_to: "bad", from: "abcd1234" }, "p1", "abcd1234"), false);
+  assert.equal(firstAnswer({ post: "p1", reply_to: "bcdefghijklmnopqrstu", from: "ffff0000" }, "p1", "abcd1234"), false);
 });
 check("every card made is read back the same", () => {
   for (const vector of vectors.make.filter((item) => item.card)) {
