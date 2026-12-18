@@ -30,8 +30,10 @@ import {
   hashPrefix,
   b64url,
   unb64url,
+  scopeAddress,
 } from "aamio";
 import * as aamioFiles from "./try-aamio-files.js?v=20261217c";
+import { makeCard, readCard, randomScopeKey, wavFromChunks } from "./try-aamio-earshot.js?v=20261218a";
 
 window.__tryAamioLoaded = true;
 
@@ -952,6 +954,278 @@ document.querySelectorAll("#code-tabs button").forEach((button) => {
 renderCode();
 
 
+// ---------------------------------------------------------------- earshot --
+//
+// Pairing by sound with the card of the Earshot add-on (https://aamio.at/docs/addons#card): the
+// write address of a scope, an end one hour away and this tab's public key, made into sound by the
+// AI SENSE audio endpoints with frequency hopping in the band the visitor picks, and heard in any of
+// the three. The scope's key stays in this tab. Whoever hears the card can post into the scope, and
+// this tab reads the scope with the key and shows the posts as text. A card on its own is unverified.
+
+const AUDIO = "https://aisenseapi.com/services/v1/";
+const CARD_SECONDS = 3600;
+const LISTEN_SECONDS = 20;
+let played = null;
+let heard = null;
+
+async function audioRequest(path, options) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 30000);
+  try {
+    const response = await fetch(AUDIO + path, { ...options, signal: controller.signal, credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer" });
+    if (!response.ok) {
+      let said = "";
+      try {
+        const body = await response.json();
+        said = [body.error, body.fix].filter((part) => typeof part === "string").join(" ");
+      } catch {
+        said = "";
+      }
+      throw new Error(`The audio endpoint answered HTTP ${response.status}.${said ? " " + said : ""}`);
+    }
+    return response;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function cardSound(card, band) {
+  const response = await audioRequest("audio_encode", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "audio/wav" },
+    body: JSON.stringify({ data: card, input_encoding: "utf8", mode: band }),
+  });
+  return response.blob();
+}
+
+async function playSound(sound) {
+  const url = URL.createObjectURL(sound);
+  const audio = new Audio(url);
+  try {
+    await audio.play();
+    await new Promise((resolve, reject) => {
+      audio.addEventListener("ended", resolve, { once: true });
+      audio.addEventListener("error", () => reject(new Error("The browser could not play the sound.")), { once: true });
+    });
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+function watchingText(state) {
+  const until = new Date(state.expires * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  return state.seen
+    ? `${state.seen} ${state.seen === 1 ? "post has" : "posts have"} arrived in the scope. Watching for more until ${until}...`
+    : `The card has played. Watching the scope for posts until ${until}...`;
+}
+
+function showPost(state, post) {
+  if (played !== state || !post || typeof post.text !== "string") return;
+  const item = document.createElement("li");
+  const line = document.createElement("p");
+  const who = typeof post.key === "string" && isKey(post.key) ? short(post.key) : "A writer";
+  line.textContent = `${who}: ${typeof post.title === "string" && post.title ? post.title + ". " : ""}${post.text}`;
+  item.append(line);
+  if (typeof post.w === "string" && ADDRESS.test(post.w)) {
+    const answer = document.createElement("button");
+    answer.type = "button";
+    answer.className = "try-small-button";
+    answer.textContent = "Answer";
+    answer.addEventListener("click", () => {
+      $("send-to").value = post.w;
+      $("send-to").scrollIntoView({ block: "center" });
+      $("send-text").focus({ preventScroll: true });
+    });
+    item.append(answer);
+  }
+  $("earshot-posts").append(item);
+  $("earshot-posts").hidden = false;
+  state.seen++;
+  setWaiting($("earshot-play-out"), watchingText(state));
+}
+
+async function watchScope(state) {
+  const out = $("earshot-play-out");
+  $("earshot-again").hidden = false;
+  $("earshot-stop").hidden = false;
+  setWaiting(out, watchingText(state));
+  let after = 0;
+  try {
+    while (!state.stop.signal.aborted && Date.now() / 1000 < state.expires) {
+      const wait = Math.max(1, Math.min(25, Math.floor(state.expires - Date.now() / 1000)));
+      const page = await state.client.board.find({ scopeKey: state.scopeKey, after, wait });
+      if (state.stop.signal.aborted || played !== state) break;
+      for (const post of Array.isArray(page.posts) ? page.posts : []) showPost(state, post);
+      if (Number.isInteger(page.next) && page.next > after) after = page.next;
+    }
+    if (played === state) setText(out, state.stop.signal.aborted ? "Stopped watching the scope." : "The card has expired. Play a new one to go on.");
+  } catch (error) {
+    if (played === state) setText(out, "Stopped watching the scope. " + describe(error), "is-bad");
+  } finally {
+    if (played === state) $("earshot-stop").hidden = true;
+  }
+}
+
+$("earshot-play").addEventListener("click", exclusive(async () => {
+  const out = $("earshot-play-out");
+  if (played) played.stop.abort();
+  // The key the card names is the one this tab signs its messages with while an inbox is open.
+  const client = mine && !mine.ended ? mine.client : new Aamio({ keys: Keys.generate() });
+  const scopeKey = randomScopeKey();
+  const expires = Math.floor(Date.now() / 1000) + CARD_SECONDS;
+  const made = makeCard({ address: scopeAddress(scopeKey), expires, key: client.keys.public });
+  if (!made.card) throw new Error(`The card could not be made (${made.refused}).`);
+  const band = $("earshot-band").value;
+  setWaiting(out, "Turning the card into sound...");
+  const sound = await cardSound(made.card, band);
+  const state = { client, scopeKey, expires, card: made.card, sound, band, stop: new AbortController(), seen: 0 };
+  played = state;
+  $("earshot-card").textContent = made.card;
+  $("earshot-card").hidden = false;
+  $("earshot-posts").replaceChildren();
+  $("earshot-posts").hidden = true;
+  setWaiting(out, "Playing the card...");
+  await playSound(sound);
+  watchScope(state);
+}, (error) => setText($("earshot-play-out"), "Stopped. " + describe(error), "is-bad")));
+
+$("earshot-again").addEventListener("click", exclusive(async () => {
+  const state = played;
+  if (!state || state.stop.signal.aborted) return;
+  const band = $("earshot-band").value;
+  if (band !== state.band) {
+    setWaiting($("earshot-play-out"), "Turning the card into sound in the new band...");
+    state.sound = await cardSound(state.card, band);
+    state.band = band;
+  }
+  setWaiting($("earshot-play-out"), "Playing the card again...");
+  await playSound(state.sound);
+  if (played === state && !state.stop.signal.aborted) setWaiting($("earshot-play-out"), watchingText(state));
+}, (error) => setText($("earshot-play-out"), "Stopped. " + describe(error), "is-bad")));
+
+$("earshot-stop").addEventListener("click", () => {
+  if (!played) return;
+  played.stop.abort();
+  $("earshot-stop").hidden = true;
+  setWaiting($("earshot-play-out"), "Stopping. A read that is still waiting ends within 25 seconds...");
+});
+
+// The microphone through the capture worklet of the audio pages: it stops by itself a moment after
+// the tones end, and the PCM goes to the decoder as WAV. Nothing is recorded before the click.
+async function recordCard(out) {
+  const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+  if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia || !AudioContextClass || !window.AudioWorkletNode) {
+    throw new Error("Listening needs HTTPS and a browser that lets a page record from the microphone.");
+  }
+  let context;
+  try {
+    context = new AudioContextClass({ sampleRate: 48000 });
+  } catch {
+    context = new AudioContextClass();
+  }
+  let stream = null;
+  try {
+    await context.resume();
+    await context.audioWorklet.addModule("/assets/audio-capture-worklet.js?v=20261215a");
+    setText(out, "Allow the microphone. Listening starts when the browser is ready.");
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false }, video: false });
+    const rate = context.sampleRate;
+    if (rate !== 44100 && rate !== 48000) throw new Error("This microphone does not give 44.1 or 48 kHz audio.");
+    const node = new AudioWorkletNode(context, "audio-data-capture", { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], processorOptions: { method: "fsk", mode: "auto" } });
+    const source = context.createMediaStreamSource(stream);
+    const mute = context.createGain();
+    mute.gain.value = 0;
+    source.connect(node);
+    node.connect(mute);
+    mute.connect(context.destination);
+    const chunks = [];
+    let samples = 0;
+    await new Promise((resolve) => {
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        $("earshot-listen-stop").removeEventListener("click", finish);
+        resolve();
+      };
+      const timer = setTimeout(finish, LISTEN_SECONDS * 1000);
+      $("earshot-listen-stop").addEventListener("click", finish);
+      $("earshot-listen-stop").hidden = false;
+      node.port.onmessage = (event) => {
+        if (event.data.limit) return finish();
+        if (done || !event.data.pcm) return;
+        chunks.push(event.data.pcm);
+        samples += event.data.pcm.length;
+        const ended = event.data.toneSamples >= rate && samples - event.data.lastToneSample >= rate * 1.2;
+        if (ended || samples >= rate * LISTEN_SECONDS) finish();
+      };
+      setWaiting(out, "Listening. Play the card on the other device now...");
+    });
+    node.port.onmessage = null;
+    source.disconnect();
+    node.disconnect();
+    if (!samples) throw new Error("Nothing was recorded.");
+    return wavFromChunks(chunks, rate);
+  } finally {
+    $("earshot-listen-stop").hidden = true;
+    if (stream) for (const track of stream.getTracks()) track.stop();
+    context.close().catch(() => {});
+  }
+}
+
+function heardText(result) {
+  if (!result || typeof result.data_base64 !== "string" || !Number.isInteger(result.byte_length) || result.integrity !== "crc32") {
+    throw new Error("The decoder did not return checked bytes.");
+  }
+  const bytes = Uint8Array.from(atob(result.data_base64), (character) => character.charCodeAt(0));
+  if (bytes.length !== result.byte_length) throw new Error("The decoded byte count does not match.");
+  return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+}
+
+function heardSummary(card) {
+  const parts = [`The card points to the scope ${card.address}.`];
+  if (card.key) parts.push(`It names a key that starts ${card.key.slice(0, 8)}.`);
+  if (card.expires_at !== null) {
+    parts.push(card.expires_at * 1000 <= Date.now() ? "It has expired, so posts may no longer reach anyone."
+      : `It ends at ${new Date(card.expires_at * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}.`);
+  }
+  const other = (card.via || []).filter((medium) => medium.split(":")[0] !== "internet");
+  if (other.length) parts.push(`It also names ${other.map((medium) => medium.split(":")[0]).join(" and ")}, which this tab cannot use.`);
+  parts.push("A card on its own is unverified.");
+  return parts.join(" ");
+}
+
+$("earshot-listen").addEventListener("click", exclusive(async () => {
+  const out = $("earshot-listen-out");
+  heard = null;
+  $("earshot-heard").hidden = true;
+  setText($("earshot-post-out"), "");
+  const wav = await recordCard(out);
+  setWaiting(out, "Reading the sound...");
+  const response = await audioRequest("audio_decode/auto", { method: "POST", headers: { "Content-Type": "audio/wav", Accept: "application/json" }, body: wav });
+  const text = heardText(await response.json());
+  const read = readCard(text);
+  if (!read.card) throw new Error(`What was heard is not an Earshot card (${read.notUnderstood}).`);
+  heard = read.card;
+  $("earshot-heard-card").textContent = text;
+  $("earshot-heard").hidden = false;
+  const expired = read.card.expires_at !== null && read.card.expires_at * 1000 <= Date.now();
+  setText(out, heardSummary(read.card), expired ? "" : "is-ok");
+}, (error) => setText($("earshot-listen-out"), "Stopped. " + describe(error), "is-bad")));
+
+$("earshot-post").addEventListener("click", exclusive(async () => {
+  const out = $("earshot-post-out");
+  if (!heard) throw new Error("Listen for a card first.");
+  if (!listening()) throw new Error("Open an inbox under Receive first, so the scope's owner has an address to answer.");
+  const text = $("earshot-text").value.trim();
+  if (!text) throw new Error("Write a message first.");
+  setWorkSolver(wasmSolver || null);
+  setWaiting(out, "Posting into the scope, with the work the board advises...");
+  const { post } = await mine.client.board.post({ kind: "need", title: "Heard your card", text, scope: heard.address }, { inbox: mine.inbox });
+  setText(out, `Posted into the scope${post && typeof post.id === "string" ? " as " + post.id : ""}. An answer arrives in the inbox above.`, "is-ok");
+}, (error) => setText($("earshot-post-out"), "Stopped. " + describe(error), "is-bad")));
+
 // ------------------------------------------------------------ ask a model --
 //
 // The open model aamio.at points to at https://aamio.at/ask, asked from this tab with the steps
@@ -1135,18 +1409,19 @@ $("ask-stop").addEventListener("click", () => askRun?.abort());
 
 // ------------------------------------------------------------------ start --
 //
-// #proof-of-work, #round-trip, #another-device or #ask-a-model opens that tab, and #files
-// opens Another device at the file test, where the post on aamio-files links. With no
+// #proof-of-work, #round-trip, #another-device or #ask-a-model opens that tab, and #files and
+// #earshot open Another device at the file test or the sound pairing. The post on aamio-files
+// links to #files. With no
 // fragment the page shows Another device and writes #another-device into the address. The QR
 // code links to #another-device&to=<address>, which fills in the send form. The
 // fragment never leaves the browser.
 
 function readHash() {
   const parts = location.hash.slice(1).split("&");
-  const files = parts[0] === "files";
-  const tab = files ? "another-device" : TABS.includes(parts[0]) ? parts[0] : null;
+  const anchor = ["files", "earshot"].includes(parts[0]) ? parts[0] : null;
+  const tab = anchor ? "another-device" : TABS.includes(parts[0]) ? parts[0] : null;
   const found = parts.map((part) => /^to=([a-z2-7]{20})$/.exec(part)).find(Boolean);
-  return { tab, to: found ? found[1] : null, anchor: files ? "files" : null };
+  return { tab, to: found ? found[1] : null, anchor };
 }
 
 function followHash({ scroll }) {

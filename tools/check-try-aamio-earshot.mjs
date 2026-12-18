@@ -1,0 +1,61 @@
+// Run with node tools/check-try-aamio-earshot.mjs. The Earshot card of try-aamio against the shared
+// card vectors of aamio-python (tools/aamio-card-vectors.json, copied unchanged), offline.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { CARD_MAX_BYTES, makeCard, readCard, randomScopeKey, wavFromChunks } from "../web/assets/try-aamio-earshot.js";
+
+const vectors = JSON.parse(fs.readFileSync(new URL("./aamio-card-vectors.json", import.meta.url), "utf8"));
+let passed = 0;
+let failed = 0;
+const check = (name, run) => {
+  try { run(); passed++; } catch (error) { failed++; console.log("FAIL " + name + ": " + error.message); }
+};
+
+check("the card limit is the vectors' limit", () => assert.equal(CARD_MAX_BYTES, vectors.max_bytes));
+for (const vector of vectors.make) {
+  check("make: " + vector.about, () => {
+    const made = makeCard({ address: vector.address, name: vector.name, expires: vector.expires, via: vector.via, key: vector.key });
+    if (vector.card) assert.deepEqual(made, { card: vector.card, bytes: vector.bytes });
+    else assert.deepEqual(made, { refused: vector.refused });
+  });
+}
+for (const vector of vectors.read) {
+  check("read: " + vector.about, () => {
+    const read = readCard(vector.text);
+    if (vector.card) assert.deepEqual(read, { card: vector.card });
+    else assert.deepEqual(read, { notUnderstood: vector.not_understood });
+  });
+}
+check("an early end is written as nine digits, as the read vector of a clock near 1970 has it", () => {
+  assert.deepEqual(makeCard({ address: "k7rq2m4xw5tbz3yd6ena", expires: 3600 }), { card: "aamio:scope/k7rq2m4xw5tbz3yd6ena?t=000003600", bytes: 44 });
+  assert.deepEqual(makeCard({ address: "k7rq2m4xw5tbz3yd6ena", expires: 1e12 }), { refused: "invalid_expiry" });
+});
+check("every card made is read back the same", () => {
+  for (const vector of vectors.make.filter((item) => item.card)) {
+    const { card } = readCard(vector.card);
+    assert.equal(card.address, vector.address);
+    assert.equal(card.name, vector.name);
+    assert.equal(card.expires_at, vector.expires);
+    assert.equal(card.key, vector.key ?? undefined);
+  }
+});
+check("a scope key is 32 characters of a to z and 0 to 9", () => {
+  const keys = new Set(Array.from({ length: 50 }, () => randomScopeKey()));
+  assert.equal(keys.size, 50);
+  for (const key of keys) assert.match(key, /^[a-z0-9]{32}$/);
+});
+check("bytes from 252 up are skipped, so no character is drawn more often", () => {
+  const bytes = [255, 252, ...Array.from({ length: 32 }, (_, i) => i)];
+  assert.equal(randomScopeKey((buffer) => { buffer.set(bytes.slice(0, buffer.length)); return buffer; }), "abcdefghijklmnopqrstuvwxyz012345");
+});
+check("the WAV is mono PCM16 with the samples after a 44 byte header", () => {
+  const wav = new DataView(wavFromChunks([Int16Array.of(1, -2), Int16Array.of(3)], 48000));
+  const text = (offset) => String.fromCharCode(...Array.from({ length: 4 }, (_, i) => wav.getUint8(offset + i)));
+  assert.deepEqual([text(0), text(8), text(12), text(36)], ["RIFF", "WAVE", "fmt ", "data"]);
+  assert.deepEqual([wav.getUint16(22, true), wav.getUint32(24, true), wav.getUint16(34, true), wav.getUint32(40, true)], [1, 48000, 16, 6]);
+  assert.deepEqual([wav.getInt16(44, true), wav.getInt16(46, true), wav.getInt16(48, true)], [1, -2, 3]);
+  assert.throws(() => wavFromChunks([], 22050));
+});
+
+console.log("check-try-aamio-earshot: " + passed + " passed / " + failed + " failed");
+process.exitCode = failed ? 1 : 0;

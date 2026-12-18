@@ -1,0 +1,812 @@
+{
+ "about": "The card of earshot 0.5.0 and qrcast 0.2.0, the same in aamio-python, aamio-php and aamio-js: what make gives for each input, the card or the reason it is refused, and what read gives for each text, the card or the reason it is not understood. Made from the reference in aamio-python; every edition is tested against this file.",
+ "max_bytes": 128,
+ "make": [
+  {
+   "about": "a card as before 0.5.0: the address alone",
+   "address": "k7rq2m4xw5tbz3yd6ena",
+   "name": null,
+   "expires": null,
+   "via": null,
+   "key": null,
+   "card": "aamio:scope/k7rq2m4xw5tbz3yd6ena",
+   "bytes": 32
+  },
+  {
+   "about": "a name and a time",
+   "address": "k7rq2m4xw5tbz3yd6ena",
+   "name": "rom-42",
+   "expires": 1794153600,
+   "via": null,
+   "key": null,
+   "card": "aamio:scope/k7rq2m4xw5tbz3yd6ena?n=rom-42&t=1794153600",
+   "bytes": 54
+  },
+  {
+   "about": "media without addresses, and the key",
+   "address": "k7rq2m4xw5tbz3yd6ena",
+   "name": null,
+   "expires": 1794153600,
+   "via": [
+    "lan",
+    "internet"
+   ],
+   "key": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+   "card": "aamio:scope/k7rq2m4xw5tbz3yd6ena?t=1794153600&v=lan,internet&k=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+   "bytes": 106
+  },
+  {
+   "about": "a Bluetooth address, as aamio-bt says it",
+   "address": "k7rq2m4xw5tbz3yd6ena",
+   "name": null,
+   "expires": 1794153600,
+   "via": [
+    "bt:00:00:5E:00:53:01"
+   ],
+   "key": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+   "card": "aamio:scope/k7rq2m4xw5tbz3yd6ena?t=1794153600&v=bt:00:00:5E:00:53:01&k=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+   "bytes": 114
+  },
+  {
+   "about": "an address on the local network, and internet after it",
+   "address": "k7rq2m4xw5tbz3yd6ena",
+   "name": null,
+   "expires": 1794153600,
+   "via": [
+    "lan:192.168.2.22:47474",
+    "internet"
+   ],
+   "key": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+   "card": "aamio:scope/k7rq2m4xw5tbz3yd6ena?t=1794153600&v=lan:192.168.2.22:47474,internet&k=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+   "bytes": 125
+  },
+  {
+   "about": "via as text, separated by commas",
+   "address": "k7rq2m4xw5tbz3yd6ena",
+   "name": null,
+   "expires": 1794153600,
+   "via": "bt:00:00:5E:00:53:01,internet",
+   "key": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+   "card": "aamio:scope/k7rq2m4xw5tbz3yd6ena?t=1794153600&v=bt:00:00:5E:00:53:01,internet&k=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+   "bytes": 123
+  },
+  {
+   "about": "a medium no runtime knows today is carried the same",
+   "address": "k7rq2m4xw5tbz3yd6ena",
+   "name": null,
+   "expires": null,
+   "via": [
+    "mesh-7:node.42_a"
+   ],
+   "key": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+   "card": "aamio:scope/k7rq2m4xw5tbz3yd6ena?v=mesh-7:node.42_a&k=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+   "bytes": 97
+  },
+  {
+   "about": "internet alone is what a card without v says",
+   "address": "k7rq2m4xw5tbz3yd6ena",
+   "name": null,
+   "expires": null,
+   "via": [
+    "internet"
+   ],
+   "key": null,
+   "card": "aamio:scope/k7rq2m4xw5tbz3yd6ena",
+   "bytes": 32
+  },
+  {
+   "about": "a medium beside internet needs the key",
+   "address": "k7rq2m4xw5tbz3yd6ena",
+   "name": null,
+   "expires": null,
+   "via": [
+    "bt"
+   ],
+   "key": null,
+   "refused": "key_needed"
+  },
+  {
+   "about": "with an address too",
+   "address": "k7rq2m4xw5tbz3yd6ena",
+   "name": null,
+   "expires": null,
+   "via": [
+    "bt:00:00:5E:00:53:01"
+   ],
+   "key": null,
+   "refused": "key_needed"
+  },
+  {
+   "about": "internet never has an address",
+   "address": "k7rq2m4xw5tbz3yd6ena",
+   "name": null,
+   "expires": null,
+   "via": [
+    "internet:x"
+   ],
+   "key": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+   "refused": "invalid_via"
+  },
+  {
+   "about": "a space is not in an address",
+   "address": "k7rq2m4xw5tbz3yd6ena",
+   "name": null,
+   "expires": null,
+   "via": [
+    "bt:a b"
+   ],
+   "key": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+   "refused": "invalid_via"
+  },
+  {
+   "about": "each medium once, with or without an address",
+   "address": "k7rq2m4xw5tbz3yd6ena",
+   "name": null,
+   "expires": null,
+   "via": [
+    "bt",
+    "bt:00:00:5E:00:53:01"
+   ],
+   "key": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+   "refused": "invalid_via"
+  },
+  {
+   "about": "an address of at most 64 characters",
+   "address": "k7rq2m4xw5tbz3yd6ena",
+   "name": null,
+   "expires": null,
+   "via": [
+    "bt:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   ],
+   "key": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+   "refused": "invalid_via"
+  },
+  {
+   "about": "an address of 64 characters is one, though no card with a key has room for it",
+   "address": "k7rq2m4xw5tbz3yd6ena",
+   "name": null,
+   "expires": null,
+   "via": [
+    "bt:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   ],
+   "key": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+   "refused": "card_too_long"
+  },
+  {
+   "about": "an empty address",
+   "address": "k7rq2m4xw5tbz3yd6ena",
+   "name": null,
+   "expires": null,
+   "via": [
+    "bt:"
+   ],
+   "key": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+   "refused": "invalid_via"
+  },
+  {
+   "about": "a medium in capitals",
+   "address": "k7rq2m4xw5tbz3yd6ena",
+   "name": null,
+   "expires": null,
+   "via": [
+    "Bt:8C"
+   ],
+   "key": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+   "refused": "invalid_via"
+  },
+  {
+   "about": "four media",
+   "address": "k7rq2m4xw5tbz3yd6ena",
+   "name": null,
+   "expires": null,
+   "via": [
+    "bt",
+    "lan",
+    "sound",
+    "internet"
+   ],
+   "key": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+   "refused": "invalid_via"
+  },
+  {
+   "about": "128 bytes is the most a card is",
+   "address": "k7rq2m4xw5tbz3yd6ena",
+   "name": "ro",
+   "expires": 1794153600,
+   "via": [
+    "bt:00:00:5E:00:53:01",
+    "internet"
+   ],
+   "key": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+   "card": "aamio:scope/k7rq2m4xw5tbz3yd6ena?n=ro&t=1794153600&v=bt:00:00:5E:00:53:01,internet&k=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+   "bytes": 128
+  },
+  {
+   "about": "one byte more",
+   "address": "k7rq2m4xw5tbz3yd6ena",
+   "name": "rom",
+   "expires": 1794153600,
+   "via": [
+    "bt:00:00:5E:00:53:01",
+    "internet"
+   ],
+   "key": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+   "refused": "card_too_long"
+  },
+  {
+   "about": "a scope key is never a public key",
+   "address": "k7rq2m4xw5tbz3yd6ena",
+   "name": null,
+   "expires": null,
+   "via": [
+    "bt"
+   ],
+   "key": "abcdefghijklmnopqrstuvwxyz",
+   "refused": "a_key_not_a_public_key"
+  },
+  {
+   "about": "a key that is not one",
+   "address": "k7rq2m4xw5tbz3yd6ena",
+   "name": null,
+   "expires": null,
+   "via": [
+    "bt"
+   ],
+   "key": "not-a-key",
+   "refused": "invalid_key"
+  },
+  {
+   "about": "a public key that is not canonical",
+   "address": "k7rq2m4xw5tbz3yd6ena",
+   "name": null,
+   "expires": null,
+   "via": [
+    "bt"
+   ],
+   "key": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmB",
+   "refused": "invalid_key"
+  },
+  {
+   "about": "a key without a medium beside internet is carried",
+   "address": "k7rq2m4xw5tbz3yd6ena",
+   "name": null,
+   "expires": null,
+   "via": null,
+   "key": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+   "card": "aamio:scope/k7rq2m4xw5tbz3yd6ena?k=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+   "bytes": 78
+  }
+ ],
+ "read": [
+  {
+   "about": "a card of before",
+   "text": "aamio:scope/k7rq2m4xw5tbz3yd6ena",
+   "card": {
+    "kind": "scope",
+    "address": "k7rq2m4xw5tbz3yd6ena",
+    "name": null,
+    "expires_at": null
+   }
+  },
+  {
+   "about": "a name and a time",
+   "text": "aamio:scope/k7rq2m4xw5tbz3yd6ena?n=rom-42&t=1794153600",
+   "card": {
+    "kind": "scope",
+    "address": "k7rq2m4xw5tbz3yd6ena",
+    "name": "rom-42",
+    "expires_at": 1794153600
+   }
+  },
+  {
+   "about": "an end written as nine digits, as a machine whose clock stands near 1970 makes it",
+   "text": "aamio:scope/k7rq2m4xw5tbz3yd6ena?t=000003600",
+   "card": {
+    "kind": "scope",
+    "address": "k7rq2m4xw5tbz3yd6ena",
+    "name": null,
+    "expires_at": 3600
+   }
+  },
+  {
+   "about": "a Bluetooth address and the key",
+   "text": "aamio:scope/k7rq2m4xw5tbz3yd6ena?t=1794153600&v=bt:00:00:5E:00:53:01&k=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+   "card": {
+    "kind": "scope",
+    "address": "k7rq2m4xw5tbz3yd6ena",
+    "name": null,
+    "expires_at": 1794153600,
+    "via": [
+     "bt:00:00:5E:00:53:01"
+    ],
+    "key": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ"
+   }
+  },
+  {
+   "about": "an address on the local network and internet",
+   "text": "aamio:scope/k7rq2m4xw5tbz3yd6ena?v=lan:192.168.2.22:47474,internet&k=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+   "card": {
+    "kind": "scope",
+    "address": "k7rq2m4xw5tbz3yd6ena",
+    "name": null,
+    "expires_at": null,
+    "via": [
+     "lan:192.168.2.22:47474",
+     "internet"
+    ],
+    "key": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ"
+   }
+  },
+  {
+   "about": "media without a key are read, and the listener is told",
+   "text": "aamio:scope/k7rq2m4xw5tbz3yd6ena?v=bt",
+   "card": {
+    "kind": "scope",
+    "address": "k7rq2m4xw5tbz3yd6ena",
+    "name": null,
+    "expires_at": null,
+    "via": [
+     "bt"
+    ]
+   }
+  },
+  {
+   "about": "a medium no runtime knows today",
+   "text": "aamio:scope/k7rq2m4xw5tbz3yd6ena?v=mesh-7:node.42_a&k=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+   "card": {
+    "kind": "scope",
+    "address": "k7rq2m4xw5tbz3yd6ena",
+    "name": null,
+    "expires_at": null,
+    "via": [
+     "mesh-7:node.42_a"
+    ],
+    "key": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ"
+   }
+  },
+  {
+   "about": "internet with an address",
+   "text": "aamio:scope/k7rq2m4xw5tbz3yd6ena?v=internet:x&k=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+   "not_understood": "invalid_via"
+  },
+  {
+   "about": "a space in an address",
+   "text": "aamio:scope/k7rq2m4xw5tbz3yd6ena?v=bt:a b&k=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+   "not_understood": "invalid_via"
+  },
+  {
+   "about": "a medium twice",
+   "text": "aamio:scope/k7rq2m4xw5tbz3yd6ena?v=bt,bt:00:00:5E:00:53:01&k=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+   "not_understood": "invalid_via"
+  },
+  {
+   "about": "four media",
+   "text": "aamio:scope/k7rq2m4xw5tbz3yd6ena?v=bt,lan,sound,internet&k=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+   "not_understood": "invalid_via"
+  },
+  {
+   "about": "an empty address",
+   "text": "aamio:scope/k7rq2m4xw5tbz3yd6ena?v=bt:&k=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+   "not_understood": "invalid_via"
+  },
+  {
+   "about": "an address of 64 characters is read",
+   "text": "aamio:scope/k7rq2m4xw5tbz3yd6ena?v=x:yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy&k=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+   "card": {
+    "kind": "scope",
+    "address": "k7rq2m4xw5tbz3yd6ena",
+    "name": null,
+    "expires_at": null,
+    "via": [
+     "x:yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+    ],
+    "key": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ"
+   }
+  },
+  {
+   "about": "one of 65 is not",
+   "text": "aamio:scope/k7rq2m4xw5tbz3yd6ena?v=x:yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy&k=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+   "not_understood": "invalid_via"
+  },
+  {
+   "about": "a parameter this version does not know",
+   "text": "aamio:scope/k7rq2m4xw5tbz3yd6ena?x=1",
+   "not_understood": "not_this_version"
+  },
+  {
+   "about": "v twice",
+   "text": "aamio:scope/k7rq2m4xw5tbz3yd6ena?v=bt&v=lan",
+   "not_understood": "not_this_version"
+  },
+  {
+   "about": "a key that is a scope key",
+   "text": "aamio:scope/k7rq2m4xw5tbz3yd6ena?v=bt&k=abcdefghijklmnopqrstuvwxyz",
+   "not_understood": "invalid_key"
+  },
+  {
+   "about": "a key that is not canonical",
+   "text": "aamio:scope/k7rq2m4xw5tbz3yd6ena?v=bt&k=ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmB",
+   "not_understood": "invalid_key"
+  },
+  {
+   "about": "not a card",
+   "text": "https://example.org/aamio:scope/k7rq2m4xw5tbz3yd6ena",
+   "not_understood": "not_an_aamio_card"
+  },
+  {
+   "about": "an address of 19 characters",
+   "text": "aamio:scope/k7rq2m4xw5tbz3yd6en",
+   "not_understood": "not_a_write_address"
+  }
+ ],
+ "proof": {
+  "about": "Signed cards, format 1: a detached proof beside an unchanged card. The proof is aamio:card-proof/1/ and the 86 characters of canonical base64url of an Ed25519 signature, 105 bytes, by the key in the card's k, over aamio:card-proof/1, one zero byte and the card's bytes. check(card, proof, now) gives the first that applies: invalid_card, unverified (no proof), invalid_proof, expired (now >= t), verified. A proof of an empty string is a proof, and an invalid one. reissue: signing the card with seed_hex gives exactly this proof. The key is the public test key of RFC 8032, section 7.1, test 1: for tests only. The cases from s_plus_l on are Ed25519 encodings libraries treat differently, all invalid under libsodium's rules.",
+  "signing_prefix_hex": "61616d696f3a636172642d70726f6f662f3100",
+  "proof_prefix": "aamio:card-proof/1/",
+  "proof_bytes": 105,
+  "seed_hex": "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+  "public_key": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+  "cases": [
+   {
+    "id": "valid",
+    "card": "aamio:scope/k7rq2m4xw5tbz3yd6ena?n=field&t=2000000000&v=lan&k=11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+    "proof": "aamio:card-proof/1/V5TYDJHxCu60vpYzh4lWu0i_SzbBSe3o7pE2CHS5Rfnd7JJhKquFixJy4D9vYhVL2mErcNZiHYS4iuOvfrygBQ",
+    "now": 1800000000,
+    "status": "verified",
+    "reissue": true,
+    "legacy_group": "field"
+   },
+   {
+    "id": "missing",
+    "card": "aamio:scope/k7rq2m4xw5tbz3yd6ena?n=field&t=2000000000&v=lan&k=11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+    "proof": null,
+    "now": 1800000000,
+    "status": "unverified",
+    "reissue": false,
+    "legacy_group": "field"
+   },
+   {
+    "id": "present_empty",
+    "card": "aamio:scope/k7rq2m4xw5tbz3yd6ena?n=field&t=2000000000&v=lan&k=11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+    "proof": "",
+    "now": 1800000000,
+    "status": "invalid_proof",
+    "reissue": false,
+    "legacy_group": "field"
+   },
+   {
+    "id": "wrong_signer",
+    "card": "aamio:scope/k7rq2m4xw5tbz3yd6ena?n=field&t=2000000000&v=lan&k=11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+    "proof": "aamio:card-proof/1/_E43cRFsqeXoeZwjzU4k7aDmkXYVdFT6kHa-okdudXXOF3_CkafmkDvUY6uGTx0ChPJiO9oUmG8hQ9bqfW_qBQ",
+    "now": 1800000000,
+    "status": "invalid_proof",
+    "reissue": false,
+    "legacy_group": "field"
+   },
+   {
+    "id": "modified_name",
+    "card": "aamio:scope/k7rq2m4xw5tbz3yd6ena?n=shed&t=2000000000&v=lan&k=11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+    "proof": "aamio:card-proof/1/V5TYDJHxCu60vpYzh4lWu0i_SzbBSe3o7pE2CHS5Rfnd7JJhKquFixJy4D9vYhVL2mErcNZiHYS4iuOvfrygBQ",
+    "now": 1800000000,
+    "status": "invalid_proof",
+    "reissue": false,
+    "legacy_group": null
+   },
+   {
+    "id": "modified_scope",
+    "card": "aamio:scope/x7rq2m4xw5tbz3yd6ena?n=field&t=2000000000&v=lan&k=11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+    "proof": "aamio:card-proof/1/V5TYDJHxCu60vpYzh4lWu0i_SzbBSe3o7pE2CHS5Rfnd7JJhKquFixJy4D9vYhVL2mErcNZiHYS4iuOvfrygBQ",
+    "now": 1800000000,
+    "status": "invalid_proof",
+    "reissue": false,
+    "legacy_group": null
+   },
+   {
+    "id": "modified_route",
+    "card": "aamio:scope/k7rq2m4xw5tbz3yd6ena?n=field&t=2000000000&v=bt&k=11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+    "proof": "aamio:card-proof/1/V5TYDJHxCu60vpYzh4lWu0i_SzbBSe3o7pE2CHS5Rfnd7JJhKquFixJy4D9vYhVL2mErcNZiHYS4iuOvfrygBQ",
+    "now": 1800000000,
+    "status": "invalid_proof",
+    "reissue": false,
+    "legacy_group": null
+   },
+   {
+    "id": "modified_expiry",
+    "card": "aamio:scope/k7rq2m4xw5tbz3yd6ena?n=field&t=2000000001&v=lan&k=11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+    "proof": "aamio:card-proof/1/V5TYDJHxCu60vpYzh4lWu0i_SzbBSe3o7pE2CHS5Rfnd7JJhKquFixJy4D9vYhVL2mErcNZiHYS4iuOvfrygBQ",
+    "now": 1800000000,
+    "status": "invalid_proof",
+    "reissue": false,
+    "legacy_group": null
+   },
+   {
+    "id": "modified_key",
+    "card": "aamio:scope/k7rq2m4xw5tbz3yd6ena?n=field&t=2000000000&v=lan&k=PUAXw-hDiVqStwqnTRt-vJyYLM8uxJaMwM1V8Sr0Zgw",
+    "proof": "aamio:card-proof/1/V5TYDJHxCu60vpYzh4lWu0i_SzbBSe3o7pE2CHS5Rfnd7JJhKquFixJy4D9vYhVL2mErcNZiHYS4iuOvfrygBQ",
+    "now": 1800000000,
+    "status": "invalid_proof",
+    "reissue": false,
+    "legacy_group": null
+   },
+   {
+    "id": "same_fields_different_bytes",
+    "card": "aamio:scope/k7rq2m4xw5tbz3yd6ena?t=2000000000&n=field&v=lan&k=11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+    "proof": "aamio:card-proof/1/V5TYDJHxCu60vpYzh4lWu0i_SzbBSe3o7pE2CHS5Rfnd7JJhKquFixJy4D9vYhVL2mErcNZiHYS4iuOvfrygBQ",
+    "now": 1800000000,
+    "status": "invalid_proof",
+    "reissue": false,
+    "legacy_group": null
+   },
+   {
+    "id": "signed_nonstandard_field_order",
+    "card": "aamio:scope/k7rq2m4xw5tbz3yd6ena?t=2000000000&n=field&v=lan&k=11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+    "proof": "aamio:card-proof/1/Zaydfb0EuAQkF-OkKGK0KA4kyVjgAOjKzYn0pySl7Z1O-k-YsALKHKzVn2DlMTtiLYtOiWgJUH28H_k5pOIXDg",
+    "now": 1800000000,
+    "status": "verified",
+    "reissue": true,
+    "legacy_group": null
+   },
+   {
+    "id": "before_expiry",
+    "card": "aamio:scope/k7rq2m4xw5tbz3yd6ena?n=field&t=2000000000&v=lan&k=11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+    "proof": "aamio:card-proof/1/V5TYDJHxCu60vpYzh4lWu0i_SzbBSe3o7pE2CHS5Rfnd7JJhKquFixJy4D9vYhVL2mErcNZiHYS4iuOvfrygBQ",
+    "now": 1999999999,
+    "status": "verified",
+    "reissue": true,
+    "legacy_group": null
+   },
+   {
+    "id": "at_expiry",
+    "card": "aamio:scope/k7rq2m4xw5tbz3yd6ena?n=field&t=2000000000&v=lan&k=11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+    "proof": "aamio:card-proof/1/V5TYDJHxCu60vpYzh4lWu0i_SzbBSe3o7pE2CHS5Rfnd7JJhKquFixJy4D9vYhVL2mErcNZiHYS4iuOvfrygBQ",
+    "now": 2000000000,
+    "status": "expired",
+    "reissue": true,
+    "legacy_group": null
+   },
+   {
+    "id": "after_expiry",
+    "card": "aamio:scope/k7rq2m4xw5tbz3yd6ena?n=field&t=2000000000&v=lan&k=11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+    "proof": "aamio:card-proof/1/V5TYDJHxCu60vpYzh4lWu0i_SzbBSe3o7pE2CHS5Rfnd7JJhKquFixJy4D9vYhVL2mErcNZiHYS4iuOvfrygBQ",
+    "now": 2000000001,
+    "status": "expired",
+    "reissue": true,
+    "legacy_group": null
+   },
+   {
+    "id": "missing_even_if_elapsed",
+    "card": "aamio:scope/k7rq2m4xw5tbz3yd6ena?n=field&t=2000000000&v=lan&k=11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+    "proof": null,
+    "now": 2000000000,
+    "status": "unverified",
+    "reissue": false,
+    "legacy_group": null
+   },
+   {
+    "id": "bad_proof_even_if_elapsed",
+    "card": "aamio:scope/k7rq2m4xw5tbz3yd6ena?n=field&t=2000000000&v=lan&k=11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+    "proof": "aamio:card-proof/1/_E43cRFsqeXoeZwjzU4k7aDmkXYVdFT6kHa-okdudXXOF3_CkafmkDvUY6uGTx0ChPJiO9oUmG8hQ9bqfW_qBQ",
+    "now": 2000000000,
+    "status": "invalid_proof",
+    "reissue": false,
+    "legacy_group": null
+   },
+   {
+    "id": "original_keyless_card",
+    "card": "aamio:scope/k7rq2m4xw5tbz3yd6ena",
+    "proof": null,
+    "now": 1800000000,
+    "status": "unverified",
+    "reissue": false,
+    "legacy_group": null
+   },
+   {
+    "id": "proof_attached_to_keyless_card",
+    "card": "aamio:scope/k7rq2m4xw5tbz3yd6ena",
+    "proof": "aamio:card-proof/1/o0IhPKEmTL7jjL_9jopMg_wSo5hs8aZowgrmOGmdnzN6jn0rxTG7Y9Dt2npRbwF2XSnRFWw_vVbFsFhzLSwRDg",
+    "now": 1800000000,
+    "status": "invalid_proof",
+    "reissue": false,
+    "legacy_group": null
+   },
+   {
+    "id": "valid_without_expiry",
+    "card": "aamio:scope/k7rq2m4xw5tbz3yd6ena?k=11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+    "proof": "aamio:card-proof/1/IOFgxsAa8o7kiovJvVhTZbsH2HakqkRxlWyFT3syzoLCzqU6H77xTSlz1FeO_nkTHdKSfRYPWdqFpPhthr2qDw",
+    "now": 1800000000,
+    "status": "verified",
+    "reissue": true,
+    "legacy_group": null
+   },
+   {
+    "id": "signed_without_type_prefix",
+    "card": "aamio:scope/k7rq2m4xw5tbz3yd6ena?n=field&t=2000000000&v=lan&k=11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+    "proof": "aamio:card-proof/1/fKI9oR3aprS787nNJ_UgPgAX4GqI4Zdn9FYuK7GMTfbBxrIbSAL57bkRuZWI9n34xmYEiGzNKa8lnO8ak0ncCg",
+    "now": 1800000000,
+    "status": "invalid_proof",
+    "reissue": false,
+    "legacy_group": null
+   },
+   {
+    "id": "other_version",
+    "card": "aamio:scope/k7rq2m4xw5tbz3yd6ena?n=field&t=2000000000&v=lan&k=11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+    "proof": "aamio:card-proof/2/V5TYDJHxCu60vpYzh4lWu0i_SzbBSe3o7pE2CHS5Rfnd7JJhKquFixJy4D9vYhVL2mErcNZiHYS4iuOvfrygBQ",
+    "now": 1800000000,
+    "status": "invalid_proof",
+    "reissue": false,
+    "legacy_group": null
+   },
+   {
+    "id": "padded_signature",
+    "card": "aamio:scope/k7rq2m4xw5tbz3yd6ena?n=field&t=2000000000&v=lan&k=11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+    "proof": "aamio:card-proof/1/V5TYDJHxCu60vpYzh4lWu0i_SzbBSe3o7pE2CHS5Rfnd7JJhKquFixJy4D9vYhVL2mErcNZiHYS4iuOvfrygBQ==",
+    "now": 1800000000,
+    "status": "invalid_proof",
+    "reissue": false,
+    "legacy_group": null
+   },
+   {
+    "id": "duplicate_sig_byte_encoding",
+    "card": "aamio:scope/k7rq2m4xw5tbz3yd6ena?n=field&t=2000000000&v=lan&k=11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+    "proof": "aamio:card-proof/1/V5TYDJHxCu60vpYzh4lWu0i_SzbBSe3o7pE2CHS5Rfnd7JJhKquFixJy4D9vYhVL2mErcNZiHYS4iuOvfrygBR",
+    "now": 1800000000,
+    "status": "invalid_proof",
+    "reissue": false,
+    "legacy_group": null
+   },
+   {
+    "id": "extra_proof_newline",
+    "card": "aamio:scope/k7rq2m4xw5tbz3yd6ena?n=field&t=2000000000&v=lan&k=11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+    "proof": "aamio:card-proof/1/V5TYDJHxCu60vpYzh4lWu0i_SzbBSe3o7pE2CHS5Rfnd7JJhKquFixJy4D9vYhVL2mErcNZiHYS4iuOvfrygBQ\n",
+    "now": 1800000000,
+    "status": "invalid_proof",
+    "reissue": false,
+    "legacy_group": null
+   },
+   {
+    "id": "truncated_proof",
+    "card": "aamio:scope/k7rq2m4xw5tbz3yd6ena?n=field&t=2000000000&v=lan&k=11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+    "proof": "aamio:card-proof/1/V5TYDJHxCu60vpYzh4lWu0i_SzbBSe3o7pE2CHS5Rfnd7JJhKquFixJy4D9vYhVL2mErcNZiHYS4iuOvfrygB",
+    "now": 1800000000,
+    "status": "invalid_proof",
+    "reissue": false,
+    "legacy_group": null
+   },
+   {
+    "id": "malformed_card_wins_over_missing",
+    "card": "aamio:scope/k7rq2m4xw5tbz3yd6ena?n=one&n=two",
+    "proof": null,
+    "now": 1800000000,
+    "status": "invalid_card",
+    "reissue": false,
+    "legacy_group": null
+   },
+   {
+    "id": "inline_signature_field",
+    "card": "aamio:scope/k7rq2m4xw5tbz3yd6ena?n=field&t=2000000000&v=lan&k=11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo&sig=x",
+    "proof": null,
+    "now": 1800000000,
+    "status": "invalid_card",
+    "reissue": false,
+    "legacy_group": null
+   },
+   {
+    "id": "card_line_ending",
+    "card": "aamio:scope/k7rq2m4xw5tbz3yd6ena?n=field&t=2000000000&v=lan&k=11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo\r\n",
+    "proof": "aamio:card-proof/1/V5TYDJHxCu60vpYzh4lWu0i_SzbBSe3o7pE2CHS5Rfnd7JJhKquFixJy4D9vYhVL2mErcNZiHYS4iuOvfrygBQ",
+    "now": 1800000000,
+    "status": "invalid_card",
+    "reissue": false,
+    "legacy_group": null
+   },
+   {
+    "id": "non_ascii",
+    "card": "aamio:scope/k7rq2m4xw5tbz3yd6ena?n=felt\u00f8&t=2000000000&v=lan&k=11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+    "proof": "aamio:card-proof/1/V5TYDJHxCu60vpYzh4lWu0i_SzbBSe3o7pE2CHS5Rfnd7JJhKquFixJy4D9vYhVL2mErcNZiHYS4iuOvfrygBQ",
+    "now": 1800000000,
+    "status": "invalid_card",
+    "reissue": false,
+    "legacy_group": null
+   },
+   {
+    "id": "noncanonical_key_encoding",
+    "card": "aamio:scope/k7rq2m4xw5tbz3yd6ena?n=field&t=2000000000&v=lan&k=11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURp",
+    "proof": null,
+    "now": 1800000000,
+    "status": "invalid_card",
+    "reissue": false,
+    "legacy_group": null
+   },
+   {
+    "id": "exact_128_bytes",
+    "card": "aamio:scope/k7rq2m4xw5tbz3yd6ena?n=xxxxxxxxxxxxxxxxxxxxxxxxxxxx&t=2000000000&v=lan&k=11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+    "proof": "aamio:card-proof/1/bi8OLHbRkKPXM_C9_ihw6_Wke71Y3dZkLzKExvaSwt2s4WvxlvG9KIm01h7l4Ni1kZ09SxqlgwDUL7d_3YkmDw",
+    "now": 1800000000,
+    "status": "verified",
+    "reissue": true,
+    "legacy_group": null
+   },
+   {
+    "id": "129_bytes",
+    "card": "aamio:scope/k7rq2m4xw5tbz3yd6ena?n=xxxxxxxxxxxxxxxxxxxxxxxxxxxxx&t=2000000000&v=lan&k=11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+    "proof": "aamio:card-proof/1/1rNkL4OfBB5fBvV2o2UN46tX9dkjJMIvTh3jWRJpx9YR_aF1r1hZ0j3UlI8o8yOABg-7e5wk-GwvkZd4vuclAw",
+    "now": 1800000000,
+    "status": "invalid_card",
+    "reissue": false,
+    "legacy_group": null
+   },
+   {
+    "id": "proof_is_not_a_card",
+    "card": "aamio:card-proof/1/V5TYDJHxCu60vpYzh4lWu0i_SzbBSe3o7pE2CHS5Rfnd7JJhKquFixJy4D9vYhVL2mErcNZiHYS4iuOvfrygBQ",
+    "proof": null,
+    "now": 1800000000,
+    "status": "invalid_card",
+    "reissue": false,
+    "legacy_group": null
+   },
+   {
+    "id": "s_plus_l",
+    "card": "aamio:scope/k7rq2m4xw5tbz3yd6ena?n=field&t=2000000000&v=lan&k=11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+    "proof": "aamio:card-proof/1/V5TYDJHxCu60vpYzh4lWu0i_SzbBSe3o7pE2CHS5RfnKwIi-RA6Y4-gO2OJNXPRf2mErcNZiHYS4iuOvfrygFQ",
+    "now": 1800000000,
+    "status": "invalid_proof",
+    "reissue": false,
+    "legacy_group": null
+   },
+   {
+    "id": "s_plus_8l",
+    "card": "aamio:scope/k7rq2m4xw5tbz3yd6ena?n=field&t=2000000000&v=lan&k=11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+    "proof": "aamio:card-proof/1/V5TYDJHxCu60vpYzh4lWu0i_SzbBSe3o7pE2CHS5RflFjEFJ_cMYTMVYnVdkMQ3y2mErcNZiHYS4iuOvfryghQ",
+    "now": 1800000000,
+    "status": "invalid_proof",
+    "reissue": false,
+    "legacy_group": null
+   },
+   {
+    "id": "small_order_key_universal",
+    "card": "aamio:scope/k7rq2m4xw5tbz3yd6ena?n=field&t=2000000000&v=lan&k=AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "proof": "aamio:card-proof/1/AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "now": 1800000000,
+    "status": "invalid_proof",
+    "reissue": false,
+    "legacy_group": null
+   },
+   {
+    "id": "small_order_key_sign_bit",
+    "card": "aamio:scope/k7rq2m4xw5tbz3yd6ena?n=field&t=2000000000&v=lan&k=AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIA",
+    "proof": "aamio:card-proof/1/AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "now": 1800000000,
+    "status": "invalid_proof",
+    "reissue": false,
+    "legacy_group": null
+   },
+   {
+    "id": "noncanonical_key_p_plus_1",
+    "card": "aamio:scope/k7rq2m4xw5tbz3yd6ena?n=field&t=2000000000&v=lan&k=7v_______________________________________38",
+    "proof": "aamio:card-proof/1/AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "now": 1800000000,
+    "status": "invalid_proof",
+    "reissue": false,
+    "legacy_group": null
+   },
+   {
+    "id": "key_off_curve",
+    "card": "aamio:scope/k7rq2m4xw5tbz3yd6ena?n=field&t=2000000000&v=lan&k=AgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "proof": "aamio:card-proof/1/V5TYDJHxCu60vpYzh4lWu0i_SzbBSe3o7pE2CHS5Rfnd7JJhKquFixJy4D9vYhVL2mErcNZiHYS4iuOvfrygBQ",
+    "now": 1800000000,
+    "status": "invalid_proof",
+    "reissue": false,
+    "legacy_group": null
+   },
+   {
+    "id": "small_order_r",
+    "card": "aamio:scope/k7rq2m4xw5tbz3yd6ena?n=field&t=2000000000&v=lan&k=11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+    "proof": "aamio:card-proof/1/AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADd7JJhKquFixJy4D9vYhVL2mErcNZiHYS4iuOvfrygBQ",
+    "now": 1800000000,
+    "status": "invalid_proof",
+    "reissue": false,
+    "legacy_group": null
+   }
+  ]
+ }
+}

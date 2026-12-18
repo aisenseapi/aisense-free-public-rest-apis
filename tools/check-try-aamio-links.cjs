@@ -15,9 +15,55 @@ const doorPrefix = crypto.createHash('sha256').update(doorBytes).digest('hex').s
 const door = { key: doorBytes.toString('base64url'), prefix: doorPrefix };
 door.link = `https://poke.aamio.at/${doorPrefix}#key=${door.key}`;
 let holdAamio = false;
+// Earshot: stand-ins for the audio endpoints and the board, and what the page sent them.
+let earshotMock = false;
+const earshotSeen = { encode: null, decodeBytes: 0 };
+const base32 = (bytes) => {
+  const alphabet = 'abcdefghijklmnopqrstuvwxyz234567';
+  let bits = 0; let value = 0; let out = '';
+  for (const byte of bytes) {
+    value = (value << 8) | byte; bits += 8;
+    while (bits >= 5) { out += alphabet[(value >>> (bits - 5)) & 31]; bits -= 5; }
+  }
+  return bits ? out + alphabet[(value << (5 - bits)) & 31] : out;
+};
+const scopeOf = (key) => base32(crypto.createHash('sha256').update('aamio-scope-v1\n' + key).digest()).slice(0, 20);
+const heardCard = `aamio:scope/${scopeOf('k'.repeat(32))}?t=1794153600&k=${door.key}`;
+const silence = (() => {
+  const samples = 9600; const wav = Buffer.alloc(44 + samples * 2);
+  wav.write('RIFF', 0); wav.writeUInt32LE(36 + samples * 2, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(48000, 24); wav.writeUInt32LE(96000, 28);
+  wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(samples * 2, 40);
+  return wav;
+})();
+const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type, accept', 'access-control-allow-methods': 'POST' };
+let findCalls = 0;
+async function earshotRoute(route, url) {
+  const request = route.request();
+  if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+  if (url.href === 'https://aisenseapi.com/services/v1/audio_encode') {
+    earshotSeen.encode = JSON.parse(request.postData() || '{}');
+    return route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'audio/wav' }, body: silence });
+  }
+  if (url.href === 'https://aisenseapi.com/services/v1/audio_decode/auto') {
+    earshotSeen.decodeBytes = (request.postDataBuffer() || Buffer.alloc(0)).length;
+    const bytes = Buffer.from(heardCard);
+    return route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'application/json' }, body: JSON.stringify({
+      data_base64: bytes.toString('base64'), byte_length: bytes.length, text: heardCard, integrity: 'crc32', method: 'fsk', mode: 'audible' }) });
+  }
+  if (url.href === 'https://board.aamio.at/find') {
+    const scope = scopeOf(JSON.parse(request.postData() || '{}').scope_key || '');
+    if (findCalls++ > 0) await new Promise((resolve) => setTimeout(resolve, 1500));
+    const posts = findCalls === 1 ? [{ id: 'abcdefghijklmnopqrst', w: 'bcdefghijklmnopqrstu', key: door.key, title: 'Heard your card', text: 'Hello from the test', seq: 1 }] : [];
+    return route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'application/json' },
+      body: JSON.stringify({ posts, count: posts.length, live: posts.length, next: 1, more: false, scope }) }).catch(() => {});
+  }
+  return route.abort().catch(() => {});
+}
 
 async function serve(route) {
   const url = new URL(route.request().url());
+  if (earshotMock && ['https://aisenseapi.com', 'https://board.aamio.at'].includes(url.origin)) return earshotRoute(route, url);
   if (holdAamio && url.origin === 'https://aamio.at') {
     if (url.pathname === '/ask') {
       return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(door) });
@@ -34,12 +80,22 @@ async function serve(route) {
 }
 
 async function run(browser, width) {
-  const page = await browser.newPage({ viewport: { width, height: 844 }, serviceWorkers: 'block' });
+  const page = await browser.newPage({ viewport: { width, height: 844 }, serviceWorkers: 'block', permissions: ['microphone'] });
   const errors = [];
   if (width === 390) {
     await page.addInitScript(() => { window.showDirectoryPicker = undefined; });
   }
   page.on('pageerror', (e) => errors.push(e.message));
+  // Playwright's routing does not reach the module request of an AudioWorklet, so the page fetches the
+  // same file through the routed fetch and hands it to the worklet as a blob. The capture code is the real one.
+  await page.addInitScript(() => {
+    if (!window.AudioWorklet) return;
+    const addModule = AudioWorklet.prototype.addModule;
+    AudioWorklet.prototype.addModule = async function (url, options) {
+      const text = await (await fetch(url)).text();
+      return addModule.call(this, URL.createObjectURL(new Blob([text], { type: 'text/javascript' })), options);
+    };
+  });
   page.setDefaultTimeout(5000);
   await page.route('**/*', serve);
   // With no fragment the page opens Another device, and #proof-of-work still opens its own tab.
@@ -90,6 +146,41 @@ async function run(browser, width) {
   await page.locator('#another-device #files').waitFor({ state: 'visible' });
   await page.goto(origin + '/try-aamio#another-device&to=abcdefghijklmnopqrst');
   await page.waitForFunction(() => document.getElementById('send-to').value === 'abcdefghijklmnopqrst');
+  // Earshot: the card is made for a new scope and played in the chosen band, a post in the scope
+  // shows with an Answer that fills the send form, and a heard card is read but not posted to
+  // without an inbox for the answer.
+  earshotMock = true;
+  findCalls = 0;
+  try {
+    await page.goto(origin + '/try-aamio#ask-a-model');
+    await page.goto(origin + '/try-aamio#earshot');
+    await page.locator('#earshot-play').waitFor({ state: 'visible' });
+    assert.equal(await page.getAttribute('#tab-another-device', 'aria-selected'), 'true', '#earshot opens Another device');
+    await page.selectOption('#earshot-band', 'high');
+    await page.click('#earshot-play');
+    await page.locator('#earshot-posts li').waitFor({ state: 'visible' });
+    const card = await page.innerText('#earshot-card');
+    assert.match(card, /^aamio:scope\/[a-z2-7]{20}\?t=\d{10}&k=[A-Za-z0-9_-]{43}$/);
+    assert.deepEqual(earshotSeen.encode, { data: card, input_encoding: 'utf8', mode: 'high' });
+    assert.ok((await page.innerText('#earshot-posts')).includes('Hello from the test'));
+    assert.ok(await page.isVisible('#earshot-again'));
+    await page.click('#earshot-posts li button');
+    assert.equal(await page.inputValue('#send-to'), 'bcdefghijklmnopqrstu');
+    await page.click('#earshot-stop');
+    await page.click('#earshot-listen');
+    await page.waitForTimeout(800);
+    await page.locator('#earshot-listen-stop').click({ timeout: 1000 }).catch(() => {});
+    await page.locator('#earshot-heard').waitFor({ state: 'visible' });
+    assert.equal(await page.innerText('#earshot-heard-card'), heardCard);
+    assert.ok(earshotSeen.decodeBytes > 44, 'the recording went to the decoder as WAV');
+    assert.ok((await page.innerText('#earshot-listen-out')).includes('A card on its own is unverified.'));
+    await page.click('#earshot-post');
+    await page.waitForFunction(() => document.getElementById('earshot-post-out').classList.contains('is-bad'));
+    assert.ok((await page.innerText('#earshot-post-out')).includes('Open an inbox under Receive first'));
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no horizontal overflow with Earshot');
+  } finally {
+    earshotMock = false;
+  }
   // While Ask a model waits, its status pulses and the clock counts down at the right of it.
   holdAamio = true;
   try {
@@ -112,11 +203,12 @@ async function run(browser, width) {
   }
   assert.deepEqual(errors, []);
   await page.close();
-  console.log('OK: default tab, both article links, terminal order, model tab and back, waiting dots and clock at ' + width + 'px');
+  console.log('OK: default tab, both article links, terminal order, model tab and back, waiting dots and clock, Earshot at ' + width + 'px');
 }
 
 (async () => {
-  const browser = await chromium.launch({ executablePath: process.env.BROWSER_BIN || undefined, headless: true });
+  const browser = await chromium.launch({ executablePath: process.env.BROWSER_BIN || undefined, headless: true,
+    args: ['--autoplay-policy=no-user-gesture-required', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
   try {
     for (const width of [1280, 390]) await run(browser, width);
   } finally {
