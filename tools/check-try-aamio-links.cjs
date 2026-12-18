@@ -79,7 +79,8 @@ async function earshotRoute(route, url) {
   }
   if (url.href === 'https://aisenseapi.com/services/v1/audio_decode/high' || url.href === 'https://aisenseapi.com/services/v1/audio_decode/ultrasound') {
     // The band above the card's: the proof when the stand-in card is signed, and no packet otherwise.
-    if (!heardProof) return json({ error: 'No packet was found in the recording.', fix: 'Play the sound again.' }, 422);
+    if (heardProof === 'TROUBLE') return json({ error: 'The decoder is busy.', fix: 'Try again in a moment.' }, 503);
+    if (!heardProof) return json({ error: 'No intact data packet found.', fix: 'Play the sound again.' }, 422);
     const bytes = Buffer.from(heardProof);
     return json({ data_base64: bytes.toString('base64'), byte_length: bytes.length, text: heardProof, protocol: 'aisense-audio-v2', corrected_bits: 0,
       mode: url.pathname.endsWith('/high') ? 'high' : 'ultrasound', sample_rate: 48000, duration_seconds: 12.1 });
@@ -353,6 +354,30 @@ async function run(browser, width) {
     assert.ok(notText.includes('but as data and not as text, so it is not an Earshot card. It was heard in the audible band as 3 bytes. Play the card again'), notText);
     assert.ok(!notText.includes('TextDecoder'));
     heardData = false;
+    // A band above that cannot be read is not a missing proof: the page says the proof is unknown.
+    heardText = signedCard.card;
+    heardProof = 'TROUBLE';
+    await page.click('#earshot-listen');
+    await page.waitForTimeout(800);
+    await page.locator('#earshot-listen-stop').click({ timeout: 1000 }).catch(() => {});
+    await page.locator('#earshot-heard').waitFor({ state: 'visible' });
+    assert.ok((await page.innerText('#earshot-listen-out')).includes('could not be read just now, so the proof is unknown'), await page.innerText('#earshot-listen-out'));
+    assert.ok(await page.isHidden('#earshot-contact'));
+    await page.click('#earshot-reset');
+    // A signed card past its end is heard within the slack, but the tab does not knock, as the core would not.
+    const nacl = (await import(require('node:url').pathToFileURL(path.join(__dirname, '../web/assets/aamio/tweetnacl-1.0.3/tweetnacl.js')).href)).default;
+    // tweetnacl finds no random source as an ES module in Node, so the key comes from a seed drawn here.
+    const late = nacl.sign.keyPair.fromSeed(crypto.randomBytes(32));
+    heardText = `aamio:scope/${scopeOf('e'.repeat(32))}?n=late&t=${Math.floor(Date.now() / 1000) - 30}&k=${Buffer.from(late.publicKey).toString('base64url')}`;
+    heardProof = 'aamio:card-proof/1/' + Buffer.from(nacl.sign.detached(new TextEncoder().encode('aamio:card-proof/1\u0000' + heardText), late.secretKey)).toString('base64url');
+    await page.click('#earshot-listen');
+    await page.waitForTimeout(800);
+    await page.locator('#earshot-listen-stop').click({ timeout: 1000 }).catch(() => {});
+    await page.locator('#earshot-heard').waitFor({ state: 'visible' });
+    assert.ok((await page.innerText('#earshot-listen-out')).startsWith("Signed, but the card's end has passed"), await page.innerText('#earshot-listen-out'));
+    assert.ok(await page.isHidden('#earshot-contact') && await page.isHidden('#earshot-open') && await page.isHidden('#earshot-post'));
+    heardText = heardProof = null;
+    await page.click('#earshot-reset');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no horizontal overflow with Earshot');
     if (mobile) {
       // Start a band change on a valid card. The card expires while the encoder is working.

@@ -35,7 +35,7 @@ import {
 } from "aamio";
 import * as aamioFiles from "./try-aamio-files.js?v=20261217c";
 import { makeCard, readCard, usableCard, decodedText, meterValue, toneState, randomScopeKey, wavFromChunks, checkCard, proofBand, pokeFields,
-  firstAnswer, PROOF_PREFIX, CARD_SLACK_SECONDS, CONTACT_TEXT, CONTACT_SECONDS } from "./try-aamio-earshot.js?v=20261218e";
+  firstAnswer, PROOF_PREFIX, CARD_SLACK_SECONDS, CONTACT_TEXT, CONTACT_SECONDS } from "./try-aamio-earshot.js?v=20261218f";
 
 window.__tryAamioLoaded = true;
 
@@ -1059,7 +1059,7 @@ async function audioRequest(path, options) {
       } catch {
         said = "";
       }
-      throw new Error(`The audio endpoint answered HTTP ${response.status}.${said ? " " + said : ""}`);
+      throw Object.assign(new Error(`The audio endpoint answered HTTP ${response.status}.${said ? " " + said : ""}`), { status: response.status });
     }
     return response;
   } finally {
@@ -1252,7 +1252,7 @@ async function recordCard(out) {
     let heardState = "none";
     const showTones = (state) => {
       $("earshot-tones").dataset.state = state;
-      $("earshot-tones").textContent = { none: "No tones yet", hearing: "Hearing tones", ended: "Tones ended" }[state];
+      $("earshot-tones").textContent = { none: "No tones yet", hearing: "Hearing tones", pause: "Waiting for more tones", ended: "Tones ended" }[state];
     };
     $("earshot-level").value = 0;
     $("earshot-elapsed").textContent = `0.0 / ${LISTEN_SECONDS} s`;
@@ -1282,7 +1282,7 @@ async function recordCard(out) {
         samples += event.data.pcm.length;
         $("earshot-level").value = meterValue(event.data.level || 0);
         $("earshot-elapsed").textContent = `${(samples / rate).toFixed(1)} / ${LISTEN_SECONDS} s`;
-        const state = toneState(event.data.toneSamples, event.data.lastToneSample, samples, rate);
+        const state = toneState(event.data.toneSamples, event.data.lastToneSample, samples, rate, QUIET_SECONDS);
         if (state !== heardState) {
           heardState = state;
           showTones(state);
@@ -1296,7 +1296,7 @@ async function recordCard(out) {
     node.port.onmessage = null;
     source.disconnect();
     node.disconnect();
-    if (heardState === "hearing") showTones("ended");
+    if (heardState === "hearing" || heardState === "pause") showTones("ended");
     if (cancelled) return null;
     if (!samples) throw new Error("Nothing was recorded.");
     return wavFromChunks(chunks, rate);
@@ -1326,12 +1326,15 @@ function updateReplyControls() {
   const ready = listening();
   // A signed card is knocked on the way the aamio core does it, with an inbox of the contact's own.
   const signed = Boolean(heard && heard.verified);
-  $("earshot-contact").hidden = !signed;
+  // The aamio core knocks only on a signed card before its end: the two minutes of slack are for hearing it.
+  $("earshot-contact").hidden = !signed || heard.ended;
   $("earshot-open").hidden = signed || ready;
   $("earshot-post").hidden = signed || !ready;
   $("earshot-inbox").hidden = signed || !mine;
   $("earshot-text-label").textContent = signed ? "Words with the contact request" : "Message into the scope";
-  $("earshot-inbox-hint").textContent = signed
+  $("earshot-inbox-hint").textContent = signed && heard.ended
+    ? "This signed card has ended. Ask its owner for a new one."
+    : signed
     ? "Make contact knocks the way aamio does: a contact request in the card's scope, with an inbox of its own for an hour. Only answers signed by the card's key are shown."
     : ready ? "This post includes your inbox address for replies."
     : "Open a ten-minute inbox for replies. You decide when to post.";
@@ -1406,6 +1409,7 @@ $("earshot-listen").addEventListener("click", exclusive(async () => {
   }
   // A signed card plays its proof in the band above, so the same recording is read once more there.
   let proof = null;
+  let proofUnknown = false;
   const above = read.card.key ? proofBand(answer.mode) : null;
   if (above) {
     setWaiting(out, "Looking for the card's proof in the band above...");
@@ -1413,14 +1417,16 @@ $("earshot-listen").addEventListener("click", exclusive(async () => {
       const again = await audioRequest(`audio_decode/${above}`, { method: "POST", headers: decodeHeaders, body: wav });
       const found = decodedText(await again.json());
       if (found.startsWith(PROOF_PREFIX)) proof = found;
-    } catch {
+    } catch (error) {
+      // 422 is the decoder's "no intact data packet": there is no proof. Anything else leaves it unknown.
       proof = null;
+      proofUnknown = !(error && error.status === 422);
     }
   }
   const status = checkCard(text, proof, Math.floor(Date.now() / 1000) - CARD_SLACK_SECONDS, verify);
   if (status === "invalid_proof") throw new Error("The proof heard with the card does not fit it: the card was changed on the way, or the proof is another card's. The card is not used.");
   if (status !== "verified" && status !== "unverified") throw new Error("What was heard is not a card this page can use.");
-  heard = { ...read.card, verified: status === "verified" };
+  heard = { ...read.card, verified: status === "verified", ended: read.card.expires_at * 1000 <= Date.now(), proofUnknown };
   if (heard.verified && $("earshot-text").value === $("earshot-text").defaultValue) $("earshot-text").value = CONTACT_TEXT;
   $("earshot-heard-card").textContent = text;
   $("earshot-received-details").open = false;
@@ -1428,7 +1434,9 @@ $("earshot-listen").addEventListener("click", exclusive(async () => {
   updateReplyControls();
   listenStep("received");
   const grace = heard.expires_at * 1000 <= Date.now() ? "Within the two-minute grace period. " : "";
-  if (heard.verified) setText(out, grace + "Signed: the proof fits the card. Make contact to knock the way aamio does.", "is-ok");
+  if (heard.verified && heard.ended) setText(out, "Signed, but the card's end has passed, so this tab does not knock: the aamio core would refuse it as well. Ask for a new card.");
+  else if (heard.verified) setText(out, grace + "Signed: the proof fits the card. Make contact to knock the way aamio does.", "is-ok");
+  else if (heard.proofUnknown) setText(out, grace + "The band above, where a signed card plays its proof, could not be read just now, so the proof is unknown and the card is treated as unverified.");
   else setText(out, grace + "A card on its own is unverified.");
 }, (error) => {
   listenStep("ready");
@@ -1520,7 +1528,9 @@ async function watchContact(state) {
 $("earshot-contact").addEventListener("click", exclusive(async () => {
   const out = $("earshot-post-out");
   if (!heard || !heard.verified) throw new Error("Listen for a signed card first.");
-  if (!usableCard(heard).ok) throw new Error("The card's end passed more than two minutes ago, so nothing was posted. Listen for a new card.");
+  if (heard.expires_at === null || Date.now() / 1000 >= heard.expires_at) {
+    throw new Error("The card's end has passed, so this tab does not knock: the aamio core would refuse it as well. Listen for a new card.");
+  }
   if (contact) endContact("A new contact replaced this one.");
   const client = mine && !mine.ended ? mine.client : new Aamio({ keys: Keys.generate() });
   setWorkSolver(wasmSolver || null);

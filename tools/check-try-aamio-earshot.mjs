@@ -98,6 +98,10 @@ check("tones are none, heard or ended, and a click is not a card", () => {
   assert.equal(toneState(rate * 0.05, rate, rate * 1.01, rate), "none");
   assert.equal(toneState(rate * 0.2, rate, rate * 1.2, rate), "hearing");
   assert.equal(toneState(rate * 2, rate, rate * 1.6, rate), "ended");
+  // With 2.5 seconds of quiet allowed, the second between a signed card and its proof is a pause, not the end.
+  assert.equal(toneState(rate * 2, rate, rate * 2, rate, 2.5), "pause");
+  assert.equal(toneState(rate * 2, rate, rate * 3.6, rate, 2.5), "ended");
+  assert.equal(toneState(rate * 2, rate, rate * 1.2, rate, 2.5), "hearing");
 });
 check("a scope key is 32 characters of a to z and 0 to 9", () => {
   const keys = new Set(Array.from({ length: 50 }, () => randomScopeKey()));
