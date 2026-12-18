@@ -1026,7 +1026,10 @@ renderCode();
 
 const AUDIO = "https://aisenseapi.com/services/v1/";
 const CARD_SECONDS = 3600;
-const LISTEN_SECONDS = 20;
+// A signed card plays for up to 17 seconds, a second of quiet, then its proof in the band above for about 15 more,
+// so listening runs to 40 seconds and waits 2.5 seconds of quiet before it stops, past the gap before the proof.
+const LISTEN_SECONDS = 40;
+const QUIET_SECONDS = 2.5;
 let played = null;
 let heard = null;
 
@@ -1285,7 +1288,7 @@ async function recordCard(out) {
           showTones(state);
           if (state === "hearing") setWaiting(out, "Hearing tones. Keep both devices still until they end...");
         }
-        const ended = event.data.toneSamples >= rate && samples - event.data.lastToneSample >= rate * 1.2;
+        const ended = event.data.toneSamples >= rate && samples - event.data.lastToneSample >= rate * QUIET_SECONDS;
         if (ended || samples >= rate * LISTEN_SECONDS) finish(false);
       };
       setWaiting(out, "Listening. Play the card on the other device now...");

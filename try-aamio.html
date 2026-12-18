@@ -344,7 +344,7 @@
       <h3 id="earshot-heading">Listen for a card</h3>
       <div id="earshot-setup">
       <p>Listen here first, then play a card on the other device. All three bands are detected automatically.</p>
-      <p class="try-hint">The recording goes to the AI SENSE decoder over HTTPS after the tones end, after 20 seconds or when you press Stop and read. It is not stored. Cancel discards it without sending.</p>
+      <p class="try-hint">The recording goes to the AI SENSE decoder over HTTPS after the tones end, after 40 seconds or when you press Stop and read. It is not stored. Cancel discards it without sending.</p>
       </div>
       <div class="try-controls">
         <button type="button" class="button button-primary" id="earshot-listen" data-exclusive>Listen for a card</button>
@@ -355,7 +355,7 @@
         <label for="earshot-level">Mic level</label>
         <meter id="earshot-level" min="0" max="1" value="0">0</meter>
         <span class="try-earshot-tones" id="earshot-tones" data-state="none">No tones yet</span>
-        <span class="try-earshot-timer" id="earshot-elapsed">0.0 / 20 s</span>
+        <span class="try-earshot-timer" id="earshot-elapsed">0.0 / 40 s</span>
       </div>
       <p class="try-note" id="earshot-listen-out" role="status"></p>
       <div id="earshot-heard" hidden>
@@ -491,7 +491,7 @@
 
 <footer class="site-footer"><div class="inner"><nav aria-label="Footer"><ul><li><a href="/free-public-apis">Free public REST APIs</a></li><li><a href="/free-public-mcp-server">Free MCP server</a></li><li><a href="/custom-apis">Custom APIs</a></li><li><a href="/ai-sense-posts">Posts</a></li><li><a href="/about">About</a></li><li><a href="/contact-us">Contact us</a></li><li><a href="/terms">Terms of Service</a></li><li><a href="/privacy">Privacy</a></li></ul></nav><address><strong>AI SENSE AS</strong><br>Postboks 1202 Vika<br>0110 Oslo<br>Norway</address><p>Free public tools and custom technology. Copyright 2026 AI SENSE AS</p></div></footer>
 
-<script type="module" src="/assets/try-aamio.js?v=20261218h"></script>
+<script type="module" src="/assets/try-aamio.js?v=20261218i"></script>
 <script>
   // If the module never ran, say so instead of leaving "Loading" on screen.
   setTimeout(function () {
