@@ -210,6 +210,19 @@
 .try-earshot-timer { font-family: var(--mono); font-size: .85rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .try-ask-answer { margin: 12px 0 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
 .try-ask-answer[hidden] { display: none; }
+/* Notices for what arrives out of sight: one per kind at the bottom of the screen, until it is seen. */
+.try-notices { position: fixed; z-index: 40; right: 20px; bottom: 20px; display: grid; gap: 8px; width: min(380px, calc(100vw - 24px)); pointer-events: none; }
+.try-notice { display: flex; align-items: stretch; overflow: hidden; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--ink); box-shadow: 0 8px 28px rgb(0 0 0 / 0.22); pointer-events: auto; }
+.try-notice-go { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; min-height: 52px; padding: 10px 14px; border: 0; background: none; color: inherit; font: inherit; font-size: 15px; text-align: left; cursor: pointer; }
+.try-notice-go::before { content: ""; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--blue); }
+.try-notice-go span { min-width: 0; overflow-wrap: anywhere; }
+.try-notice-go b { margin-left: auto; padding-left: 8px; color: var(--blue); font-weight: 700; white-space: nowrap; }
+.try-notice-close { flex: none; width: 48px; border: 0; border-left: 1px solid var(--border); background: none; color: var(--muted); font: inherit; font-size: 22px; line-height: 1; cursor: pointer; }
+.try-notice-go:hover, .try-notice-close:hover { background: var(--current-bg); }
+.try-notice-go:focus-visible, .try-notice-close:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+@media (max-width: 760px) { .try-notices { left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); width: auto; } }
+@media (prefers-reduced-motion: no-preference) { .try-notice { animation: try-notice-in 180ms ease-out; } }
+@keyframes try-notice-in { from { opacity: 0; transform: translateY(10px); } }
 </style>
 <!-- video-demo -->
 <link rel="stylesheet" href="/assets/video-demo.css">
@@ -542,9 +555,10 @@
 </div>
 </main>
 
+<div class="try-notices" id="try-notices" aria-live="polite"></div>
 <footer class="site-footer"><div class="inner"><nav aria-label="Footer"><ul><li><a href="/free-public-apis">Free public REST APIs</a></li><li><a href="/free-public-mcp-server">Free MCP server</a></li><li><a href="/custom-apis">Custom APIs</a></li><li><a href="/ai-sense-posts">Posts</a></li><li><a href="/about">About</a></li><li><a href="/contact-us">Contact us</a></li><li><a href="/terms">Terms of Service</a></li><li><a href="/privacy">Privacy</a></li></ul></nav><address><strong>AI SENSE AS</strong><br>Postboks 1202 Vika<br>0110 Oslo<br>Norway</address><p>Free public tools and custom technology. Copyright 2026 AI SENSE AS</p></div></footer>
 
-<script type="module" src="/assets/try-aamio.js?v=20261218o"></script>
+<script type="module" src="/assets/try-aamio.js?v=20261218p"></script>
 <script>
   // If the module never ran, say so instead of leaving "Loading" on screen.
   setTimeout(function () {
