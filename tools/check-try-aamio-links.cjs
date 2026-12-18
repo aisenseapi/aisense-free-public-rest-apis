@@ -49,7 +49,7 @@ async function earshotRoute(route, url) {
     earshotSeen.decodeBytes = (request.postDataBuffer() || Buffer.alloc(0)).length;
     const bytes = Buffer.from(heardCard);
     return route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'application/json' }, body: JSON.stringify({
-      data_base64: bytes.toString('base64'), byte_length: bytes.length, text: heardCard, integrity: 'crc32', method: 'fsk', mode: 'audible' }) });
+      data_base64: bytes.toString('base64'), byte_length: bytes.length, text: heardCard, protocol: 'aisense-audio-v2', corrected_bits: 0, mode: 'audible', sample_rate: 48000, duration_seconds: 9.7 }) });
   }
   if (url.href === 'https://board.aamio.at/find') {
     const scope = scopeOf(JSON.parse(request.postData() || '{}').scope_key || '');

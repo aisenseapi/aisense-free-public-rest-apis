@@ -33,7 +33,7 @@ import {
   scopeAddress,
 } from "aamio";
 import * as aamioFiles from "./try-aamio-files.js?v=20261217c";
-import { makeCard, readCard, usableCard, randomScopeKey, wavFromChunks } from "./try-aamio-earshot.js?v=20261218a";
+import { makeCard, readCard, usableCard, decodedText, randomScopeKey, wavFromChunks } from "./try-aamio-earshot.js?v=20261218b";
 
 window.__tryAamioLoaded = true;
 
@@ -1174,15 +1174,6 @@ async function recordCard(out) {
   }
 }
 
-function heardText(result) {
-  if (!result || typeof result.data_base64 !== "string" || !Number.isInteger(result.byte_length) || result.integrity !== "crc32") {
-    throw new Error("The decoder did not return checked bytes.");
-  }
-  const bytes = Uint8Array.from(atob(result.data_base64), (character) => character.charCodeAt(0));
-  if (bytes.length !== result.byte_length) throw new Error("The decoded byte count does not match.");
-  return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-}
-
 function heardSummary(card) {
   const parts = [`The card points to the scope ${card.address}.`];
   if (card.key) parts.push(`It names a key that starts ${card.key.slice(0, 8)}.`);
@@ -1202,7 +1193,7 @@ $("earshot-listen").addEventListener("click", exclusive(async () => {
   const wav = await recordCard(out);
   setWaiting(out, "Reading the sound...");
   const response = await audioRequest("audio_decode/auto", { method: "POST", headers: { "Content-Type": "audio/wav", Accept: "application/json" }, body: wav });
-  const text = heardText(await response.json());
+  const text = decodedText(await response.json());
   const read = readCard(text);
   if (!read.card) throw new Error(`What was heard is not an Earshot card (${read.notUnderstood}).`);
   const use = usableCard(read.card);

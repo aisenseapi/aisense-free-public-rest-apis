@@ -113,6 +113,18 @@ export function usableCard(card, now = Date.now() / 1000) {
   return card.expires_at + CARD_SLACK_SECONDS <= now ? { refused: "past_its_end" } : { ok: true };
 }
 
+// The text in the decoder's answer for the Earshot sound: FSK, which the AI SENSE audio endpoints name
+// aisense-audio-v2 and which carries error correction and a checksum. The answer has no integrity field
+// for it, unlike the simpler methods, so the protocol is what is checked.
+export function decodedText(result) {
+  if (!result || result.protocol !== "aisense-audio-v2" || typeof result.data_base64 !== "string" || !Number.isInteger(result.byte_length)) {
+    throw new Error("The decoder did not return bytes from the Earshot sound.");
+  }
+  const bytes = Uint8Array.from(atob(result.data_base64), (character) => character.charCodeAt(0));
+  if (bytes.length !== result.byte_length) throw new Error("The decoded byte count does not match.");
+  return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+}
+
 // A scope key of 32 characters of a to z and 0 to 9, drawn without bias. Whoever holds it reads the scope.
 export function randomScopeKey(random = (bytes) => crypto.getRandomValues(bytes)) {
   const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";

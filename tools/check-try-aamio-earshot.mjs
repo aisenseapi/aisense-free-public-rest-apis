@@ -2,7 +2,7 @@
 // card vectors of aamio-python (tools/aamio-card-vectors.json, copied unchanged), offline.
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { CARD_MAX_BYTES, CARD_SLACK_SECONDS, makeCard, readCard, usableCard, randomScopeKey, wavFromChunks } from "../web/assets/try-aamio-earshot.js";
+import { CARD_MAX_BYTES, CARD_SLACK_SECONDS, makeCard, readCard, usableCard, decodedText, randomScopeKey, wavFromChunks } from "../web/assets/try-aamio-earshot.js";
 
 const vectors = JSON.parse(fs.readFileSync(new URL("./aamio-card-vectors.json", import.meta.url), "utf8"));
 let passed = 0;
@@ -47,6 +47,14 @@ check("a heard card needs an end and is used until two minutes past it", () => {
   assert.deepEqual(usableCard(card(1000), 1119), { ok: true });
   assert.deepEqual(usableCard(card(1000), 1120), { refused: "past_its_end" });
   assert.deepEqual(usableCard(readCard("aamio:scope/k7rq2m4xw5tbz3yd6ena?t=1794153600").card, 1794153600 + 121), { refused: "past_its_end" });
+});
+check("the decoder's answer for FSK is read by its protocol, as aisenseapi.com answered on 18 December 2026", () => {
+  const card = "aamio:scope/k7rq2m4xw5tbz3yd6ena?n=try-aamio&t=1797582104";
+  const answer = { data_base64: btoa(card), byte_length: card.length, text: card, protocol: "aisense-audio-v2", corrected_bits: 0, mode: "audible", sample_rate: 48000, duration_seconds: 9.7 };
+  assert.equal(decodedText(answer), card);
+  assert.throws(() => decodedText({ ...answer, protocol: undefined }));
+  assert.throws(() => decodedText({ ...answer, byte_length: card.length + 1 }));
+  assert.throws(() => decodedText({ ...answer, data_base64: btoa("\xff\xfe"), byte_length: 2 }));
 });
 check("a scope key is 32 characters of a to z and 0 to 9", () => {
   const keys = new Set(Array.from({ length: 50 }, () => randomScopeKey()));
