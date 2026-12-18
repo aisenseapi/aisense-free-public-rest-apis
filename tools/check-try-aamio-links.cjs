@@ -18,6 +18,7 @@ let holdAamio = false;
 // Earshot: stand-ins for the audio endpoints and the board, and what the page sent them.
 let earshotMock = false;
 const earshotSeen = { encode: null, decodeBytes: 0 };
+let replyInbox, posted, openCount, answer;
 const base32 = (bytes) => {
   const alphabet = 'abcdefghijklmnopqrstuvwxyz234567';
   let bits = 0; let value = 0; let out = '';
@@ -36,11 +37,35 @@ const silence = (() => {
   wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(samples * 2, 40);
   return wav;
 })();
-const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type, accept', 'access-control-allow-methods': 'POST' };
+const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type, accept, x-key, x-sig, x-read, x-ttl', 'access-control-allow-methods': 'GET, PUT, POST' };
 let findCalls = 0;
 async function earshotRoute(route, url) {
   const request = route.request();
   if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+  const json = (value, status = 200) => route.fulfill({ status, headers: { ...cors, 'content-type': 'application/json' }, body: JSON.stringify(value) });
+  if (url.origin === 'https://aamio.at') {
+    if (request.method() === 'PUT') {
+      replyInbox = url.pathname.slice(1);
+      openCount++;
+      return json({ expire_at: Math.floor(Date.now() / 1000) + 600, allow: [] }, 201);
+    }
+    if (url.pathname === '/bcdefghijklmnopqrstu/gate') return json({});
+    if (url.pathname === '/bcdefghijklmnopqrstu' && request.method() === 'POST') {
+      answer = request.postDataJSON();
+      return json({ seq: 1 }, 201);
+    }
+    if (url.pathname.startsWith('/' + replyInbox + '/after/')) {
+      await new Promise(resolve => setTimeout(resolve, 180));
+      const first = url.pathname.includes('/after/0/');
+      const messages = posted && first ? [{ seq: 1, body: 'line\n'.repeat(14) + 'Reply from the other device' }] : [];
+      return json({ messages, next: first ? messages.length : 1 }).catch(() => {});
+    }
+  }
+  if (url.href === 'https://board.aamio.at/.well-known/aamio-board.json') return json({});
+  if (url.href === 'https://board.aamio.at/' && request.method() === 'POST') {
+    posted = request.postDataJSON();
+    return json({ id: 'abcdefghijklmnopqrst' }, 201);
+  }
   if (url.href === 'https://aisenseapi.com/services/v1/audio_encode') {
     earshotSeen.encode = JSON.parse(request.postData() || '{}');
     return route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'audio/wav' }, body: silence });
@@ -66,7 +91,7 @@ async function earshotRoute(route, url) {
 
 async function serve(route) {
   const url = new URL(route.request().url());
-  if (earshotMock && ['https://aisenseapi.com', 'https://board.aamio.at'].includes(url.origin)) return earshotRoute(route, url);
+  if (earshotMock && ['https://aisenseapi.com', 'https://board.aamio.at', 'https://aamio.at'].includes(url.origin)) return earshotRoute(route, url);
   if (holdAamio && url.origin === 'https://aamio.at') {
     if (url.pathname === '/ask') {
       return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(door) });
@@ -83,7 +108,7 @@ async function serve(route) {
 }
 
 async function run(browser, width) {
-  const page = await browser.newPage({ viewport: { width, height: 844 }, serviceWorkers: 'block', permissions: ['microphone'] });
+  const page = await browser.newPage({ viewport: { width, height: width === 320 ? 568 : 844 }, serviceWorkers: 'block', permissions: ['microphone'] });
   const errors = [];
   if (width === 390) {
     await page.addInitScript(() => { window.showDirectoryPicker = undefined; });
@@ -103,7 +128,9 @@ async function run(browser, width) {
   await page.route('**/*', serve);
   // With no fragment the page opens Another device, and #proof-of-work still opens its own tab.
   await page.goto(origin + '/try-aamio');
-  await page.locator('#another-device #send-to').waitFor({ state: 'visible' });
+  const mobile = width <= 760;
+  await page.locator('#another-device #recv-open').waitFor({ state: 'visible' });
+  assert.equal(await page.isVisible('#send-to'), !mobile);
   assert.equal(await page.getAttribute('#tab-another-device', 'aria-selected'), 'true');
   assert.notEqual(await page.getAttribute('#tab-another-device', 'tabindex'), '-1', 'the open tab takes focus');
   assert.equal(await page.getAttribute('#tab-proof-of-work', 'aria-selected'), 'false');
@@ -149,16 +176,34 @@ async function run(browser, width) {
   await page.locator('#another-device #files').waitFor({ state: 'visible' });
   await page.goto(origin + '/try-aamio#another-device&to=abcdefghijklmnopqrst');
   await page.waitForFunction(() => document.getElementById('send-to').value === 'abcdefghijklmnopqrst');
+  assert.ok(await page.isVisible('#send-to'), 'QR opens Send');
   // Earshot: the card is made for a new scope and played in the chosen band, a post in the scope
   // shows with an Answer that fills the send form, and a heard card is read but not posted to
   // without an inbox for the answer.
   earshotMock = true;
   findCalls = 0;
+  openCount = 0;
+  replyInbox = posted = answer = null;
   try {
     await page.goto(origin + '/try-aamio#ask-a-model');
     await page.goto(origin + '/try-aamio#earshot');
-    await page.locator('#earshot-play').waitFor({ state: 'visible' });
+    await page.locator('#earshot-listen').waitFor({ state: 'visible' });
     assert.equal(await page.getAttribute('#tab-another-device', 'aria-selected'), 'true', '#earshot opens Another device');
+    if (mobile) {
+      await page.waitForFunction(() => document.querySelector('#device-switch').getBoundingClientRect().bottom <= document.querySelector('#earshot').getBoundingClientRect().top &&
+        document.querySelector('#earshot-listen').getBoundingClientRect().bottom < innerHeight);
+      assert.ok(await page.isHidden('#earshot-band'));
+      await page.click('button[data-role=play]');
+      assert.ok(await page.isHidden('#earshot-listen'));
+    }
+    assert.ok(await page.isVisible('#earshot-player #earshot-band'));
+    assert.ok(await page.isHidden('#earshot-band-help'));
+    await page.click('#earshot-help');
+    assert.equal(await page.getAttribute('#earshot-help', 'aria-expanded'), 'true');
+    assert.ok(await page.isVisible('#earshot-band-help'));
+    await page.keyboard.press('Escape');
+    assert.ok(await page.isHidden('#earshot-band-help'));
+    assert.deepEqual(await page.locator('#earshot-band option').evaluateAll(options => options.map(o => o.value)), ['audible', 'high', 'ultrasound']);
     await page.selectOption('#earshot-band', 'high');
     await page.click('#earshot-play');
     await page.waitForFunction(() => document.getElementById('earshot-play-out').classList.contains('is-bad'));
@@ -166,6 +211,7 @@ async function run(browser, width) {
     assert.ok(await page.isVisible('#earshot-again'), 'after an error Play again stays');
     await page.click('#earshot-again');
     await page.locator('#earshot-posts li').waitFor({ state: 'visible' });
+    await page.click('#earshot-sent-details summary');
     const card = await page.innerText('#earshot-card');
     assert.match(card, /^aamio:scope\/[a-z2-7]{20}\?n=try-aamio&t=\d{10}&k=[A-Za-z0-9_-]{43}$/);
     assert.deepEqual(earshotSeen.encode, { data: card, input_encoding: 'utf8', mode: 'high' });
@@ -173,29 +219,98 @@ async function run(browser, width) {
     assert.ok(await page.isVisible('#earshot-again'));
     await page.click('#earshot-posts li button');
     assert.equal(await page.inputValue('#send-to'), 'bcdefghijklmnopqrstu');
+    assert.ok(await page.isVisible('#send-text'));
+    await page.fill('#send-text', 'Answer from the player');
+    await page.click('#send-go');
+    await page.waitForSelector('#send-out.is-ok');
+    assert.equal(answer.text, 'Answer from the player');
+    if (mobile) await page.click('button[data-view=earshot]');
     await page.click('#earshot-stop');
     assert.ok(await page.isHidden('#earshot-again'), 'Stop hides Play again at once');
+    if (mobile) await page.click('button[data-role=listen]');
     // Cancel discards the recording and sends nothing; the meter shows what the microphone hears meanwhile.
     earshotSeen.decodeBytes = 0;
     await page.click('#earshot-listen');
     await page.locator('#earshot-meter').waitFor({ state: 'visible' });
     await page.waitForFunction(() => document.getElementById('earshot-elapsed').textContent !== '0.0 / 20 s');
     assert.match(await page.innerText('#earshot-tones'), /^(No tones yet|Hearing tones|Tones ended)$/);
+    if (mobile) {
+      await page.evaluate(() => { location.hash = 'another-device&to=abcdefghijklmnopqrst'; });
+      assert.ok(await page.isVisible('#earshot-listen-cancel'), 'links cannot hide a running microphone');
+    }
     await page.click('#earshot-listen-cancel');
     await page.waitForFunction(() => document.getElementById('earshot-listen-out').textContent.startsWith('Cancelled.'));
     assert.equal(earshotSeen.decodeBytes, 0, 'nothing went to the decoder');
     assert.ok(await page.isHidden('#earshot-listen-cancel'));
+    if (mobile) {
+      await page.waitForSelector('#send-to:visible');
+      assert.equal(await page.inputValue('#send-to'), 'abcdefghijklmnopqrst');
+      await page.click('button[data-view=earshot]');
+    }
     await page.click('#earshot-listen');
     await page.waitForTimeout(800);
     await page.locator('#earshot-listen-stop').click({ timeout: 1000 }).catch(() => {});
     await page.locator('#earshot-heard').waitFor({ state: 'visible' });
+    await page.click('#earshot-received-details summary');
     assert.equal(await page.innerText('#earshot-heard-card'), heardCard);
+    await page.click('#earshot-received-details summary');
     assert.ok(earshotSeen.decodeBytes > 44, 'the recording went to the decoder as WAV');
     assert.ok((await page.innerText('#earshot-listen-out')).includes('A card on its own is unverified.'));
+    assert.ok(await page.isHidden('#earshot-post'), 'no posting without a reply inbox');
+    assert.equal(openCount, 0);
+    await page.fill('#earshot-text', 'A draft from the listener');
+    await page.click('#earshot-open');
+    await page.waitForSelector('#earshot-post:visible');
+    assert.equal(openCount, 1);
+    assert.equal(posted, null, 'opening the inbox never posts');
+    if (mobile) {
+      await page.click('button[data-view=send]');
+      await page.click('button[data-view=earshot]');
+    }
+    assert.equal(await page.inputValue('#earshot-text'), 'A draft from the listener');
     await page.click('#earshot-post');
-    await page.waitForFunction(() => document.getElementById('earshot-post-out').classList.contains('is-bad'));
-    assert.ok((await page.innerText('#earshot-post-out')).includes('Open an inbox under Receive first'));
+    await page.waitForSelector('#earshot-post-out.is-ok');
+    assert.equal(posted.w, replyInbox);
+    assert.equal(posted.scope, scopeOf('k'.repeat(32)));
+    assert.equal(posted.text, 'A draft from the listener');
+    await page.waitForFunction(() => document.getElementById('recv-out').value.includes('Reply from the other device'));
+    assert.ok(await page.isVisible('#earshot-text'), 'incoming reply does not switch views');
+    if (mobile) assert.ok(await page.isVisible('#device-unread'));
+    await page.click('#earshot-inbox');
+    assert.ok(await page.isVisible('#recv-out'));
+    assert.ok(await page.isHidden('#device-unread'));
+    assert.ok(await page.locator('#recv-out').evaluate(el => el.scrollHeight - el.scrollTop <= el.clientHeight + 1), 'latest reply visible');
+    if (mobile) await page.click('button[data-view=earshot]');
+    assert.ok(await page.isHidden('#earshot-open'), 'reuse the open inbox');
+    assert.equal(openCount, 1);
+    await page.click('#earshot-reset');
+    assert.ok(await page.isVisible('#earshot-listen'));
+    assert.ok(await page.isHidden('#earshot-heard'));
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no horizontal overflow with Earshot');
+    if (mobile) {
+      // Start a band change on a valid card. The card expires while the encoder is working.
+      await page.click('button[data-role=play]');
+      findCalls = 0;
+      await page.click('#earshot-play');
+      await page.waitForSelector('#earshot-play-out.is-bad');
+      await page.selectOption('#earshot-band', 'ultrasound');
+      await page.route('https://aisenseapi.com/services/v1/audio_encode', async route => {
+        await page.evaluate(() => { const now = Date.now; Date.now = () => now() + 3700000; });
+        await route.fallback();
+      }, { times: 1 });
+      await page.evaluate(() => {
+        window.audioStarts = 0;
+        const original = HTMLMediaElement.prototype.play;
+        HTMLMediaElement.prototype.play = function () {
+          window.audioStarts++;
+          return original.call(this);
+        };
+      });
+      await page.click('#earshot-again');
+      await page.waitForFunction(() => document.getElementById('earshot-play-out').textContent.includes('expired'));
+      assert.equal(await page.evaluate(() => window.audioStarts), 0, 'an expired card is never replayed after encoding');
+      assert.ok(await page.isHidden('#earshot-again'));
+    }
   } finally {
     earshotMock = false;
   }
@@ -221,14 +336,14 @@ async function run(browser, width) {
   }
   assert.deepEqual(errors, []);
   await page.close();
-  console.log('OK: default tab, both article links, terminal order, model tab and back, waiting dots and clock, Earshot at ' + width + 'px');
+  console.log('OK: default tab, both article links, terminal order, model tab and back, waiting dots and clock, Earshot playback, capture and replies at ' + width + 'px');
 }
 
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.BROWSER_BIN || undefined, headless: true,
     args: ['--autoplay-policy=no-user-gesture-required', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
   try {
-    for (const width of [1280, 390]) await run(browser, width);
+    for (const width of [1280, 390, 320]) await run(browser, width);
   } finally {
     await browser.close();
   }
