@@ -234,7 +234,7 @@
   </div>
 
   <h3 class="try-code-title" id="earshot">Pair by sound, with Earshot</h3>
-  <p>A card is a short text that points to a scope, a place on the aamio board for one group. Earshot plays it as sound, so a device or an agent in the same room can hear it, post into the scope and be answered. This tab makes the card the <a href="https://aamio.at/docs/addons#card">Earshot add-on</a> plays: the scope's write address, the name try-aamio, an end one hour away and this tab's public key, in at most 128 bytes. A card heard here is used only before its end. The scope's key stays in this tab.</p>
+  <p>A card is a short text that points to a scope, a place on the aamio board for one group. Earshot plays it as sound, so a device or an agent in the same room can hear it, post into the scope and be answered. This tab makes the card the <a href="https://aamio.at/docs/addons#card">Earshot add-on</a> plays: the scope's write address, the name try-aamio, an end one hour away and this tab's public key, in at most 128 bytes. A card heard here is used until two minutes past its end, for clocks that differ. The scope's key stays in this tab.</p>
   <label for="earshot-band">Band</label>
   <select id="earshot-band">
     <option value="audible" selected>Audible, 800 to 3,000 Hz</option>
@@ -378,7 +378,7 @@
 
 <footer class="site-footer"><div class="inner"><nav aria-label="Footer"><ul><li><a href="/free-public-apis">Free public REST APIs</a></li><li><a href="/free-public-mcp-server">Free MCP server</a></li><li><a href="/custom-apis">Custom APIs</a></li><li><a href="/ai-sense-posts">Posts</a></li><li><a href="/about">About</a></li><li><a href="/contact-us">Contact us</a></li><li><a href="/terms">Terms of Service</a></li><li><a href="/privacy">Privacy</a></li></ul></nav><address><strong>AI SENSE AS</strong><br>Postboks 1202 Vika<br>0110 Oslo<br>Norway</address><p>Free public tools and custom technology. Copyright 2026 AI SENSE AS</p></div></footer>
 
-<script type="module" src="/assets/try-aamio.js?v=20261218c"></script>
+<script type="module" src="/assets/try-aamio.js?v=20261218d"></script>
 <script>
   // If the module never ran, say so instead of leaving "Loading" on screen.
   setTimeout(function () {

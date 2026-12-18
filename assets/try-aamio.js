@@ -1098,6 +1098,11 @@ $("earshot-play").addEventListener("click", exclusive(async () => {
 $("earshot-again").addEventListener("click", exclusive(async () => {
   const state = played;
   if (!state || state.stop.signal.aborted) return;
+  if (Date.now() / 1000 >= state.expires) {
+    $("earshot-again").hidden = true;
+    setText($("earshot-play-out"), "The card has expired. Play a new one to go on.");
+    return;
+  }
   const band = $("earshot-band").value;
   if (band !== state.band) {
     setWaiting($("earshot-play-out"), "Turning the card into sound in the new band...");
@@ -1116,6 +1121,7 @@ $("earshot-stop").addEventListener("click", () => {
   if (!played) return;
   played.stop.abort();
   $("earshot-stop").hidden = true;
+  $("earshot-again").hidden = true;
   setWaiting($("earshot-play-out"), "Stopping. A read that is still waiting ends within 25 seconds...");
 });
 
@@ -1196,6 +1202,7 @@ async function recordCard(out) {
     node.port.onmessage = null;
     source.disconnect();
     node.disconnect();
+    if (heardState === "hearing") showTones("ended");
     if (cancelled) return null;
     if (!samples) throw new Error("Nothing was recorded.");
     return wavFromChunks(chunks, rate);

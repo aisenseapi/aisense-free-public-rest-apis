@@ -252,6 +252,8 @@
 
     async function closeCapture(capture) {
       if (!capture) return;
+      // A badge that still says Hearing tones when listening stops would claim more than is known.
+      if (capture.heard === 'hearing') { capture.heard = 'ended'; showTones('ended'); }
       clearTimeout(capture.timer);
       clearTimeout(capture.flushTimeout);
       if (capture.finish) capture.finish();
