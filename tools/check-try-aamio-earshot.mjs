@@ -2,7 +2,7 @@
 // card vectors of aamio-python (tools/aamio-card-vectors.json, copied unchanged), offline.
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { CARD_MAX_BYTES, makeCard, readCard, randomScopeKey, wavFromChunks } from "../web/assets/try-aamio-earshot.js";
+import { CARD_MAX_BYTES, CARD_SLACK_SECONDS, makeCard, readCard, usableCard, randomScopeKey, wavFromChunks } from "../web/assets/try-aamio-earshot.js";
 
 const vectors = JSON.parse(fs.readFileSync(new URL("./aamio-card-vectors.json", import.meta.url), "utf8"));
 let passed = 0;
@@ -38,6 +38,15 @@ check("every card made is read back the same", () => {
     assert.equal(card.expires_at, vector.expires);
     assert.equal(card.key, vector.key ?? undefined);
   }
+});
+check("a heard card needs an end and is used until two minutes past it", () => {
+  const card = (expires_at) => ({ kind: "scope", address: "k7rq2m4xw5tbz3yd6ena", name: null, expires_at });
+  assert.equal(CARD_SLACK_SECONDS, 120);
+  assert.deepEqual(usableCard(card(null), 1000), { refused: "no_end" });
+  assert.deepEqual(usableCard(card(1000), 1000), { ok: true });
+  assert.deepEqual(usableCard(card(1000), 1119), { ok: true });
+  assert.deepEqual(usableCard(card(1000), 1120), { refused: "past_its_end" });
+  assert.deepEqual(usableCard(readCard("aamio:scope/k7rq2m4xw5tbz3yd6ena?t=1794153600").card, 1794153600 + 121), { refused: "past_its_end" });
 });
 check("a scope key is 32 characters of a to z and 0 to 9", () => {
   const keys = new Set(Array.from({ length: 50 }, () => randomScopeKey()));

@@ -28,7 +28,7 @@ const base32 = (bytes) => {
   return bits ? out + alphabet[(value << (5 - bits)) & 31] : out;
 };
 const scopeOf = (key) => base32(crypto.createHash('sha256').update('aamio-scope-v1\n' + key).digest()).slice(0, 20);
-const heardCard = `aamio:scope/${scopeOf('k'.repeat(32))}?t=1794153600&k=${door.key}`;
+const heardCard = `aamio:scope/${scopeOf('k'.repeat(32))}?n=rom-42&t=${Math.floor(Date.now() / 1000) + 3600}&k=${door.key}`;
 const silence = (() => {
   const samples = 9600; const wav = Buffer.alloc(44 + samples * 2);
   wav.write('RIFF', 0); wav.writeUInt32LE(36 + samples * 2, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16);
@@ -160,7 +160,7 @@ async function run(browser, width) {
     await page.click('#earshot-play');
     await page.locator('#earshot-posts li').waitFor({ state: 'visible' });
     const card = await page.innerText('#earshot-card');
-    assert.match(card, /^aamio:scope\/[a-z2-7]{20}\?t=\d{10}&k=[A-Za-z0-9_-]{43}$/);
+    assert.match(card, /^aamio:scope\/[a-z2-7]{20}\?n=try-aamio&t=\d{10}&k=[A-Za-z0-9_-]{43}$/);
     assert.deepEqual(earshotSeen.encode, { data: card, input_encoding: 'utf8', mode: 'high' });
     assert.ok((await page.innerText('#earshot-posts')).includes('Hello from the test'));
     assert.ok(await page.isVisible('#earshot-again'));

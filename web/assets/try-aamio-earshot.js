@@ -105,6 +105,14 @@ export function readCard(text) {
   return { card };
 }
 
+// Whether a heard card may be used: Earshot's listener needs an end and refuses a card past it, with
+// two minutes for clocks that differ (the aamio session, 18 December 2026).
+export const CARD_SLACK_SECONDS = 120;
+export function usableCard(card, now = Date.now() / 1000) {
+  if (!card || card.expires_at === null || card.expires_at === undefined) return { refused: "no_end" };
+  return card.expires_at + CARD_SLACK_SECONDS <= now ? { refused: "past_its_end" } : { ok: true };
+}
+
 // A scope key of 32 characters of a to z and 0 to 9, drawn without bias. Whoever holds it reads the scope.
 export function randomScopeKey(random = (bytes) => crypto.getRandomValues(bytes)) {
   const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
