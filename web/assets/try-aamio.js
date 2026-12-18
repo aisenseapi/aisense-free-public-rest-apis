@@ -928,9 +928,10 @@ const CODE = {
     "npm install aamio                        # JavaScript",
     "pip install aamio                        # Python",
     "composer require aisenseapi/aamio        # PHP 8.1",
-    "go get github.com/aisenseapi/aamio-go    # Go 1.22",
+    "go get github.com/aisenseapi/aamio-go    # Go 1.26",
     "cargo add aamio                          # Rust",
     "at.aamio:aamio                           # Maven Central: Java, Kotlin, Scala",
+    "dotnet add package Aamio                 # .NET 8 and later: C#, F#, Visual Basic",
   ].join("\n"),
 };
 let codeChoice = "agent";
