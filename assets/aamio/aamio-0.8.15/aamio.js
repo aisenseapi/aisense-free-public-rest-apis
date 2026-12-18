@@ -937,12 +937,14 @@ class Board {
     return this.client.needKeys("the board");
   }
 
-  async request(method, path, { body, headers = {}, expect = [200, 201] } = {}) {
+  async request(method, path, { body, headers = {}, expect = [200, 201], signal } = {}) {
     const init = { method, headers: { Accept: "application/json", ...headers } };
     if (body !== undefined) {
       init.body = body;
       if (!init.headers["Content-Type"]) init.headers["Content-Type"] = "application/json";
     }
+    // A find that waits can be let go before the board answers it, as when its watch is stopped.
+    if (signal) init.signal = signal;
     const response = await this.client.fetch(this.base + path, init);
     const text = await response.text();
     let data;
@@ -1010,12 +1012,12 @@ class Board {
    * key goes in the body and never in a path, and an answer that does not name
    * the scope throws, since it did not read the scope.
    */
-  async find(filter = {}) {
+  async find(filter = {}, { signal } = {}) {
     const { scopeKey, ...rest } = filter;
     if (rest.scope !== undefined) throw new TypeError("reading a scope takes scopeKey, the key, and not scope, the address on a post");
     const key = scopeKey !== undefined ? scopeKey : rest.scope_key;
     const address = key !== undefined ? scopeAddress(key) : null;
-    const page = await this.request("POST", "/find", { body: JSON.stringify(key !== undefined ? { ...rest, scope_key: key } : rest) });
+    const page = await this.request("POST", "/find", { body: JSON.stringify(key !== undefined ? { ...rest, scope_key: key } : rest), signal });
     if (address !== null && (!page || page.scope !== address)) {
       throw new AamioError(200, page, "the board did not say it read that scope, so its answer is not that scope");
     }
@@ -1028,7 +1030,16 @@ class Board {
     // Never zero: a watch with no wait would spin against the board.
     const seconds = Math.min(25, Math.max(1, wait));
     while (!(signal && signal.aborted)) {
-      const page = await this.find({ ...filter, after, wait: seconds });
+      let page;
+      try {
+        // The signal goes with the find, so one the board holds is let go when the watch is stopped, not when the
+        // board answers it, up to the whole wait later.
+        page = await this.find({ ...filter, after, wait: seconds }, { signal });
+      } catch (error) {
+        // Stopped: the watch ends as it always has, without an error.
+        if (signal?.aborted) return;
+        throw error;
+      }
       after = page.next;
       for (const post of page.posts.slice().reverse()) yield post;
     }
@@ -1197,12 +1208,22 @@ export class Aamio {
     // the global object with "Illegal invocation". Node does not check, which
     // is how every call from a browser failed from 0.1.0 until 0.4.1 while
     // every test here passed. The wrapper calls it with no receiver at all.
-    this.fetch = (input, init) => fetch(input, init);
+    //
+    // And a redirect is an answer, never followed. fetch followed one and sent
+    // the headers along to wherever it pointed, X-Read, the capability to read
+    // a thread, and X-Scope among them, to another port or another host (the
+    // health and security check of 28 November 2026). aamio answers with none,
+    // so a redirect comes from something in between. Node and Workers hand the
+    // 3xx back as it is, and it is said as the status it is; a browser hands
+    // back an answer it keeps closed, with status 0, which is said as no answer.
+    this.fetch = (input, init) => fetch(input, { ...init, redirect: "manual" });
     this.presence = new Presence(this);
     this.board = new Board(this, board);
     this.boardInbox = null;
     this.gates = new Map();
     this.gateLeft = new Map();
+    // What X-Opened-Via said for each address whose gate was read: "hosted", or null.
+    this.gateOpened = new Map();
   }
 
   needKeys(what) {
@@ -1210,12 +1231,14 @@ export class Aamio {
     return this.keys;
   }
 
-  async request(method, path, { body, headers = {}, expect = [200, 201] } = {}) {
+  async request(method, path, { body, headers = {}, expect = [200, 201], signal } = {}) {
     const init = { method, headers: { Accept: "application/json", ...headers } };
     if (body !== undefined) {
       init.body = body;
       if (!init.headers["Content-Type"]) init.headers["Content-Type"] = "application/json";
     }
+    // A read that waits can be let go before the service answers it, as when another channel has something first.
+    if (signal) init.signal = signal;
     const response = await this.fetch(this.base + path, init);
     const text = await response.text();
     let data;
@@ -1248,6 +1271,8 @@ export class Aamio {
     const body = gate ? JSON.stringify({ gate }) : undefined;
     const data = await this.request("PUT", "/" + w, { headers, body });
     const thread = { id, w, expireAt: data.expire_at, allow };
+    // When the service opened it, on its own clock: expireAt less createdAt is the life it was given.
+    if (Number.isInteger(data.created_at)) thread.createdAt = data.created_at;
     // The service names each thread by an instance of its own, and listen()
     // knows the thread by it.
     if (typeof data.instance === "string") thread.instance = data.instance;
@@ -1334,6 +1359,10 @@ export class Aamio {
         // the gate hash is taken over.
         const left = response.headers && typeof response.headers.get === "function" ? response.headers.get("x-seconds-left") : null;
         if (left !== null && /^\d+(?![\s\S])/.test(left)) this.gateLeft.set(w, [Number(left), Date.now()]);
+        // How the inbox was opened, from X-Opened-Via, kept beside the gate: "hosted" for one opened
+        // through the hosted endpoint, whose owner may hold no key. A header for the same reason as the time left.
+        const opened = response.headers && typeof response.headers.get === "function" ? response.headers.get("x-opened-via") : null;
+        this.gateOpened?.set(w, typeof opened === "string" && opened.trim() ? opened.trim().toLowerCase() : null);
         return gate;
       }
     } catch {
@@ -1366,6 +1395,12 @@ export class Aamio {
   forgetGate(w) {
     this.gates.delete(w);
     this.gateLeft.delete(w);
+    this.gateOpened?.delete(w);
+  }
+
+  /** How the inbox at w was opened, as its gate said when it was last read here: "hosted", or null when it did not say. */
+  openedVia(w) {
+    return this.gateOpened?.get(w) ?? null;
   }
 
   /** How long w still takes writes, counted down from what its gate said, or null. */
@@ -1402,7 +1437,7 @@ export class Aamio {
    * thread with none. Messages the list does not allow are left out of
    * messages and listed in keptOut, never dropped in silence.
    */
-  async read(thread, { after = 0, wait = 0, limit = null, maxBytes = null } = {}) {
+  async read(thread, { after = 0, wait = 0, limit = null, maxBytes = null, signal } = {}) {
     let path = "/" + thread.w;
     if (after > 0 || wait > 0) path += "/after/" + after;
     if (wait > 0) path += "/wait/" + wait;
@@ -1415,7 +1450,7 @@ export class Aamio {
     const headers = { "X-Read": thread.id };
     if (limit !== null && limit !== undefined) headers["X-Limit"] = String(limit);
     if (maxBytes !== null && maxBytes !== undefined) headers["X-Max-Bytes"] = String(maxBytes);
-    const data = await this.request("GET", path, { headers });
+    const data = await this.request("GET", path, { headers, signal });
     const allow = normalizeAllow(thread.allow);
     const handed = [];
     const keptOut = [];
@@ -1515,7 +1550,16 @@ export class Aamio {
     return (async function* () {
       let seq = after;
       while (!(signal && signal.aborted)) {
-        const data = await client.read(thread, { after: seq, wait });
+        let data;
+        try {
+          // The signal goes with the read, so one the service holds is let go when the listener is stopped, not when
+          // the service answers it, up to the whole wait later.
+          data = await client.read(thread, { after: seq, wait, signal });
+        } catch (error) {
+          // Stopped: the listener ends as it always has, without an error.
+          if (signal?.aborted) return;
+          throw error;
+        }
         // A thread is known by the instance the service names it by. One opened
         // again at this address, by its owner or by a write after a restart,
         // that already holds as many messages as the cursor is not reset by the

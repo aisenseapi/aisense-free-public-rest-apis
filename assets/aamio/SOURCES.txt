@@ -1,13 +1,14 @@
 Modules served for https://aisense.no/try-aamio
 
-Copied unchanged from npm. aamio 0.8.0 on 18 November 2026, aamio-files
+Copied unchanged from npm. aamio 0.8.15 on 18 December 2026, aamio-files
 0.4.6 on 17 December 2026, the other two on 18 September 2026. Nothing on the
 page loads code from any other host.
 
-aamio 0.8.0, MIT, Copyright (c) 2026 AI SENSE AS
-  source   https://registry.npmjs.org/aamio/-/aamio-0.8.0.tgz
-  aamio-0.8.0/aamio.js                      package/src/aamio.js
-    sha256 41f0f78aea843d1b4d296f66cbf283000ea66f5ec237ee44aa66912e9beaba5c
+aamio 0.8.15, MIT, Copyright (c) 2026 AI SENSE AS
+  source   https://registry.npmjs.org/aamio/-/aamio-0.8.15.tgz
+           npm shasum bd94298c4e97514e88bedad0257e99168d93f33d, tag v0.8.15
+  aamio-0.8.15/aamio.js                     package/src/aamio.js
+    sha256 1c3b3e82bfe847de3cced32418ee27513d5ea38d5dc595830716a1254f157315
 
 aamio-wasm 0.1.1, MIT, Copyright (c) 2026 AI SENSE AS
   source   https://registry.npmjs.org/aamio-wasm/-/aamio-wasm-0.1.1.tgz
