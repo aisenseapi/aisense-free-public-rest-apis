@@ -31,6 +31,25 @@ const base32 = (bytes) => {
 const scopeOf = (key) => base32(crypto.createHash('sha256').update('aamio-scope-v1\n' + key).digest()).slice(0, 20);
 // A signed card from the shared vectors, heard with its proof from the band above in the first-contact check.
 const proofVectors = JSON.parse(fs.readFileSync(path.join(__dirname, 'aamio-card-vectors.json'), 'utf8')).proof;
+
+// About this page names the module versions the page loads, so a version bump must change both.
+{
+  const html = fs.readFileSync(path.join(root, 'try-aamio.html'), 'utf8');
+  const files = fs.readFileSync(path.join(root, 'assets/try-aamio-files.js'), 'utf8');
+  const version = (text, from) => (text.match(new RegExp(from + '-([0-9]+[.][0-9]+[.][0-9]+)/')) || [])[1];
+  const loaded = {
+    aamio: version(html, '"/assets/aamio/aamio'),
+    'aamio-wasm': version(html, '"/assets/aamio/aamio-wasm'),
+    tweetnacl: version(html, '"/assets/aamio/tweetnacl'),
+    'aamio-files': version(files, '"./aamio/aamio-files'),
+  };
+  const start = html.indexOf('<p>The modules come from this site');
+  const about = html.slice(start, html.indexOf('</p>', start)).replace(/<[^>]+>/g, '');
+  for (const [name, at] of Object.entries(loaded)) {
+    assert.ok(at, `the page loads ${name} from a versioned folder`);
+    assert.ok(about.includes(`${name} ${at} `), `About this page names ${name} ${at}`);
+  }
+}
 const signedCard = proofVectors.cases.find((item) => item.id === 'valid');
 let heardText = null;
 // Bytes that passed the decoder's CRC but are not text: some other sound, never a card.
