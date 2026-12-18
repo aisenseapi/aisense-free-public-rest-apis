@@ -1027,10 +1027,12 @@ function fileRunner(out, stopButton, flow) {
     } catch (error) {
       const said = error instanceof FileStop || error instanceof aamioFiles.Invalid ? error.message : "Stopped. " + describe(error);
       setText(out, said, "is-bad");
+      if (!stop.signal.aborted) notify("files", { one: "The file exchange stopped", target: out, go: () => reveal({ view: "files", element: out }) });
     } finally {
       fileRun = null;
       stopButton.hidden = true;
       $("files-offer").hidden = true;
+      dismiss("offer");
       $("files-send").disabled = false;
       $("files-wait").disabled = !fileFolder;
     }
@@ -1637,6 +1639,8 @@ $("earshot-listen").addEventListener("click", exclusive(async () => {
 }, (error) => {
   listenStep("ready");
   setText($("earshot-listen-out"), "Stopped. " + describe(error), "is-bad");
+  notify("card", { one: "Listening ended without a card", target: $("earshot-listen-out"),
+    go: () => reveal({ view: "earshot", role: "listen", element: $("earshot-listen-out") }) });
 }));
 
 $("earshot-post").addEventListener("click", exclusive(async () => {
@@ -1947,6 +1951,9 @@ $("ask-send").addEventListener("click", async () => {
     await askModel(stop.signal);
   } catch (error) {
     setText($("ask-out"), error instanceof AskStop ? error.message : "Stopped. " + describe(error), "is-bad");
+    // A stop by its own button needs no notice. Any other end without an answer may come out of sight.
+    if (!stop.signal.aborted) notify("ask", { one: "Ask a model stopped without an answer", target: $("ask-out"),
+      go: () => reveal({ tab: "ask-a-model", element: $("ask-out") }) });
   } finally {
     askRun = null;
     $("ask-send").disabled = false;
