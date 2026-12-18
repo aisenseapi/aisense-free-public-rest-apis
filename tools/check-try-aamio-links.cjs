@@ -238,8 +238,17 @@ async function run(browser, width) {
     await page.waitForSelector('#send-out.is-ok');
     assert.equal(answer.text, 'Answer from the player');
     if (mobile) await page.click('button[data-view=earshot]');
+    // aamio 0.8.15 takes a signal for find, so Stop lets the find the board holds go at once.
+    const abortedFinds = [];
+    const onFailed = (request) => { if (request.url() === 'https://board.aamio.at/find') abortedFinds.push(request.failure()?.errorText || ''); };
+    page.on('requestfailed', onFailed);
+    await page.waitForTimeout(300);
     await page.click('#earshot-stop');
     assert.ok(await page.isHidden('#earshot-again'), 'Stop hides Play again at once');
+    await page.waitForFunction(() => document.getElementById('earshot-play-out').textContent === 'Stopped watching the scope.');
+    await page.waitForTimeout(400);
+    page.off('requestfailed', onFailed);
+    assert.ok(abortedFinds.length >= 1, 'Stop let the held find go at once');
     if (mobile) await page.click('button[data-role=listen]');
     // Cancel discards the recording and sends nothing; the meter shows what the microphone hears meanwhile.
     earshotSeen.decodeBytes = 0;

@@ -1134,14 +1134,17 @@ async function watchScope(state) {
   try {
     while (!state.stop.signal.aborted && Date.now() / 1000 < state.expires) {
       const wait = Math.max(1, Math.min(25, Math.floor(state.expires - Date.now() / 1000)));
-      const page = await state.client.board.find({ scopeKey: state.scopeKey, after, wait });
+      const page = await state.client.board.find({ scopeKey: state.scopeKey, after, wait }, { signal: state.stop.signal });
       if (state.stop.signal.aborted || played !== state) break;
       for (const post of Array.isArray(page.posts) ? page.posts : []) showPost(state, post);
       if (Number.isInteger(page.next) && page.next > after) after = state.after = page.next;
     }
     if (played === state) setText(out, state.stop.signal.aborted ? "Stopped watching the scope." : "The card has expired. Play a new one to go on.");
   } catch (error) {
-    if (played === state) setText(out, "Stopped watching the scope. " + describe(error), "is-bad");
+    if (played === state) {
+      if (state.stop.signal.aborted) setText(out, "Stopped watching the scope.");
+      else setText(out, "Stopped watching the scope. " + describe(error), "is-bad");
+    }
   } finally {
     state.watching = false;
     if (played === state) {
@@ -1210,7 +1213,7 @@ $("earshot-stop").addEventListener("click", () => {
   played.stop.abort();
   $("earshot-stop").hidden = true;
   $("earshot-again").hidden = true;
-  setWaiting($("earshot-play-out"), "Stopping. A read that is still waiting ends within 25 seconds...");
+  setText($("earshot-play-out"), "Stopped watching the scope.");
 });
 
 // The microphone through the capture worklet of the audio pages: it stops by itself a moment after
@@ -1470,8 +1473,9 @@ async function watchContact(state) {
       const wait = Math.max(1, Math.min(25, Math.floor((state.until - Date.now()) / 1000)));
       let page;
       try {
-        page = await state.client.read(state.inbox, { after: state.after, wait });
+        page = await state.client.read(state.inbox, { after: state.after, wait, signal: state.stop.signal });
       } catch (error) {
+        if (state.stop.signal.aborted) break;
         if (error instanceof AamioError && error.status === 429) {
           await fileSleep(2000);
           continue;
@@ -1618,8 +1622,9 @@ async function askNext(client, inbox, key, state, accept, signal) {
     if (signal.aborted) throw new AskStop("Stopped.");
     let page;
     try {
-      page = await client.read(inbox, { after: state.after, wait: Math.max(1, Math.min(10, Math.floor((state.deadline - Date.now()) / 1000))) });
+      page = await client.read(inbox, { after: state.after, wait: Math.max(1, Math.min(10, Math.floor((state.deadline - Date.now()) / 1000))), signal });
     } catch (error) {
+      if (signal.aborted) throw new AskStop("Stopped.");
       if (error instanceof AamioError && error.status === 429) {
         await fileSleep(2000);
         continue;
