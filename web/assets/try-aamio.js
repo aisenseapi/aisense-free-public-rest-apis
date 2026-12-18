@@ -33,7 +33,7 @@ import {
   scopeAddress,
 } from "aamio";
 import * as aamioFiles from "./try-aamio-files.js?v=20261217c";
-import { makeCard, readCard, usableCard, decodedText, randomScopeKey, wavFromChunks } from "./try-aamio-earshot.js?v=20261218b";
+import { makeCard, readCard, usableCard, decodedText, meterValue, toneState, randomScopeKey, wavFromChunks } from "./try-aamio-earshot.js?v=20261218c";
 
 window.__tryAamioLoaded = true;
 
@@ -1046,23 +1046,29 @@ function showPost(state, post) {
 
 async function watchScope(state) {
   const out = $("earshot-play-out");
+  state.watching = true;
   $("earshot-again").hidden = false;
   $("earshot-stop").hidden = false;
   setWaiting(out, watchingText(state));
-  let after = 0;
+  let after = state.after || 0;
   try {
     while (!state.stop.signal.aborted && Date.now() / 1000 < state.expires) {
       const wait = Math.max(1, Math.min(25, Math.floor(state.expires - Date.now() / 1000)));
       const page = await state.client.board.find({ scopeKey: state.scopeKey, after, wait });
       if (state.stop.signal.aborted || played !== state) break;
       for (const post of Array.isArray(page.posts) ? page.posts : []) showPost(state, post);
-      if (Number.isInteger(page.next) && page.next > after) after = page.next;
+      if (Number.isInteger(page.next) && page.next > after) after = state.after = page.next;
     }
     if (played === state) setText(out, state.stop.signal.aborted ? "Stopped watching the scope." : "The card has expired. Play a new one to go on.");
   } catch (error) {
     if (played === state) setText(out, "Stopped watching the scope. " + describe(error), "is-bad");
   } finally {
-    if (played === state) $("earshot-stop").hidden = true;
+    state.watching = false;
+    if (played === state) {
+      $("earshot-stop").hidden = true;
+      // After an error Play again plays the card and watches again; after Stop or the end it has nothing to do.
+      if (state.stop.signal.aborted || Date.now() / 1000 >= state.expires) $("earshot-again").hidden = true;
+    }
   }
 }
 
@@ -1100,7 +1106,10 @@ $("earshot-again").addEventListener("click", exclusive(async () => {
   }
   setWaiting($("earshot-play-out"), "Playing the card again...");
   await playSound(state.sound);
-  if (played === state && !state.stop.signal.aborted) setWaiting($("earshot-play-out"), watchingText(state));
+  if (played !== state || state.stop.signal.aborted) return;
+  if (Date.now() / 1000 >= state.expires) setText($("earshot-play-out"), "The card has expired. Play a new one to go on.");
+  else if (state.watching) setWaiting($("earshot-play-out"), watchingText(state));
+  else watchScope(state);
 }, (error) => setText($("earshot-play-out"), "Stopped. " + describe(error), "is-bad")));
 
 $("earshot-stop").addEventListener("click", () => {
@@ -1140,35 +1149,59 @@ async function recordCard(out) {
     mute.connect(context.destination);
     const chunks = [];
     let samples = 0;
-    await new Promise((resolve) => {
+    let heardState = "none";
+    const showTones = (state) => {
+      $("earshot-tones").dataset.state = state;
+      $("earshot-tones").textContent = { none: "No tones yet", hearing: "Hearing tones", ended: "Tones ended" }[state];
+    };
+    $("earshot-level").value = 0;
+    $("earshot-elapsed").textContent = `0.0 / ${LISTEN_SECONDS} s`;
+    showTones("none");
+    $("earshot-meter").hidden = false;
+    const cancelled = await new Promise((resolve) => {
       let done = false;
-      const finish = () => {
+      const finish = (cancel) => {
         if (done) return;
         done = true;
         clearTimeout(timer);
-        $("earshot-listen-stop").removeEventListener("click", finish);
-        resolve();
+        $("earshot-listen-stop").removeEventListener("click", stopHere);
+        $("earshot-listen-cancel").removeEventListener("click", cancelHere);
+        resolve(cancel);
       };
-      const timer = setTimeout(finish, LISTEN_SECONDS * 1000);
-      $("earshot-listen-stop").addEventListener("click", finish);
+      const stopHere = () => finish(false);
+      const cancelHere = () => finish(true);
+      const timer = setTimeout(stopHere, LISTEN_SECONDS * 1000);
+      $("earshot-listen-stop").addEventListener("click", stopHere);
+      $("earshot-listen-cancel").addEventListener("click", cancelHere);
       $("earshot-listen-stop").hidden = false;
+      $("earshot-listen-cancel").hidden = false;
       node.port.onmessage = (event) => {
-        if (event.data.limit) return finish();
+        if (event.data.limit) return finish(false);
         if (done || !event.data.pcm) return;
         chunks.push(event.data.pcm);
         samples += event.data.pcm.length;
+        $("earshot-level").value = meterValue(event.data.level || 0);
+        $("earshot-elapsed").textContent = `${(samples / rate).toFixed(1)} / ${LISTEN_SECONDS} s`;
+        const state = toneState(event.data.toneSamples, event.data.lastToneSample, samples, rate);
+        if (state !== heardState) {
+          heardState = state;
+          showTones(state);
+          if (state === "hearing") setWaiting(out, "Hearing tones. Keep both devices still until they end...");
+        }
         const ended = event.data.toneSamples >= rate && samples - event.data.lastToneSample >= rate * 1.2;
-        if (ended || samples >= rate * LISTEN_SECONDS) finish();
+        if (ended || samples >= rate * LISTEN_SECONDS) finish(false);
       };
       setWaiting(out, "Listening. Play the card on the other device now...");
     });
     node.port.onmessage = null;
     source.disconnect();
     node.disconnect();
+    if (cancelled) return null;
     if (!samples) throw new Error("Nothing was recorded.");
     return wavFromChunks(chunks, rate);
   } finally {
     $("earshot-listen-stop").hidden = true;
+    $("earshot-listen-cancel").hidden = true;
     if (stream) for (const track of stream.getTracks()) track.stop();
     context.close().catch(() => {});
   }
@@ -1191,7 +1224,11 @@ $("earshot-listen").addEventListener("click", exclusive(async () => {
   $("earshot-heard").hidden = true;
   setText($("earshot-post-out"), "");
   const wav = await recordCard(out);
-  setWaiting(out, "Reading the sound...");
+  if (wav === null) {
+    setText(out, "Cancelled. The recording was discarded, and nothing was sent.");
+    return;
+  }
+  setWaiting(out, "Reading the card...");
   const response = await audioRequest("audio_decode/auto", { method: "POST", headers: { "Content-Type": "audio/wav", Accept: "application/json" }, body: wav });
   const text = decodedText(await response.json());
   const read = readCard(text);
@@ -1210,6 +1247,7 @@ $("earshot-listen").addEventListener("click", exclusive(async () => {
 $("earshot-post").addEventListener("click", exclusive(async () => {
   const out = $("earshot-post-out");
   if (!heard) throw new Error("Listen for a card first.");
+  if (!usableCard(heard).ok) throw new Error("The card's end passed more than two minutes ago, so it is not used. Listen for a new card.");
   if (!listening()) throw new Error("Open an inbox under Receive first, so the scope's owner has an address to answer.");
   const text = $("earshot-text").value.trim();
   if (!text) throw new Error("Write a message first.");

@@ -228,8 +228,32 @@ test('the level meter reads the peak in decibels from -60 to 0 dBFS', () => {
   assert.ok(Math.abs(core.meterValue(10 ** -1.75) - 25 / 60) < 1e-12);
 });
 
+test('tones are none, heard or ended, and a click is not a message', () => {
+  const rate = 48000;
+  assert.equal(core.toneState(0, 0, rate, rate), 'none');
+  assert.equal(core.toneState(rate * 0.05, rate, rate * 1.01, rate), 'none');
+  assert.equal(core.toneState(rate * 0.2, rate, rate * 1.2, rate), 'hearing');
+  assert.equal(core.toneState(rate * 2, rate, rate * 1.6, rate), 'ended');
+});
+
 const json = body => ({ ok: true, json: async () => body });
 const wav = () => ({ ok: true, headers: { get: () => 'audio/wav' }, blob: async () => new Blob([core.wavFromChunks([new Int16Array(16)], 48000)], { type: 'audio/wav' }) });
+
+test('the receiver shows when it hears tones and says so once', async () => {
+  const page = browser('decode', () => json({ data_base64: 'QQ==', byte_length: 1, text: 'A' }));
+  page.elements['audio-auto-stop'].checked = true;
+  await page.fire('audio-listen');
+  assert.equal(page.elements['audio-tones'].textContent, 'No tones yet');
+  page.nodes[0].port.onmessage({ data: { pcm: new Int16Array(4800), level: .3, toneSamples: 9600, lastToneSample: 4800 } });
+  assert.equal(page.elements['audio-tones'].dataset.state, 'hearing');
+  assert.match(page.elements['audio-status'].textContent, /^Hearing tones\. Decoding starts after they end\.$/);
+  page.elements['audio-status'].textContent = 'unchanged';
+  page.nodes[0].port.onmessage({ data: { pcm: new Int16Array(4800), level: .3, toneSamples: 14400, lastToneSample: 9600 } });
+  assert.equal(page.elements['audio-status'].textContent, 'unchanged', 'said once, not for every chunk');
+  page.nodes[0].port.onmessage({ data: { pcm: new Int16Array(48000), level: .01, toneSamples: 14400, lastToneSample: 9600 } });
+  assert.equal(page.elements['audio-tones'].textContent, 'Tones ended');
+  await page.fire('audio-cancel');
+});
 
 test('sender requires action, counts bytes, uses JSON and never auto-plays', async () => {
   const page = browser('encode', wav);

@@ -2,7 +2,7 @@
 // card vectors of aamio-python (tools/aamio-card-vectors.json, copied unchanged), offline.
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { CARD_MAX_BYTES, CARD_SLACK_SECONDS, makeCard, readCard, usableCard, decodedText, randomScopeKey, wavFromChunks } from "../web/assets/try-aamio-earshot.js";
+import { CARD_MAX_BYTES, CARD_SLACK_SECONDS, makeCard, readCard, usableCard, decodedText, meterValue, toneState, randomScopeKey, wavFromChunks } from "../web/assets/try-aamio-earshot.js";
 
 const vectors = JSON.parse(fs.readFileSync(new URL("./aamio-card-vectors.json", import.meta.url), "utf8"));
 let passed = 0;
@@ -55,6 +55,17 @@ check("the decoder's answer for FSK is read by its protocol, as aisenseapi.com a
   assert.throws(() => decodedText({ ...answer, protocol: undefined }));
   assert.throws(() => decodedText({ ...answer, byte_length: card.length + 1 }));
   assert.throws(() => decodedText({ ...answer, data_base64: btoa("\xff\xfe"), byte_length: 2 }));
+});
+check("the level meter reads -60 to 0 dBFS, as on the audio pages", () => {
+  assert.deepEqual([meterValue(0), meterValue(-1), meterValue(NaN), meterValue(0.001), meterValue(0.0316), meterValue(1), meterValue(2)].map((v) => Math.round(v * 100) / 100),
+    [0, 0, 0, 0, 0.5, 1, 1]);
+});
+check("tones are none, heard or ended, and a click is not a card", () => {
+  const rate = 48000;
+  assert.equal(toneState(0, 0, rate, rate), "none");
+  assert.equal(toneState(rate * 0.05, rate, rate * 1.01, rate), "none");
+  assert.equal(toneState(rate * 0.2, rate, rate * 1.2, rate), "hearing");
+  assert.equal(toneState(rate * 2, rate, rate * 1.6, rate), "ended");
 });
 check("a scope key is 32 characters of a to z and 0 to 9", () => {
   const keys = new Set(Array.from({ length: 50 }, () => randomScopeKey()));

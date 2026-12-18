@@ -53,8 +53,11 @@ async function earshotRoute(route, url) {
   }
   if (url.href === 'https://board.aamio.at/find') {
     const scope = scopeOf(JSON.parse(request.postData() || '{}').scope_key || '');
-    if (findCalls++ > 0) await new Promise((resolve) => setTimeout(resolve, 1500));
-    const posts = findCalls === 1 ? [{ id: 'abcdefghijklmnopqrst', w: 'bcdefghijklmnopqrstu', key: door.key, title: 'Heard your card', text: 'Hello from the test', seq: 1 }] : [];
+    findCalls++;
+    // The first read fails, so Play again has to watch again; the second brings a post.
+    if (findCalls === 1) return route.fulfill({ status: 500, headers: { ...cors, 'content-type': 'application/json' }, body: '{"error":"stand-in failure"}' }).catch(() => {});
+    if (findCalls > 2) await new Promise((resolve) => setTimeout(resolve, 1500));
+    const posts = findCalls === 2 ? [{ id: 'abcdefghijklmnopqrst', w: 'bcdefghijklmnopqrstu', key: door.key, title: 'Heard your card', text: 'Hello from the test', seq: 1 }] : [];
     return route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'application/json' },
       body: JSON.stringify({ posts, count: posts.length, live: posts.length, next: 1, more: false, scope }) }).catch(() => {});
   }
@@ -158,6 +161,10 @@ async function run(browser, width) {
     assert.equal(await page.getAttribute('#tab-another-device', 'aria-selected'), 'true', '#earshot opens Another device');
     await page.selectOption('#earshot-band', 'high');
     await page.click('#earshot-play');
+    await page.waitForFunction(() => document.getElementById('earshot-play-out').classList.contains('is-bad'));
+    assert.ok((await page.innerText('#earshot-play-out')).includes('Stopped watching the scope'));
+    assert.ok(await page.isVisible('#earshot-again'), 'after an error Play again stays');
+    await page.click('#earshot-again');
     await page.locator('#earshot-posts li').waitFor({ state: 'visible' });
     const card = await page.innerText('#earshot-card');
     assert.match(card, /^aamio:scope\/[a-z2-7]{20}\?n=try-aamio&t=\d{10}&k=[A-Za-z0-9_-]{43}$/);
@@ -167,6 +174,16 @@ async function run(browser, width) {
     await page.click('#earshot-posts li button');
     assert.equal(await page.inputValue('#send-to'), 'bcdefghijklmnopqrstu');
     await page.click('#earshot-stop');
+    // Cancel discards the recording and sends nothing; the meter shows what the microphone hears meanwhile.
+    earshotSeen.decodeBytes = 0;
+    await page.click('#earshot-listen');
+    await page.locator('#earshot-meter').waitFor({ state: 'visible' });
+    await page.waitForFunction(() => document.getElementById('earshot-elapsed').textContent !== '0.0 / 20 s');
+    assert.match(await page.innerText('#earshot-tones'), /^(No tones yet|Hearing tones|Tones ended)$/);
+    await page.click('#earshot-listen-cancel');
+    await page.waitForFunction(() => document.getElementById('earshot-listen-out').textContent.startsWith('Cancelled.'));
+    assert.equal(earshotSeen.decodeBytes, 0, 'nothing went to the decoder');
+    assert.ok(await page.isHidden('#earshot-listen-cancel'));
     await page.click('#earshot-listen');
     await page.waitForTimeout(800);
     await page.locator('#earshot-listen-stop').click({ timeout: 1000 }).catch(() => {});
