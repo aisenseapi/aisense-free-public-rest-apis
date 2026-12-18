@@ -59,6 +59,17 @@ function setText(element, text, kind = "") {
   if (kind) element.classList.add(kind);
 }
 
+// A status that is still waiting ends in three dots that pulse, still for a visitor who prefers
+// less motion. Only this page's own waiting texts use it, so a text from elsewhere never pulses.
+function setWaiting(element, text) {
+  setText(element, text.replace(/\.\.\.$/, ""));
+  const dots = document.createElement("span");
+  dots.className = "try-dots";
+  dots.setAttribute("aria-hidden", "true");
+  for (let i = 0; i < 3; i++) dots.append(Object.assign(document.createElement("i"), { textContent: "." }));
+  element.append(dots);
+}
+
 // A moment for the browser to draw what was just written, before a search
 // holds the tab. A tab in the background gets no animation frames, so a timer
 // goes on without one.
@@ -240,7 +251,7 @@ $("work-run").addEventListener("click", exclusive(async () => {
     "",
   ];
   log.textContent = lines.join("\n");
-  setText(note, `Searching for ${bits} zero bits in JavaScript...`);
+  setWaiting(note, `Searching for ${bits} zero bits in JavaScript...`);
   await paint();
 
   setWorkSolver(null);
@@ -257,7 +268,7 @@ $("work-run").addEventListener("click", exclusive(async () => {
     return;
   }
 
-  setText(note, "Searching again in WebAssembly...");
+  setWaiting(note, "Searching again in WebAssembly...");
   await paint();
   started = performance.now();
   const fromWasm = String(wasm.solvePow(w, key, sha, bits));
@@ -462,7 +473,7 @@ async function drawQr(w) {
   const image = $("recv-qr");
   const note = $("recv-qr-note");
   image.hidden = true;
-  note.textContent = "Making a QR code...";
+  setWaiting(note, "Making a QR code...");
   try {
     const response = await fetch(QR_ENDPOINT, {
       method: "POST",
@@ -602,7 +613,7 @@ $("send-go").addEventListener("click", exclusive(async () => {
   const bits = gate?.require?.pow?.bits ?? gate?.advise?.pow?.bits ?? 0;
   const body = { text };
   if (mine) body.reply_to = mine.inbox.w;
-  setText(out, bits ? `The inbox asks for ${bits} bits of work. Working in ${useWasm ? "WebAssembly" : "JavaScript"}...` : "Sending...");
+  setWaiting(out, bits ? `The inbox asks for ${bits} bits of work. Working in ${useWasm ? "WebAssembly" : "JavaScript"}...` : "Sending...");
   await paint();
   setWorkSolver(useWasm ? wasmSolver : null);
   const required = gate?.require?.pow?.bits ?? 0;
@@ -735,7 +746,7 @@ async function sendFile(signal) {
   if (file.size > aamioFiles.LIMIT) throw new aamioFiles.Invalid("file_limit", "Select a file of at most 16384 bytes.");
   const bytes = new Uint8Array(await file.arrayBuffer());
   const offer = await aamioFiles.offer(file.name, bytes);
-  setText(out, "Opening this tab's inbox and looking your partner up...");
+  setWaiting(out, "Opening this tab's inbox and looking your partner up...");
   await filesInbox(partner);
   const target = await filesClient.presence.find(partner);
   if (!target) {
@@ -743,14 +754,14 @@ async function sendFile(signal) {
   }
   fileLink.target = target;
   await sendFileFrame(offer);
-  setText(out, `Offer sent: ${offer.name} (${offer.size.toLocaleString("en")} bytes), transfer ${offer.id}. Waiting for your partner's answer...`);
+  setWaiting(out, `Offer sent: ${offer.name} (${offer.size.toLocaleString("en")} bytes), transfer ${offer.id}. Waiting for your partner's answer...`);
   const decision = await nextFileFrame(["accept", "decline"], FILE_SECONDS, offer, signal);
   if (decision.kind === "decline") {
     setText(out, "Your partner declined. No file content was sent.", "is-bad");
     return;
   }
   await sendFileFrame(await aamioFiles.pack(bytes, offer));
-  setText(out, "Your partner said yes, and the file is sent, sealed to their key. Waiting for the receipt...");
+  setWaiting(out, "Your partner said yes, and the file is sent, sealed to their key. Waiting for the receipt...");
   let result;
   try {
     result = await nextFileFrame(["saved", "failed"], FILE_SECONDS, offer, signal);
@@ -793,7 +804,7 @@ async function takeFile(signal) {
     throw new FileStop("The browser did not let this page write to the folder.");
   }
   const partner = partnerKey();
-  setText(out, "Opening this tab's inbox and saying where it is...");
+  setWaiting(out, "Opening this tab's inbox and saying where it is...");
   await filesInbox(partner);
   const passed = await drainFileInbox();
   setText(out, `Waiting up to ten minutes for an offer from ${short(partner)}, and your partner can find this tab now.`
@@ -807,7 +818,7 @@ async function takeFile(signal) {
     return;
   }
   await sendFileFrame(aamioFiles.control("accept", offer));
-  setText(out, "Accepted. Waiting for the file...");
+  setWaiting(out, "Accepted. Waiting for the file...");
   const packet = await nextFileFrame(["data", "cancel"], FILE_SECONDS, offer, signal);
   if (packet.kind === "cancel") throw new FileStop("The sender stopped before the file content was sent.");
   let stored;
@@ -950,6 +961,25 @@ renderCode();
 // other model is asked, and after 120 seconds without an answer the outcome is unknown.
 
 const ASK_SECONDS = 120;
+
+// The time left before an unanswered question counts as unknown, at the right of the status line.
+// It is read from the deadline each time, so a tab back from the background shows the right time.
+// Screen readers hear the status line, not this clock.
+function startAskClock(deadline) {
+  const clock = $("ask-clock");
+  const show = () => {
+    const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+    clock.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+  };
+  show();
+  clock.hidden = false;
+  const timer = setInterval(show, 250);
+  return () => {
+    clearInterval(timer);
+    clock.hidden = true;
+    clock.textContent = "";
+  };
+}
 let askRun = null;
 
 class AskStop extends Error {}
@@ -1022,22 +1052,23 @@ async function askModel(signal) {
   answer.textContent = "";
   const question = $("ask-question").value.trim();
   if (!question) throw new AskStop("Write a question first.");
-  setText(out, "Asking aamio.at which model answers...");
+  setWaiting(out, "Asking aamio.at which model answers...");
   const { key, prefix } = await askTarget();
   if (signal.aborted) throw new AskStop("Stopped. Nothing was sent.");
-  setText(out, `aamio.at names a model whose key starts ${key.slice(0, 8)}, prefix ${prefix}, checked against the key. Opening an inbox for its answer...`);
+  setWaiting(out, `aamio.at names a model whose key starts ${key.slice(0, 8)}, prefix ${prefix}, checked against the key. Opening an inbox for its answer...`);
   const client = new Aamio({ keys: Keys.generate() });
   setWorkSolver(wasmSolver || null);
   const state = { deadline: Date.now() + ASK_SECONDS * 1000, after: 0 };
   let inbox = null;
   let postId = null;
+  const stopClock = startAskClock(state.deadline);
   try {
     inbox = await client.open({ ttl: 900, allow: ["*"], gate: { require: { pow: { bits: 16 }, per_key: 20 } } });
-    setText(out, `Posting a signed poke on the aamio board for the model with prefix ${prefix}...`);
+    setWaiting(out, `Posting a signed poke on the aamio board for the model with prefix ${prefix}...`);
     const { post } = await client.board.post({ kind: "need", title: "Poke", text: "Please tell me where to ask.", tags: ["poke." + prefix], ttl: 600 }, { inbox });
     postId = post && typeof post.id === "string" && post.id ? post.id : null;
     if (!postId) throw new AskStop("The board did not confirm the poke. Nothing more was sent, and the poke is not posted again.");
-    setText(out, "Waiting for the model to say where to ask...");
+    setWaiting(out, "Waiting for the model to say where to ask...");
     const hello = await askNext(client, inbox, key, state, (body) => ollamaOf(body).kind === "hello" && body.post === postId
       && typeof body.reply_to === "string" && /^[a-z2-7]{20}$/.test(body.reply_to), signal);
     const door = hello.reply_to;
@@ -1048,7 +1079,7 @@ async function askModel(signal) {
     const headers = { "Content-Type": "application/json", "X-Key": client.keys.public, "X-Sig": client.keys.sign(threadSigningInput(door, envelope)) };
     const plan = await client.planFor(door);
     if (plan.bits) {
-      setText(out, `The model's inbox asks for ${plan.bits} bits of work. Working in ${wasmSolver ? "WebAssembly" : "JavaScript"}...`);
+      setWaiting(out, `The model's inbox asks for ${plan.bits} bits of work. Working in ${wasmSolver ? "WebAssembly" : "JavaScript"}...`);
       headers["X-Work"] = client.work(door, client.keys.public, envelope, plan.bits);
     }
     if (signal.aborted) throw new AskStop("Stopped. The question was not sent.");
@@ -1061,7 +1092,7 @@ async function askModel(signal) {
         throw new AskStop(`The model's inbox refused the question. ${describe(error)} It is not sent again.`);
       }
     }
-    setText(out, "The question went sealed to the model's key. Waiting for the answer...");
+    setWaiting(out, "The question went sealed to the model's key. Waiting for the answer...");
     const reply = await askNext(client, inbox, key, state, (body) => {
       const spec = ollamaOf(body);
       return spec.id === id && (spec.kind === "answer" || spec.kind === "error") && body.re === digest
@@ -1076,6 +1107,7 @@ async function askModel(signal) {
       setText(out, `The model could not answer${typeof spec.code === "string" ? ` (${spec.code})` : ""}. Its own words are below. Nothing is sent again by itself.`, "is-bad");
     }
   } finally {
+    stopClock();
     if (postId) client.board.withdraw(postId).catch(() => {});
     if (inbox) client.close(inbox).catch(() => {});
     setWorkSolver(null);
@@ -1102,8 +1134,9 @@ $("ask-stop").addEventListener("click", () => askRun?.abort());
 
 // ------------------------------------------------------------------ start --
 //
-// #round-trip, #another-device or #ask-a-model opens that tab, and #files opens
-// Another device at the file test, where the post on aamio-files links. The QR
+// #proof-of-work, #round-trip, #another-device or #ask-a-model opens that tab, and #files
+// opens Another device at the file test, where the post on aamio-files links. With no
+// fragment the page shows Another device and writes #another-device into the address. The QR
 // code links to #another-device&to=<address>, which fills in the send form. The
 // fragment never leaves the browser.
 
@@ -1117,7 +1150,10 @@ function readHash() {
 
 function followHash({ scroll }) {
   const { tab, to, anchor } = readHash();
-  if (!tab && !to) return;
+  if (!tab && !to) {
+    if (location.hash === "" && !busy) selectTab("another-device");
+    return;
+  }
   if (!busy) selectTab(to ? "another-device" : tab, { updateHash: false });
   if (to) {
     $("send-to").value = to;

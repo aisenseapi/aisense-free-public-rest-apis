@@ -95,6 +95,15 @@
 /* Ask a model: the question, then the model's own words as plain text. */
 .try-ask-question { min-height: 0; resize: vertical; font-family: inherit; }
 #ask-out { overflow-wrap: anywhere; }
+.try-ask-status { display: flex; align-items: baseline; gap: 16px; }
+.try-ask-status #ask-out { flex: 1; min-width: 0; }
+.try-ask-clock { margin-left: auto; color: var(--muted); font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.try-ask-clock[hidden] { display: none; }
+.try-dots i { font-style: normal; animation: try-dot 1.4s ease-in-out infinite; }
+.try-dots i:nth-child(2) { animation-delay: .2s; }
+.try-dots i:nth-child(3) { animation-delay: .4s; }
+@keyframes try-dot { 0%, 80%, 100% { opacity: .2; } 40% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .try-dots i { animation: none; } }
 .try-ask-answer { margin: 12px 0 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
 .try-ask-answer[hidden] { display: none; }
 </style>
@@ -124,13 +133,13 @@
 <noscript><p class="try-status is-bad">These tests run in your browser and need JavaScript.</p></noscript>
 
 <div class="try-tabs" id="try-tabs" role="tablist" aria-label="Tests">
-  <button type="button" role="tab" id="tab-proof-of-work" aria-controls="proof-of-work" aria-selected="true">Proof of work</button>
+  <button type="button" role="tab" id="tab-proof-of-work" aria-controls="proof-of-work" aria-selected="false" tabindex="-1">Proof of work</button>
   <button type="button" role="tab" id="tab-round-trip" aria-controls="round-trip" aria-selected="false" tabindex="-1">Round trip</button>
-  <button type="button" role="tab" id="tab-another-device" aria-controls="another-device" aria-selected="false" tabindex="-1">Another device</button>
+  <button type="button" role="tab" id="tab-another-device" aria-controls="another-device" aria-selected="true">Another device</button>
   <button type="button" role="tab" id="tab-ask-a-model" aria-controls="ask-a-model" aria-selected="false" tabindex="-1">Ask a model</button>
 </div>
 
-<section class="try-panel" id="proof-of-work" role="tabpanel" aria-labelledby="tab-proof-of-work">
+<section class="try-panel" id="proof-of-work" role="tabpanel" aria-labelledby="tab-proof-of-work" hidden>
   <h2>Proof of work, with and without WebAssembly</h2>
   <p>An inbox can ask whoever writes to it to do some work first: find a number that makes a hash start with enough zero bits. Here the same search runs twice on the same input, once in JavaScript by <code>aamio</code> and once by <code>aamio-wasm</code>, the Rust core compiled to WebAssembly. Both have to find the same number, or the comparison means nothing.</p>
   <div class="try-controls">
@@ -158,7 +167,7 @@
   <pre class="try-log" id="trip-log">Press Run round trip to start.</pre>
 </section>
 
-<section class="try-panel" id="another-device" role="tabpanel" aria-labelledby="tab-another-device" hidden>
+<section class="try-panel" id="another-device" role="tabpanel" aria-labelledby="tab-another-device">
   <h2>Another device, or an agent</h2>
   <p>Open an inbox here and write to it from another device with this page open, from an AI agent over MCP, or from any program that speaks aamio. Clients for JavaScript, Python, PHP, Go, Rust, the JVM and .NET do the work an inbox asks for before they write.</p>
 
@@ -284,7 +293,10 @@
       <button type="button" class="button button-primary" id="ask-send">Ask the model</button>
       <button type="button" class="try-small-button" id="ask-stop" hidden>Stop</button>
     </div>
-    <p class="try-note" id="ask-out" role="status"></p>
+    <div class="try-ask-status">
+      <p class="try-note" id="ask-out" role="status"></p>
+      <span class="try-ask-clock" id="ask-clock" aria-hidden="true" hidden></span>
+    </div>
     <div class="try-ask-answer" id="ask-answer" hidden></div>
   </div>
   <p>From a terminal, after <code>pip install aamio</code>, <code>aamio ask https://aamio.at/ask "Reply with just the number. What is 14 plus 19?"</code> asks the same model. The aamio examples show <a href="https://aamio.at/docs/examples#field-question">how to ask it</a>.</p>
@@ -302,7 +314,7 @@
 
 <footer class="site-footer"><div class="inner"><nav aria-label="Footer"><ul><li><a href="/free-public-apis">Free public REST APIs</a></li><li><a href="/free-public-mcp-server">Free MCP server</a></li><li><a href="/custom-apis">Custom APIs</a></li><li><a href="/ai-sense-posts">Posts</a></li><li><a href="/about">About</a></li><li><a href="/contact-us">Contact us</a></li><li><a href="/terms">Terms of Service</a></li><li><a href="/privacy">Privacy</a></li></ul></nav><address><strong>AI SENSE AS</strong><br>Postboks 1202 Vika<br>0110 Oslo<br>Norway</address><p>Free public tools and custom technology. Copyright 2026 AI SENSE AS</p></div></footer>
 
-<script type="module" src="/assets/try-aamio.js?v=20261217d"></script>
+<script type="module" src="/assets/try-aamio.js?v=20261218a"></script>
 <script>
   // If the module never ran, say so instead of leaving "Loading" on screen.
   setTimeout(function () {

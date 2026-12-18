@@ -8,9 +8,24 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const root = path.resolve(__dirname, '../web');
 const origin = 'https://preview.invalid';
 const article = '/a-file-that-asks-before-it-moves';
+const crypto = require('node:crypto');
+// A model door for the Ask a model check: a fresh key with its prefix and link, as aamio.at names them.
+const doorBytes = crypto.randomBytes(32);
+const doorPrefix = crypto.createHash('sha256').update(doorBytes).digest('hex').slice(0, 8);
+const door = { key: doorBytes.toString('base64url'), prefix: doorPrefix };
+door.link = `https://poke.aamio.at/${doorPrefix}#key=${door.key}`;
+let holdAamio = false;
 
 async function serve(route) {
   const url = new URL(route.request().url());
+  if (holdAamio && url.origin === 'https://aamio.at') {
+    if (url.pathname === '/ask') {
+      return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(door) });
+    }
+    // Anything else waits and then fails, so the page stays in its waiting state long enough to look at.
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    return route.abort().catch(() => {});
+  }
   const page = [article, '/try-aamio'].includes(url.pathname);
   if (url.origin !== origin || (!page && !url.pathname.startsWith('/assets/'))) return route.abort();
   const file = path.resolve(root, '.' + url.pathname + (page ? '.html' : ''));
@@ -27,6 +42,20 @@ async function run(browser, width) {
   page.on('pageerror', (e) => errors.push(e.message));
   page.setDefaultTimeout(5000);
   await page.route('**/*', serve);
+  // With no fragment the page opens Another device, and #proof-of-work still opens its own tab.
+  await page.goto(origin + '/try-aamio');
+  await page.locator('#another-device #send-to').waitFor({ state: 'visible' });
+  assert.equal(await page.getAttribute('#tab-another-device', 'aria-selected'), 'true');
+  assert.notEqual(await page.getAttribute('#tab-another-device', 'tabindex'), '-1', 'the open tab takes focus');
+  assert.equal(await page.getAttribute('#tab-proof-of-work', 'aria-selected'), 'false');
+  for (const hidden of ['#proof-of-work', '#round-trip', '#ask-a-model']) assert.ok(await page.isHidden(hidden), hidden);
+  await page.waitForURL(origin + '/try-aamio#another-device');
+  const tab = await page.locator('#tab-another-device').boundingBox();
+  assert.ok(tab && tab.x >= 0 && tab.x + tab.width <= width, 'the open tab is in view');
+  await page.goto(origin + '/try-aamio#proof-of-work');
+  await page.locator('#proof-of-work').waitFor({ state: 'visible' });
+  assert.equal(await page.getAttribute('#tab-proof-of-work', 'aria-selected'), 'true');
+  assert.ok(await page.isHidden('#another-device'));
   for (const index of [0, 1]) {
     await page.goto(origin + article);
     const body = page.locator('.article-body');
@@ -61,9 +90,29 @@ async function run(browser, width) {
   await page.locator('#another-device #files').waitFor({ state: 'visible' });
   await page.goto(origin + '/try-aamio#another-device&to=abcdefghijklmnopqrst');
   await page.waitForFunction(() => document.getElementById('send-to').value === 'abcdefghijklmnopqrst');
+  // While Ask a model waits, its status pulses and the clock counts down at the right of it.
+  holdAamio = true;
+  try {
+    await page.goto(origin + '/try-aamio#ask-a-model');
+    await page.click('#ask-send');
+    await page.locator('#ask-clock').waitFor({ state: 'visible' });
+    assert.match(await page.innerText('#ask-clock'), /^(2:00|1:5\d)$/);
+    assert.ok((await page.innerText('#ask-out')).includes('Opening an inbox for its answer'));
+    assert.equal(await page.locator('#ask-out .try-dots i').count(), 3);
+    assert.equal(await page.getAttribute('#ask-clock', 'aria-hidden'), 'true');
+    assert.equal(await page.locator('#ask-out #ask-clock').count(), 0, 'the clock is outside the status region');
+    const status = await page.locator('#ask-out').boundingBox();
+    const clock = await page.locator('#ask-clock').boundingBox();
+    assert.ok(clock.x >= status.x + status.width && clock.x + clock.width <= width, 'the clock stands at the right');
+    await page.locator('#ask-clock').waitFor({ state: 'hidden' });
+    assert.equal(await page.locator('#ask-out .try-dots').count(), 0);
+    assert.ok(await page.evaluate(() => document.getElementById('ask-out').classList.contains('is-bad')));
+  } finally {
+    holdAamio = false;
+  }
   assert.deepEqual(errors, []);
   await page.close();
-  console.log('OK: both article links, terminal order, model tab and back at ' + width + 'px');
+  console.log('OK: default tab, both article links, terminal order, model tab and back, waiting dots and clock at ' + width + 'px');
 }
 
 (async () => {
