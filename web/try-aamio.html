@@ -85,13 +85,18 @@
 @keyframes try-inbox-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .try-spinner { animation: none; } }
 /* A file with aamio-files: the two keys side by side, then sending and taking. */
-.try-files-keys { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin: 14px 0 18px; align-items: start; }
-.try-files-keys .try-address { display: block; overflow-wrap: anywhere; }
-.try-files-keys input { width: 100%; box-sizing: border-box; }
+.try-files-keys { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; margin: 14px 0 18px; align-items: start; }
+.try-files-keys > div { min-width: 0; }
+.try-key-heading { display: flex; align-items: center; flex-wrap: wrap; min-height: 36px; gap: 4px; margin-bottom: 4px; }
+.try-key-heading .try-inbox-label { margin: 0; }
+.try-files-keys input { width: 100%; box-sizing: border-box; font: 16px/1.5 var(--mono); }
+.try-files-keys input::placeholder { font-family: var(--sans); }
+.try-files-keys .try-hint { margin: 8px 0 0; font-size: 14px; text-wrap: pretty; }
+.try-files-keys .try-hint code { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
 #files-send-out, #files-take-out { overflow-wrap: anywhere; }
 .try-files-file { display: block; margin: 0 0 12px; max-width: 100%; }
 #files-offer-text { white-space: pre-line; overflow-wrap: anywhere; font-family: var(--mono); font-size: 14px; }
-@media (max-width: 760px) { .try-files-keys { grid-template-columns: 1fr; } }
+@media (max-width: 760px) { .try-files-keys { grid-template-columns: minmax(0, 1fr); } }
 /* Ask a model: the question, then the model's own words as plain text. */
 .try-ask-question { min-height: 0; resize: vertical; font-family: inherit; }
 #ask-out { overflow-wrap: anywhere; }
@@ -162,11 +167,35 @@
   .try-tabs [role="tab"] { min-height: 44px; padding: 6px 2px; border: 1px solid var(--border); border-radius: 7px; }
   .try-tabs [role="tab"][aria-selected="true"] { background: var(--current-bg); border-color: var(--blue); }
 }
-.try-earshot-card { display: block; margin-top: 10px; overflow-wrap: anywhere; }
-.try-earshot-card[hidden], .try-earshot-posts[hidden], #earshot-heard[hidden], #earshot-contact-box[hidden] { display: none; }
+/* Card fields and file keys share a code face. The raw text stays intact for copying. */
+.try-snippet, #files-mine { --snippet-bg: #18343d; --snippet-string: #a6e438; --snippet-label: #50e2df; border: 1px solid #365460; border-radius: 8px; background: var(--snippet-bg); color: #d3dfe3; }
+.try-snippet { margin-top: 10px; }
+.try-snippet-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; padding: 4px 6px; border-bottom: 1px solid #365460; }
+.try-snippet-bar button, .try-copy { display: inline-flex; align-items: center; justify-content: center; padding: 6px 8px; min-height: 36px; border: 0; border-radius: 5px; background: transparent; cursor: pointer; color: #c2d6de; font: inherit; font-size: 13px; font-weight: 600; }
+.try-snippet-bar button:hover, .try-snippet-bar button[aria-pressed="true"] { color: white; background: #305362; }
+.try-snippet-bar button:focus-visible { outline: 2px solid #9bd0ff; outline-offset: -2px; }
+.try-copy { margin-left: auto; gap: 7px; }
+.try-copy::before { content: ""; width: 9px; height: 11px; box-sizing: content-box; border: 1.5px solid; border-radius: 2px; box-shadow: -3px -3px 0 -1px var(--copy-bg, var(--snippet-bg)), -4px -4px 0 -1px currentColor; margin: 3px 0 0 4px; }
+.try-key-heading .try-copy { color: var(--blue); --copy-bg: var(--surface); }
+.try-key-heading .try-copy:hover { text-decoration: underline; }
+.try-snippet dl, .try-snippet code.try-address, #files-mine { margin: 0; padding: 12px; font: 600 14px/1.5 "Cascadia Mono", "JetBrains Mono", var(--mono); font-variant-ligatures: none; }
+.try-snippet dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 10px; }
+.try-snippet dt, .try-snippet code.try-address b { color: var(--snippet-label); font-weight: 600; }
+.try-snippet dt::after { content: ":"; color: #d3dfe3; font-weight: 400; }
+.try-snippet dd { margin: 0; color: var(--snippet-string); overflow-wrap: anywhere; }
+.try-snippet dd, .try-snippet code.try-address, #files-mine { user-select: all; }
+.try-snippet dd, #files-mine { text-wrap: balance; }
+.try-snippet dd[data-field="expires"], .try-snippet code.try-address span:first-child b { color: #98c2e8; }
+.try-snippet dd[data-field="key"], .try-snippet dd[data-field="scope"], #files-mine { word-break: break-all; }
+.try-snippet code.try-address, #files-mine { display: block; color: var(--snippet-string); }
+.try-snippet code.try-address { background: none; border: 0; }
+.try-snippet code.try-address span { display: inline-block; max-width: 100%; word-break: break-all; vertical-align: top; }
+.try-snippet dl[hidden], .try-snippet code[hidden].try-address, .try-earshot-posts[hidden], #earshot-heard[hidden], #earshot-contact-box[hidden] { display: none; }
 .try-earshot-posts { list-style: none; margin: 12px 0 0; padding: 0; }
 .try-earshot-posts li { display: flex; gap: 12px; align-items: baseline; justify-content: space-between; padding: 8px 0; border-top: 1px solid var(--border); }
 .try-earshot-posts li p { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.try-earshot-posts li button { flex: none; white-space: nowrap; }
+#recv-reply { margin: 8px 0; min-height: 44px; }
 .try-earshot-meter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; }
 .try-earshot-meter[hidden] { display: none; }
 .try-earshot-meter label { margin: 0; font-size: .85rem; color: var(--muted); }
@@ -279,6 +308,7 @@
           </div>
         </div>
       </div>
+      <button type="button" class="try-small-button" id="recv-reply" data-exclusive hidden>Reply to latest</button>
       <p class="try-hint" id="recv-state" role="status"></p>
     </div>
 
@@ -318,7 +348,7 @@
   <div class="try-grid">
     <div class="try-card" id="earshot-player">
       <h3>Play a card</h3>
-      <p>Start listening on the other device first. Play a card here and watch for messages below.</p>
+      <p>Start listening on the other device first. Play uses your inbox for replies or opens one for ten minutes. Posts appear below.</p>
       <div class="try-band-label">
         <label for="earshot-band">Sound band</label>
         <button type="button" id="earshot-help" aria-label="About sound bands" aria-expanded="false" aria-controls="earshot-band-help"><span aria-hidden="true">?</span></button>
@@ -335,9 +365,18 @@
         <button type="button" class="try-small-button" id="earshot-stop" hidden>Stop</button>
       </div>
       <p class="try-note" id="earshot-play-out" role="status"></p>
+      <button type="button" class="try-small-button" id="earshot-player-inbox" data-exclusive hidden>View inbox</button>
       <details id="earshot-sent-details" hidden>
         <summary>Card details</summary>
-        <code class="try-address try-earshot-card" id="earshot-card"></code>
+        <div class="try-snippet">
+          <div class="try-snippet-bar">
+            <button type="button" aria-pressed="true">Fields</button>
+            <button type="button" aria-pressed="false">Raw</button>
+            <button type="button" class="try-copy" aria-live="polite">Copy card</button>
+          </div>
+          <dl></dl>
+          <code class="try-address try-earshot-card" id="earshot-card" hidden></code>
+        </div>
       </details>
       <ul class="try-earshot-posts" id="earshot-posts" aria-label="Posts in the scope" hidden></ul>
     </div>
@@ -363,7 +402,15 @@
         <details id="earshot-received-details">
           <summary>Card details</summary>
           <p class="try-hint" id="earshot-summary"></p>
-          <code class="try-address try-earshot-card" id="earshot-heard-card"></code>
+          <div class="try-snippet">
+            <div class="try-snippet-bar">
+              <button type="button" aria-pressed="true">Fields</button>
+              <button type="button" aria-pressed="false">Raw</button>
+              <button type="button" class="try-copy" aria-live="polite">Copy card</button>
+            </div>
+            <dl></dl>
+            <code class="try-address try-earshot-card" id="earshot-heard-card" hidden></code>
+          </div>
         </details>
         <label for="earshot-text" id="earshot-text-label">Message into the scope</label>
         <input type="text" id="earshot-text" value="Hello, I heard your card." maxlength="500" autocomplete="off">
@@ -397,16 +444,17 @@
   <p>Exchange a file of up to 16 KiB with another tab or the aamio-files program. First, share your public keys. Your partner sees the name, size and SHA-256 before accepting. The file content is sent only after they accept, and a signed receipt follows once they save and check the file. <a href="/a-file-that-asks-before-it-moves">See the steps for two tabs or a terminal</a>.</p>
   <div class="try-files-keys">
     <div>
-      <span class="try-inbox-label">This tab's key</span>
-      <code class="try-address" id="files-mine"></code>
-      <div class="try-inbox-actions">
-        <button type="button" class="try-small-button" id="files-copy">Copy key</button>
+      <div class="try-key-heading">
+        <span class="try-inbox-label">This tab's key</span>
+        <button type="button" class="try-copy" id="files-copy" aria-live="polite">Copy key</button>
       </div>
-      <p class="try-hint">In the program, add it with <code>aamio partner add NAME KEY</code>.</p>
+      <code class="try-address" id="files-mine"></code>
+      <p class="try-hint">In a terminal, run <code>aamio partner add NAME KEY</code>.</p>
     </div>
     <div>
-      <label class="try-inbox-label" for="files-partner">Your partner's key</label>
-      <input type="text" id="files-partner" placeholder="43 characters, from aamio whoami or the other page" autocomplete="off" spellcheck="false">
+      <div class="try-key-heading"><label class="try-inbox-label" for="files-partner">Your partner's key</label></div>
+      <input type="text" id="files-partner" placeholder="Paste a public key" aria-describedby="files-partner-hint" autocomplete="off" spellcheck="false">
+      <p class="try-hint" id="files-partner-hint">43 characters from their tab or <code>aamio whoami</code>.</p>
     </div>
   </div>
   <div class="try-grid">
@@ -492,7 +540,7 @@
 
 <footer class="site-footer"><div class="inner"><nav aria-label="Footer"><ul><li><a href="/free-public-apis">Free public REST APIs</a></li><li><a href="/free-public-mcp-server">Free MCP server</a></li><li><a href="/custom-apis">Custom APIs</a></li><li><a href="/ai-sense-posts">Posts</a></li><li><a href="/about">About</a></li><li><a href="/contact-us">Contact us</a></li><li><a href="/terms">Terms of Service</a></li><li><a href="/privacy">Privacy</a></li></ul></nav><address><strong>AI SENSE AS</strong><br>Postboks 1202 Vika<br>0110 Oslo<br>Norway</address><p>Free public tools and custom technology. Copyright 2026 AI SENSE AS</p></div></footer>
 
-<script type="module" src="/assets/try-aamio.js?v=20261218j"></script>
+<script type="module" src="/assets/try-aamio.js?v=20261218n"></script>
 <script>
   // If the module never ran, say so instead of leaving "Loading" on screen.
   setTimeout(function () {

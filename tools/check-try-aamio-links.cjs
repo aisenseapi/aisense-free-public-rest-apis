@@ -18,7 +18,7 @@ let holdAamio = false;
 // Earshot: stand-ins for the audio endpoints and the board, and what the page sent them.
 let earshotMock = false;
 const earshotSeen = { encode: null, decodeBytes: 0 };
-let replyInbox, posted, openCount, answer;
+let replyInbox, posted, openCount, answer, answerKey, rejectOpen, expireInbox;
 const base32 = (bytes) => {
   const alphabet = 'abcdefghijklmnopqrstuvwxyz234567';
   let bits = 0; let value = 0; let out = '';
@@ -52,19 +52,22 @@ async function earshotRoute(route, url) {
   const json = (value, status = 200) => route.fulfill({ status, headers: { ...cors, 'content-type': 'application/json' }, body: JSON.stringify(value) });
   if (url.origin === 'https://aamio.at') {
     if (request.method() === 'PUT') {
+      if (rejectOpen) return json({ error: 'Inbox unavailable' }, 503);
       replyInbox = url.pathname.slice(1);
       openCount++;
       return json({ expire_at: Math.floor(Date.now() / 1000) + 600, allow: [] }, 201);
     }
     if (url.pathname === '/bcdefghijklmnopqrstu/gate') return json({});
     if (url.pathname === '/bcdefghijklmnopqrstu' && request.method() === 'POST') {
+      answerKey = request.headers()['x-key'];
       answer = request.postDataJSON();
       return json({ seq: 1 }, 201);
     }
     if (url.pathname.startsWith('/' + replyInbox + '/after/')) {
       await new Promise(resolve => setTimeout(resolve, 180));
+      if (expireInbox) return json({ error: 'Expired' }, 410);
       const first = url.pathname.includes('/after/0/');
-      const messages = posted && first ? [{ seq: 1, body: 'line\n'.repeat(14) + 'Reply from the other device' }] : [];
+      const messages = posted && first ? [{ seq: 1, body: JSON.stringify({ text: 'line\n'.repeat(14) + 'Reply from the other device', reply_to: 'bcdefghijklmnopqrstu' }) }] : [];
       return json({ messages, next: first ? messages.length : 1 }).catch(() => {});
     }
   }
@@ -127,6 +130,29 @@ async function serve(route) {
   await route.fulfill({ path: file });
 }
 
+async function checkCardView(page, id, text) {
+  const details = page.locator(id);
+  const fields = details.locator('dl');
+  const raw = details.locator('code.try-earshot-card');
+  const params = new URLSearchParams(text.split('?')[1]);
+  assert.ok(await fields.isVisible());
+  assert.ok(await raw.isHidden());
+  assert.equal(await fields.locator('[data-field=name]').textContent(), params.get('n'));
+  assert.equal(await fields.locator('[data-field=scope]').textContent(), text.slice('aamio:scope/'.length).split('?')[0]);
+  assert.equal(await fields.locator('[data-field=key]').textContent(), params.get('k'));
+  assert.match(await fields.locator('[data-field=expires]').textContent(), / UTC$/);
+  assert.ok(await details.locator('.try-snippet').evaluate(el => el.scrollWidth <= el.clientWidth));
+  await details.locator('.try-copy').click();
+  assert.equal(await page.evaluate(() => window.copiedText), text);
+  await details.getByRole('button', {name: 'Raw', exact: true}).click();
+  assert.ok(await fields.isHidden());
+  assert.ok(await raw.isVisible());
+  assert.equal(await raw.innerText(), text);
+  assert.ok(await raw.evaluate(el => el.scrollWidth <= el.clientWidth));
+  await details.getByRole('button', {name: 'Fields', exact: true}).click();
+  assert.ok(await fields.isVisible());
+}
+
 async function run(browser, width) {
   const page = await browser.newPage({ viewport: { width, height: width === 320 ? 568 : 844 }, serviceWorkers: 'block', permissions: ['microphone'] });
   const errors = [];
@@ -143,6 +169,14 @@ async function run(browser, width) {
       const text = await (await fetch(url)).text();
       return addModule.call(this, URL.createObjectURL(new Blob([text], { type: 'text/javascript' })), options);
     };
+  });
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: {
+      async writeText(text) {
+        if (window.rejectCopy) throw new Error('Clipboard disabled');
+        window.copiedText = text;
+      },
+    } });
   });
   page.setDefaultTimeout(5000);
   await page.route('**/*', serve);
@@ -177,7 +211,11 @@ async function run(browser, width) {
     await page.waitForURL(origin + '/try-aamio#files');
     await page.locator('#another-device #files').waitFor({ state: 'visible' });
     assert.equal(await page.getAttribute('#tab-another-device', 'aria-selected'), 'true');
-    assert.match(await page.innerText('#files-mine'), /^[A-Za-z0-9_-]{43}$/);
+    const publicKey = await page.innerText('#files-mine');
+    assert.match(publicKey, /^[A-Za-z0-9_-]{43}$/);
+    assert.ok(await page.locator('#files-mine').evaluate(el => el.scrollWidth <= el.clientWidth));
+    await page.click('#files-copy');
+    assert.equal(await page.evaluate(() => window.copiedText), publicKey);
     if (width === 390) {
       assert.ok(await page.isVisible('#files-take-none'));
       assert.ok(await page.isHidden('#files-take'));
@@ -225,18 +263,43 @@ async function run(browser, width) {
     assert.ok(await page.isHidden('#earshot-band-help'));
     assert.deepEqual(await page.locator('#earshot-band option').evaluateAll(options => options.map(o => o.value)), ['audible', 'high', 'ultrasound']);
     await page.selectOption('#earshot-band', 'high');
+    earshotSeen.encode = null;
+    rejectOpen = true;
+    await page.click('#earshot-play');
+    await page.waitForSelector('#earshot-play-out.is-bad');
+    assert.equal(earshotSeen.encode, null, 'no card is played if the reply inbox failed to open');
+    assert.ok((await page.innerText('#earshot-play-out')).includes('inbox'));
+    rejectOpen = false;
     await page.click('#earshot-play');
     await page.waitForFunction(() => document.getElementById('earshot-play-out').classList.contains('is-bad'));
     assert.ok((await page.innerText('#earshot-play-out')).includes('Stopped watching the scope'));
     assert.ok(await page.isVisible('#earshot-again'), 'after an error Play again stays');
+    assert.equal(openCount, 1, 'Play opens the normal reply inbox');
+    const playerInbox = replyInbox;
+    assert.equal(await page.textContent('#recv-w'), playerInbox);
+    assert.equal(await page.getAttribute('#recv-inbox', 'data-state'), 'listening');
+    assert.equal(posted, null, 'Play does not post');
+    assert.equal(answer, null, 'Play does not send');
+    assert.ok(await page.isHidden('#recv-reply'));
     await page.click('#earshot-again');
     await page.locator('#earshot-posts li').waitFor({ state: 'visible' });
     await page.click('#earshot-sent-details summary');
-    const card = await page.innerText('#earshot-card');
+    const card = await page.textContent('#earshot-card');
+    await checkCardView(page, '#earshot-sent-details', card);
+    await page.evaluate(() => { window.rejectCopy = true; });
+    await page.click('#earshot-sent-details .try-copy');
+    assert.ok(await page.isVisible('#earshot-card'));
+    assert.equal(await page.evaluate(() => window.getSelection().toString()), card);
+    await page.evaluate(() => { window.rejectCopy = false; });
     assert.match(card, /^aamio:scope\/[a-z2-7]{20}\?n=try-aamio&t=\d{10}&k=[A-Za-z0-9_-]{43}$/);
     assert.deepEqual(earshotSeen.encode, { data: card, input_encoding: 'utf8', mode: 'high' });
     assert.ok((await page.innerText('#earshot-posts')).includes('Hello from the test'));
     assert.ok(await page.isVisible('#earshot-again'));
+    assert.equal(await page.locator('#earshot-posts li button').evaluate(el => {
+      const text = document.createRange();
+      text.selectNodeContents(el);
+      return text.getClientRects().length;
+    }), 1, 'Answer stays on one line');
     await page.click('#earshot-posts li button');
     assert.equal(await page.inputValue('#send-to'), 'bcdefghijklmnopqrstu');
     assert.ok(await page.isVisible('#send-text'));
@@ -244,6 +307,9 @@ async function run(browser, width) {
     await page.click('#send-go');
     await page.waitForSelector('#send-out.is-ok');
     assert.equal(answer.text, 'Answer from the player');
+    assert.equal(answer.reply_to, playerInbox, 'Answer carries the player inbox address');
+    assert.equal(answerKey, new URL(card).searchParams.get('k'), 'the card and Answer use the same key');
+    assert.equal(openCount, 1, 'Play again and Answer keep the same inbox');
     if (mobile) await page.click('button[data-view=earshot]');
     // aamio 0.8.15 takes a signal for find, so Stop lets the find the board holds go at once.
     const abortedFinds = [];
@@ -256,7 +322,15 @@ async function run(browser, width) {
     await page.waitForTimeout(400);
     page.off('requestfailed', onFailed);
     assert.ok(abortedFinds.length >= 1, 'Stop let the held find go at once');
-    if (mobile) await page.click('button[data-role=listen]');
+    assert.equal(await page.getAttribute('#recv-inbox', 'data-state'), 'listening', 'Stop does not close the reply inbox');
+    await page.click('#earshot-player-inbox');
+    assert.ok(await page.isVisible('#recv-out'));
+    assert.equal(await page.textContent('#recv-w'), playerInbox);
+    // A second device starts without an inbox. A hash change by itself would keep this tab's inbox.
+    await page.goto(origin + '/try-aamio?listener#earshot');
+    await page.locator('#earshot-listen').waitFor({ state: 'visible' });
+    replyInbox = null;
+    openCount = 0;
     // Cancel discards the recording and sends nothing; the meter shows what the microphone hears meanwhile.
     earshotSeen.decodeBytes = 0;
     await page.click('#earshot-listen');
@@ -281,7 +355,7 @@ async function run(browser, width) {
     await page.locator('#earshot-listen-stop').click({ timeout: 1000 }).catch(() => {});
     await page.locator('#earshot-heard').waitFor({ state: 'visible' });
     await page.click('#earshot-received-details summary');
-    assert.equal(await page.innerText('#earshot-heard-card'), heardCard);
+    await checkCardView(page, '#earshot-received-details', heardCard);
     await page.click('#earshot-received-details summary');
     assert.ok(earshotSeen.decodeBytes > 44, 'the recording went to the decoder as WAV');
     assert.ok((await page.innerText('#earshot-listen-out')).includes('A card on its own is unverified.'));
@@ -309,9 +383,49 @@ async function run(browser, width) {
     assert.ok(await page.isVisible('#recv-out'));
     assert.ok(await page.isHidden('#device-unread'));
     assert.ok(await page.locator('#recv-out').evaluate(el => el.scrollHeight - el.scrollTop <= el.clientHeight + 1), 'latest reply visible');
+    await page.click('#recv-reply');
+    assert.ok(await page.isVisible('#send-text'));
+    assert.equal(await page.inputValue('#send-to'), 'bcdefghijklmnopqrstu');
+    assert.equal(answer.text, 'Answer from the player', 'Reply only prepares the form');
     if (mobile) await page.click('button[data-view=earshot]');
     assert.ok(await page.isHidden('#earshot-open'), 'reuse the open inbox');
+    if (mobile) await page.click('button[data-role=play]');
+    const listenerInbox = replyInbox;
+    findCalls = 0;
+    await page.click('#earshot-play');
+    await page.waitForSelector('#earshot-play-out.is-bad');
+    assert.equal(replyInbox, listenerInbox, 'Play keeps an existing inbox');
+    assert.ok((await page.inputValue('#recv-out')).includes('Reply from the other device'));
+    assert.equal(await page.textContent('#recv-w'), listenerInbox);
     assert.equal(openCount, 1);
+    posted = null;
+    const originalCard = await page.textContent('#earshot-card');
+    expireInbox = true;
+    await page.waitForFunction(() => document.getElementById('recv-inbox').dataset.state === 'ended');
+    expireInbox = false;
+    assert.equal(openCount, 1, 'expiry alone never opens another inbox');
+    await page.click('#earshot-again');
+    await page.waitForSelector('#earshot-posts li');
+    assert.equal(openCount, 2, 'replay after expiry opens a fresh inbox');
+    assert.notEqual(replyInbox, listenerInbox);
+    assert.equal(await page.textContent('#earshot-card'), originalCard);
+    assert.ok(await page.isHidden('#recv-reply'), 'a new inbox forgets the previous reply target');
+    // An answer after the inbox has ended keeps the card's key and offers no dead reply address.
+    expireInbox = true;
+    await page.waitForFunction(() => document.getElementById('recv-inbox').dataset.state === 'ended');
+    expireInbox = false;
+    answer = null;
+    await page.click('#earshot-posts li button');
+    await page.fill('#send-text', 'Answer after the inbox ended');
+    await page.click('#send-go');
+    await page.waitForSelector('#send-out.is-ok');
+    assert.equal(answer.text, 'Answer after the inbox ended');
+    assert.equal(answer.reply_to, undefined, 'an ended inbox is not offered as reply_to');
+    assert.equal(answerKey, new URL(originalCard).searchParams.get('k'), 'the card key still signs the answer');
+    assert.ok(!(await page.innerText('#send-out')).includes('reply_to'));
+    if (mobile) await page.click('button[data-view=earshot]');
+    await page.click('#earshot-stop');
+    if (mobile) await page.click('button[data-role=listen]');
     await page.click('#earshot-reset');
     assert.ok(await page.isVisible('#earshot-listen'));
     assert.ok(await page.isHidden('#earshot-heard'));

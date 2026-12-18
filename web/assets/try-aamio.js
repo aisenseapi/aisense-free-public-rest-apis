@@ -517,6 +517,7 @@ function startCountdown(expireAt) {
   const tick = () => {
     const left = Math.max(0, Math.round(expireAt - Date.now() / 1000));
     $("recv-left").textContent = left > 0 ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")} left` : "expired";
+    $("earshot-player-inbox").textContent = left > 0 ? `View inbox (${$("recv-left").textContent})` : "View expired inbox";
     if (left === 0) {
       clearInterval(countdown);
       // The time is up before the next read says so: the spinner stops with the clock.
@@ -580,6 +581,10 @@ async function listenTo(session) {
       area.value = area.value ? `${area.value}\n----------\n${messageText(message)}` : messageText(message);
       area.scrollTop = area.scrollHeight;
       if (compact.matches && deviceTools.dataset.view !== "inbox") $("device-unread").hidden = false;
+      // Only the latest message supplies a reply address. Never change a draft on arrival.
+      const address = message.json?.reply_to;
+      session.replyTo = typeof address === "string" && ADDRESS.test(address) ? address : null;
+      $("recv-reply").hidden = !session.replyTo;
       count++;
       inboxState("listening");
       setText($("recv-state"), `${count} ${count === 1 ? "message has" : "messages have"} arrived. The newest is at the bottom.`);
@@ -588,6 +593,9 @@ async function listenTo(session) {
     if (session.stop.signal.aborted || mine !== session) return;
     const expired = error instanceof AamioError && error.status === 410;
     session.ended = true;
+    clearInterval(countdown);
+    $("recv-left").textContent = expired ? "expired" : "offline";
+    $("earshot-player-inbox").textContent = expired ? "View expired inbox" : "View offline inbox";
     inboxState("ended");
     setText($("recv-state"), expired ? "The inbox has expired. Open a new one to go on." : "Stopped listening. " + describe(error), expired ? "" : "is-bad");
   }
@@ -597,7 +605,9 @@ async function listenTo(session) {
 // that is lost (Admin, 13 December 2026: "da mister man den gamle og det blir surr").
 const listening = () => Boolean(mine && !mine.ended && Date.now() / 1000 < mine.inbox.expireAt);
 
-const openNew = exclusive(async () => {
+// Play already owns the exclusive lock. Both buttons use the same unwrapped inbox operation.
+async function startInbox(client = new Aamio({ keys: Keys.generate() })) {
+  const inbox = await openInbox(600, { signedOnly: false, gate: { advise: { pow: { bits: 16 } } } });
   $("recv-confirm").hidden = true;
   if (mine) {
     mine.stop.abort();
@@ -607,9 +617,8 @@ const openNew = exclusive(async () => {
   clearInterval(countdown);
   $("recv-out").value = "";
   $("recv-out").placeholder = "Waiting for messages...";
-  const client = new Aamio({ keys: Keys.generate() });
-  const inbox = await openInbox(600, { signedOnly: false, gate: { advise: { pow: { bits: 16 } } } });
-  mine = { client, inbox, stop: new AbortController(), ended: false };
+  $("recv-reply").hidden = true;
+  mine = { client, inbox, stop: new AbortController(), ended: false, replyTo: null };
   $("device-unread").hidden = true;
   $("recv-w").textContent = inbox.w;
   $("recv-box").hidden = false;
@@ -620,10 +629,10 @@ const openNew = exclusive(async () => {
   renderCode();
   drawQr(inbox.w);
   listenTo(mine);
-}, (error) => {
-  // The old inbox is closed by now: an address that no longer listens is not left on the page.
-  if (!mine) $("recv-box").hidden = true;
-  setText($("recv-state"), "Stopped. " + describe(error), "is-bad");
+}
+
+const openNew = exclusive(startInbox, (error) => {
+  setText($("recv-state"), "Could not open a new inbox. " + describe(error), "is-bad");
 });
 
 $("recv-open").addEventListener("click", () => {
@@ -647,6 +656,18 @@ $("recv-copy").addEventListener("click", async () => {
 
 // ------------------------------------------------------ 3. another device: send --
 
+function prepareReply(address) {
+  $("send-to").value = address;
+  setText($("send-out"), "Check the reply address and your message before pressing Send.");
+  if (compact.matches) switchDevice("send");
+  else $("send-to").scrollIntoView({ block: "center" });
+  $("send-text").focus({ preventScroll: true });
+}
+
+$("recv-reply").addEventListener("click", () => {
+  if (mine?.replyTo) prepareReply(mine.replyTo);
+});
+
 for (const id of ["send-to", "send-text"]) {
   $(id).addEventListener("input", () => {
     if ($("send-out").classList.contains("is-bad")) setText($("send-out"), "");
@@ -668,12 +689,12 @@ $("send-go").addEventListener("click", exclusive(async () => {
     $("send-text").focus();
     return;
   }
+  // The key stays after the inbox ends, so an answer to a card's post is still signed with the card's key.
+  // Only a listening inbox is offered as reply_to, below.
   const client = mine ? mine.client : new Aamio({ keys: Keys.generate() });
   const useWasm = $("send-wasm").checked && Boolean(wasmSolver);
   const gate = await client.gate(to);
   const bits = gate?.require?.pow?.bits ?? gate?.advise?.pow?.bits ?? 0;
-  const body = { text };
-  if (mine) body.reply_to = mine.inbox.w;
   setWaiting(out, bits ? `The inbox asks for ${bits} bits of work. Working in ${useWasm ? "WebAssembly" : "JavaScript"}...` : "Sending...");
   await paint();
   setWorkSolver(useWasm ? wasmSolver : null);
@@ -683,12 +704,14 @@ $("send-go").addEventListener("click", exclusive(async () => {
     return;
   }
   const started = performance.now();
+  const body = { text };
+  if (listening()) body.reply_to = mine.inbox.w;
   const sent = await client.send(to, body);
   const took = performance.now() - started;
   const work = bits
     ? `It asked for ${bits} bits, the work was done in ${useWasm ? "WebAssembly" : "JavaScript"}, and aamio.at counted pow ${sent.met?.pow ?? 0}.`
     : "It asks for no work.";
-  setText(out, `Delivered as message ${sent.seq}, signed as ${short(client.keys.public)}, ${fmt(took)} in all. ${work}${mine ? " It carries your inbox as reply_to." : ""}`, "is-ok");
+  setText(out, `Delivered as message ${sent.seq}, signed as ${short(client.keys.public)}, ${fmt(took)} in all. ${work}${body.reply_to ? " It carries your inbox as reply_to." : ""}`, "is-ok");
 }, (error) => setText($("send-out"), "Stopped. " + describe(error), "is-bad")));
 
 // ------------------------------------------------- 3. another device: a file --
@@ -938,15 +961,28 @@ $("files-folder").addEventListener("click", async () => {
   }
 });
 
-$("files-copy").addEventListener("click", async () => {
-  try {
-    await navigator.clipboard.writeText(filesClient.keys.public);
-    $("files-copy").textContent = "Copied";
-  } catch {
-    $("files-copy").textContent = "Select it and copy";
-  }
-  setTimeout(() => ($("files-copy").textContent = "Copy key"), 1500);
-});
+// Keep the original value selectable even when the browser denies clipboard access.
+function bindCopy(button, source, reveal) {
+  const label = button.textContent;
+  let reset;
+  button.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(source.textContent);
+      button.textContent = "Copied";
+    } catch {
+      if (reveal) reveal();
+      const range = document.createRange();
+      range.selectNodeContents(source);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      button.textContent = "Copy manually";
+    }
+    clearTimeout(reset);
+    reset = setTimeout(() => (button.textContent = label), 2000);
+  });
+}
+bindCopy($("files-copy"), $("files-mine"));
 
 // ---------------------------------------------------- 3. from your own code --
 
@@ -1109,12 +1145,7 @@ function showPost(state, post) {
     answer.type = "button";
     answer.className = "try-small-button";
     answer.textContent = "Answer";
-    answer.addEventListener("click", () => {
-      $("send-to").value = post.w;
-      if (compact.matches) switchDevice("send");
-      else $("send-to").scrollIntoView({ block: "center" });
-      $("send-text").focus({ preventScroll: true });
-    });
+    answer.addEventListener("click", () => prepareReply(post.w));
     item.append(answer);
   }
   $("earshot-posts").append(item);
@@ -1158,13 +1189,73 @@ async function watchScope(state) {
   }
 }
 
+async function playerInbox(out, client) {
+  if (client && listening() && client !== mine.client) {
+    throw new Error("Your inbox has changed. Choose Play a card to share the new key.");
+  }
+  if (!listening()) {
+    setWaiting(out, "Opening an inbox for replies...");
+    try {
+      await startInbox(client);
+    } catch (error) {
+      throw new Error("Could not open an inbox for replies. " + describe(error));
+    }
+  }
+  $("earshot-player-inbox").hidden = false;
+  return mine.client;
+}
+
+// Show the parsed fields by default. Never reconstruct the original card from them.
+function cardDetails(raw) {
+  const box = raw.closest(".try-snippet");
+  const fields = box.querySelector("dl");
+  const [showFields, showRaw] = box.querySelectorAll("[aria-pressed]");
+  function switchView(asRaw) {
+    fields.hidden = asRaw;
+    raw.hidden = !asRaw;
+    showFields.setAttribute("aria-pressed", String(!asRaw));
+    showRaw.setAttribute("aria-pressed", String(asRaw));
+  }
+  showFields.addEventListener("click", () => switchView(false));
+  showRaw.addEventListener("click", () => switchView(true));
+  bindCopy(box.querySelector(".try-copy"), raw, () => switchView(true));
+
+  return (text, card) => {
+    // Wrap at field boundaries without adding whitespace to the original URI.
+    raw.replaceChildren(...text.split(/(?=[?&])/).map((part) => {
+      const split = part.search(/[\/=]/) + 1;
+      const group = document.createElement("span");
+      const prefix = document.createElement("b");
+      prefix.textContent = part.slice(0, split);
+      group.append(prefix, part.slice(split));
+      return group;
+    }));
+    fields.replaceChildren();
+    const expiry = new Date(card.expires_at * 1000).toISOString().slice(0, 19).replace("T", " ") + " UTC";
+    for (const [field, value] of [
+      ["name", card.name], ["scope", card.address], ["expires", expiry],
+      ["via", card.via?.join(", ")], ["key", card.key],
+    ]) {
+      if (!value) continue;
+      const label = document.createElement("dt");
+      const content = document.createElement("dd");
+      label.textContent = field;
+      content.dataset.field = field;
+      content.textContent = value;
+      fields.append(label, content);
+    }
+    switchView(false);
+  };
+}
+const showSentCard = cardDetails($("earshot-card"));
+const showHeardCard = cardDetails($("earshot-heard-card"));
+
 $("earshot-play").addEventListener("click", exclusive(async () => {
   const out = $("earshot-play-out");
   selectRole("play");
   showBandHelp(false);
-  if (played) played.stop.abort();
-  // The key the card names is the one this tab signs its messages with while an inbox is open.
-  const client = mine && !mine.ended ? mine.client : new Aamio({ keys: Keys.generate() });
+  // The card and the answers sent from this inbox use the same key.
+  const client = await playerInbox(out);
   const scopeKey = randomScopeKey();
   const expires = Math.floor(Date.now() / 1000) + CARD_SECONDS;
   const made = makeCard({ address: scopeAddress(scopeKey), name: "try-aamio", expires, key: client.keys.public });
@@ -1173,8 +1264,10 @@ $("earshot-play").addEventListener("click", exclusive(async () => {
   setWaiting(out, "Turning the card into sound...");
   const sound = await cardSound(made.card, band);
   const state = { client, scopeKey, expires, card: made.card, sound, band, stop: new AbortController(), seen: 0 };
+  if (!listening()) throw new Error("The inbox has ended. Play a new card to open one for replies.");
+  if (played) played.stop.abort();
   played = state;
-  $("earshot-card").textContent = made.card;
+  showSentCard(made.card, readCard(made.card).card);
   $("earshot-sent-details").hidden = false;
   $("earshot-sent-details").open = false;
   $("earshot-posts").replaceChildren();
@@ -1196,6 +1289,9 @@ function canReplay(state) {
 
 $("earshot-again").addEventListener("click", exclusive(async () => {
   const state = played;
+  if (!canReplay(state)) return;
+  // A card can outlive its inbox. Reopen only on a click, with the key on the card.
+  await playerInbox($("earshot-play-out"), state.client);
   if (!canReplay(state)) return;
   const band = $("earshot-band").value;
   if (band !== state.band) {
@@ -1309,14 +1405,13 @@ async function recordCard(out) {
 }
 
 function heardSummary(card) {
-  const parts = [`The card points to the scope ${card.address}.`];
-  if (card.key) parts.push(`It names a key that starts ${card.key.slice(0, 8)}.`);
-  parts.push(card.expires_at * 1000 <= Date.now() ? "Its end has just passed, and it stays usable for two minutes, for clocks that differ."
-    : `It ends at ${new Date(card.expires_at * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}.`);
+  const parts = [];
+  if (card.ended) parts.push("The expiry time has passed. Allow two minutes for differences between clocks.");
   const other = (card.via || []).filter((medium) => medium.split(":")[0] !== "internet");
   if (other.length) parts.push(`It also names ${other.map((medium) => medium.split(":")[0]).join(" and ")}, which this tab cannot use.`);
   parts.push(card.verified ? "It carries a proof that its key made it."
-    : card.key ? "No proof was heard in the band above, so it is unverified." : "It names no key, so it is unverified.");
+    : card.proofUnknown ? "The proof could not be checked, so this card is unverified."
+    : card.key ? "No proof was heard, so this card is unverified." : "It names no key, so it is unverified.");
   return parts.join(" ");
 }
 
@@ -1354,11 +1449,14 @@ $("earshot-open").addEventListener("click", async () => {
   else setText(out, $("recv-state").textContent, "is-bad");
 });
 
-$("earshot-inbox").addEventListener("click", () => {
+function viewInbox() {
   if (compact.matches) switchDevice("inbox");
   else $("recv-out").scrollIntoView({ block: "center", behavior: "instant" });
   $("recv-out").focus({ preventScroll: true });
-});
+}
+
+$("earshot-inbox").addEventListener("click", viewInbox);
+$("earshot-player-inbox").addEventListener("click", viewInbox);
 
 function listenStep(step) {
   $("earshot-heading").textContent = step === "received" ? "Card received" : "Listen for a card";
@@ -1428,7 +1526,7 @@ $("earshot-listen").addEventListener("click", exclusive(async () => {
   if (status !== "verified" && status !== "unverified") throw new Error("What was heard is not a card this page can use.");
   heard = { ...read.card, verified: status === "verified", ended: read.card.expires_at * 1000 <= Date.now(), proofUnknown };
   if (heard.verified && $("earshot-text").value === $("earshot-text").defaultValue) $("earshot-text").value = CONTACT_TEXT;
-  $("earshot-heard-card").textContent = text;
+  showHeardCard(text, heard);
   $("earshot-received-details").open = false;
   $("earshot-summary").textContent = heardSummary(heard);
   updateReplyControls();
