@@ -104,6 +104,12 @@
 .try-dots i:nth-child(3) { animation-delay: .4s; }
 @keyframes try-dot { 0%, 80%, 100% { opacity: .2; } 40% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .try-dots i { animation: none; } }
+#earshot-band { max-width: 320px; }
+.try-earshot-card { display: block; margin-top: 10px; overflow-wrap: anywhere; }
+.try-earshot-card[hidden], .try-earshot-posts[hidden], #earshot-heard[hidden] { display: none; }
+.try-earshot-posts { list-style: none; margin: 12px 0 0; padding: 0; }
+.try-earshot-posts li { display: flex; gap: 12px; align-items: baseline; justify-content: space-between; padding: 8px 0; border-top: 1px solid var(--border); }
+.try-earshot-posts li p { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .try-ask-answer { margin: 12px 0 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
 .try-ask-answer[hidden] { display: none; }
 </style>
@@ -216,6 +222,48 @@
         <button type="button" class="button button-primary" id="send-go" data-exclusive>Send</button>
       </div>
       <p class="try-note" id="send-out" role="status"></p>
+    </div>
+  </div>
+
+  <h3 class="try-code-title" id="earshot">Pair by sound, with Earshot</h3>
+  <p>A card is a short text that points to a scope, a place on the aamio board for one group. Earshot plays it as sound, so a device or an agent in the same room can hear it, post into the scope and be answered. This tab makes the card the <a href="https://aamio.at/docs/addons#card">Earshot add-on</a> plays: the scope's write address, an end one hour away and this tab's public key, in at most 128 bytes. The scope's key stays in this tab.</p>
+  <label for="earshot-band">Band</label>
+  <select id="earshot-band">
+    <option value="audible" selected>Audible, 800 to 3,000 Hz</option>
+    <option value="high">High, 14 to 16.2 kHz</option>
+    <option value="ultrasound">Ultra, 18 to 20.2 kHz</option>
+  </select>
+  <p class="try-hint">The sound hops between frequencies, with error correction and a checksum, which holds up best in a room with echo. High and ultra are hard to hear, and not every speaker or microphone reaches them. A listening tab checks all three bands.</p>
+  <div class="try-grid">
+    <div class="try-card">
+      <h3>Play a card</h3>
+      <p>This tab makes a new scope, plays its card and shows what is posted into it. Answer a post from the send form above.</p>
+      <div class="try-controls">
+        <button type="button" class="button button-primary" id="earshot-play" data-exclusive>Play a card</button>
+        <button type="button" class="try-small-button" id="earshot-again" data-exclusive hidden>Play again</button>
+        <button type="button" class="try-small-button" id="earshot-stop" hidden>Stop</button>
+      </div>
+      <p class="try-note" id="earshot-play-out" role="status"></p>
+      <code class="try-address try-earshot-card" id="earshot-card" hidden></code>
+      <ul class="try-earshot-posts" id="earshot-posts" aria-label="Posts in the scope" hidden></ul>
+    </div>
+    <div class="try-card">
+      <h3>Listen for a card</h3>
+      <p>Press the button, allow the microphone and play the card on the other device. Listening stops a moment after the tones end.</p>
+      <div class="try-controls">
+        <button type="button" class="button button-primary" id="earshot-listen" data-exclusive>Listen for a card</button>
+        <button type="button" class="try-small-button" id="earshot-listen-stop" hidden>Stop and read</button>
+      </div>
+      <p class="try-note" id="earshot-listen-out" role="status"></p>
+      <div id="earshot-heard" hidden>
+        <code class="try-address try-earshot-card" id="earshot-heard-card"></code>
+        <label for="earshot-text">Message into the scope</label>
+        <input type="text" id="earshot-text" value="Hello, I heard your card." maxlength="500" autocomplete="off">
+        <div class="try-controls">
+          <button type="button" class="button button-primary" id="earshot-post" data-exclusive>Post into the scope</button>
+        </div>
+        <p class="try-note" id="earshot-post-out" role="status"></p>
+      </div>
     </div>
   </div>
 
