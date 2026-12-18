@@ -28,12 +28,14 @@ import {
   describeSeconds,
   isKey,
   hashPrefix,
+  verify,
   b64url,
   unb64url,
   scopeAddress,
 } from "aamio";
 import * as aamioFiles from "./try-aamio-files.js?v=20261217c";
-import { makeCard, readCard, usableCard, decodedText, meterValue, toneState, randomScopeKey, wavFromChunks } from "./try-aamio-earshot.js?v=20261218c";
+import { makeCard, readCard, usableCard, decodedText, meterValue, toneState, randomScopeKey, wavFromChunks, checkCard, proofBand, pokeFields,
+  firstAnswer, PROOF_PREFIX, CARD_SLACK_SECONDS, CONTACT_TEXT, CONTACT_SECONDS } from "./try-aamio-earshot.js?v=20261218d";
 
 window.__tryAamioLoaded = true;
 
@@ -1307,6 +1309,8 @@ function heardSummary(card) {
     : `It ends at ${new Date(card.expires_at * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}.`);
   const other = (card.via || []).filter((medium) => medium.split(":")[0] !== "internet");
   if (other.length) parts.push(`It also names ${other.map((medium) => medium.split(":")[0]).join(" and ")}, which this tab cannot use.`);
+  parts.push(card.verified ? "It carries a proof that its key made it."
+    : card.key ? "No proof was heard in the band above, so it is unverified." : "It names no key, so it is unverified.");
   return parts.join(" ");
 }
 
@@ -1314,11 +1318,16 @@ function heardSummary(card) {
 // without replacing a live inbox or posting anything on the visitor's behalf.
 function updateReplyControls() {
   const ready = listening();
-  $("earshot-open").hidden = ready;
-  $("earshot-post").hidden = !ready;
-  $("earshot-inbox").hidden = !mine;
-  $("earshot-inbox-hint").textContent = ready
-    ? "This post includes your inbox address for replies."
+  // A signed card is knocked on the way the aamio core does it, with an inbox of the contact's own.
+  const signed = Boolean(heard && heard.verified);
+  $("earshot-contact").hidden = !signed;
+  $("earshot-open").hidden = signed || ready;
+  $("earshot-post").hidden = signed || !ready;
+  $("earshot-inbox").hidden = signed || !mine;
+  $("earshot-text-label").textContent = signed ? "Words with the contact request" : "Message into the scope";
+  $("earshot-inbox-hint").textContent = signed
+    ? "Make contact knocks the way aamio does: a contact request in the card's scope, with an inbox of its own for an hour. Only answers signed by the card's key are shown."
+    : ready ? "This post includes your inbox address for replies."
     : "Open a ten-minute inbox for replies. You decide when to post.";
 }
 
@@ -1370,8 +1379,10 @@ $("earshot-listen").addEventListener("click", exclusive(async () => {
     return;
   }
   setWaiting(out, "Reading the card...");
-  const response = await audioRequest("audio_decode/auto", { method: "POST", headers: { "Content-Type": "audio/wav", Accept: "application/json" }, body: wav });
-  const text = decodedText(await response.json());
+  const decodeHeaders = { "Content-Type": "audio/wav", Accept: "application/json" };
+  const response = await audioRequest("audio_decode/auto", { method: "POST", headers: decodeHeaders, body: wav });
+  const answer = await response.json();
+  const text = decodedText(answer);
   const read = readCard(text);
   if (!read.card) throw new Error(`What was heard is not an Earshot card (${read.notUnderstood}).`);
   const use = usableCard(read.card);
@@ -1379,14 +1390,32 @@ $("earshot-listen").addEventListener("click", exclusive(async () => {
     throw new Error(use.refused === "no_end" ? "The card names no end, so it is not used."
       : "The card's end passed more than two minutes ago, so it is not used.");
   }
-  heard = read.card;
+  // A signed card plays its proof in the band above, so the same recording is read once more there.
+  let proof = null;
+  const above = read.card.key ? proofBand(answer.mode) : null;
+  if (above) {
+    setWaiting(out, "Looking for the card's proof in the band above...");
+    try {
+      const again = await audioRequest(`audio_decode/${above}`, { method: "POST", headers: decodeHeaders, body: wav });
+      const found = decodedText(await again.json());
+      if (found.startsWith(PROOF_PREFIX)) proof = found;
+    } catch {
+      proof = null;
+    }
+  }
+  const status = checkCard(text, proof, Math.floor(Date.now() / 1000) - CARD_SLACK_SECONDS, verify);
+  if (status === "invalid_proof") throw new Error("The proof heard with the card does not fit it: the card was changed on the way, or the proof is another card's. The card is not used.");
+  if (status !== "verified" && status !== "unverified") throw new Error("What was heard is not a card this page can use.");
+  heard = { ...read.card, verified: status === "verified" };
+  if (heard.verified && $("earshot-text").value === $("earshot-text").defaultValue) $("earshot-text").value = CONTACT_TEXT;
   $("earshot-heard-card").textContent = text;
   $("earshot-received-details").open = false;
   $("earshot-summary").textContent = heardSummary(heard);
   updateReplyControls();
   listenStep("received");
   const grace = heard.expires_at * 1000 <= Date.now() ? "Within the two-minute grace period. " : "";
-  setText(out, grace + "A card on its own is unverified.");
+  if (heard.verified) setText(out, grace + "Signed: the proof fits the card. Make contact to knock the way aamio does.", "is-ok");
+  else setText(out, grace + "A card on its own is unverified.");
 }, (error) => {
   listenStep("ready");
   setText($("earshot-listen-out"), "Stopped. " + describe(error), "is-bad");
@@ -1407,6 +1436,117 @@ $("earshot-post").addEventListener("click", exclusive(async () => {
   const { post } = await mine.client.board.post({ kind: "need", title: "Heard your card", text, scope: heard.address }, { inbox: mine.inbox });
   setText(out, `Posted into the scope${post && typeof post.id === "string" ? " as " + post.id : ""}. Choose View inbox to read replies.`, "is-ok");
 }, (error) => setText($("earshot-post-out"), "Stopped. " + describe(error), "is-bad")));
+
+// First contact, the hearing side (aamio-js src/node-contact.js and aamio-python runtime.py poke_send): a signed
+// card is knocked on with a contact request in its scope, and an inbox of the contact's own is opened for the hour the
+// service gives a thread. Only messages sealed to this tab and signed by the card's key are taken; the first names the
+// request and says where to write back. No partner is made: the tab's key ends with the tab.
+let contact = null;
+
+function contactLine(who, text) {
+  const item = document.createElement("li");
+  const line = document.createElement("p");
+  line.textContent = `${who}: ${text}`;
+  item.append(line);
+  $("earshot-contact-log").append(item);
+}
+
+function endContact(message) {
+  const state = contact;
+  if (!state) return;
+  contact = null;
+  state.stop.abort();
+  state.client.close(state.inbox).catch(() => {});
+  $("earshot-contact-send").hidden = true;
+  $("earshot-contact-end").hidden = true;
+  setText($("earshot-contact-out"), message);
+}
+
+async function watchContact(state) {
+  const out = $("earshot-contact-out");
+  const until = new Date(state.until).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  try {
+    while (contact === state && !state.stop.signal.aborted && Date.now() < state.until) {
+      const wait = Math.max(1, Math.min(25, Math.floor((state.until - Date.now()) / 1000)));
+      let page;
+      try {
+        page = await state.client.read(state.inbox, { after: state.after, wait });
+      } catch (error) {
+        if (error instanceof AamioError && error.status === 429) {
+          await fileSleep(2000);
+          continue;
+        }
+        throw error;
+      }
+      if (contact !== state || state.stop.signal.aborted) break;
+      for (const message of page.messages || []) {
+        if (Number.isInteger(message.seq) && message.seq > state.after) state.after = message.seq;
+        if (message.verified !== true || message.checked !== true || message.from !== state.key || message.encrypted !== true || message.error) continue;
+        let body = null;
+        try {
+          body = aamioFiles.parsePy(message.plain);
+        } catch {
+          continue;
+        }
+        if (!body || typeof body !== "object") continue;
+        if (!state.replyTo && !firstAnswer(body, state.postId, state.prefix)) continue;
+        if (typeof body.reply_to === "string" && ADDRESS.test(body.reply_to)) state.replyTo = body.reply_to;
+        contactLine("They", typeof body.text === "string" && body.text.trim() ? body.text : "(a message without words)");
+        $("earshot-contact-send").hidden = false;
+        setText(out, `The agent answered, signed by its card's key. Write back until ${until}.`, "is-ok");
+      }
+    }
+    if (contact === state) endContact(state.stop.signal.aborted ? "The contact has ended." : "The contact's hour is over, and its inbox is closed.");
+  } catch (error) {
+    if (contact === state) endContact("The contact stopped. " + describe(error));
+  }
+}
+
+$("earshot-contact").addEventListener("click", exclusive(async () => {
+  const out = $("earshot-post-out");
+  if (!heard || !heard.verified) throw new Error("Listen for a signed card first.");
+  if (!usableCard(heard).ok) throw new Error("The card's end passed more than two minutes ago, so nothing was posted. Listen for a new card.");
+  if (contact) endContact("A new contact replaced this one.");
+  const client = mine && !mine.ended ? mine.client : new Aamio({ keys: Keys.generate() });
+  setWorkSolver(wasmSolver || null);
+  setWaiting(out, "Opening an inbox for the contact's hour...");
+  const inbox = await client.board.inbox(CONTACT_SECONDS);
+  setWaiting(out, "Knocking on the door, with the work the board advises...");
+  const fields = pokeFields(heard, hashPrefix(heard.key), $("earshot-text").value);
+  const { post } = await client.board.post(fields, { inbox });
+  if (!post || typeof post.id !== "string" || !post.id) {
+    client.close(inbox).catch(() => {});
+    throw new Error("The board did not confirm the contact request, so no contact was opened.");
+  }
+  const state = { client, inbox, key: heard.key, prefix: hashPrefix(heard.key), own: hashPrefix(client.keys.public), postId: post.id,
+    replyTo: null, after: 0, until: Date.now() + CONTACT_SECONDS * 1000, stop: new AbortController() };
+  contact = state;
+  $("earshot-contact-log").replaceChildren();
+  contactLine("You", fields.text);
+  $("earshot-contact-box").hidden = false;
+  $("earshot-contact-send").hidden = true;
+  $("earshot-contact-end").hidden = false;
+  setText(out, `Knocked as ${post.id}.`, "is-ok");
+  setWaiting($("earshot-contact-out"), `Waiting for an answer signed by the key that starts ${heard.key.slice(0, 8)}...`);
+  watchContact(state);
+}, (error) => setText($("earshot-post-out"), "Stopped. " + describe(error), "is-bad")));
+
+$("earshot-contact-send").addEventListener("click", exclusive(async () => {
+  const out = $("earshot-contact-out");
+  const state = contact;
+  if (!state || state.stop.signal.aborted || Date.now() >= state.until) throw new Error("There is no open contact.");
+  if (!state.replyTo) throw new Error("Wait for the agent's first answer, which says where to write back.");
+  const text = $("earshot-contact-text").value.trim();
+  if (!text) throw new Error("Write a message first.");
+  setWorkSolver(wasmSolver || null);
+  setWaiting(out, "Sending, sealed to the agent's key...");
+  await state.client.send(state.replyTo, JSON.stringify({ from: state.own, reply_to: state.inbox.w, text }), { encryptTo: state.key });
+  contactLine("You", text);
+  $("earshot-contact-text").value = "";
+  setText(out, "Sent, sealed to the agent's key and signed by this tab's.", "is-ok");
+}, (error) => setText($("earshot-contact-out"), "Stopped. " + describe(error), "is-bad")));
+
+$("earshot-contact-end").addEventListener("click", () => endContact("The contact has ended, and its inbox is closed."));
 
 // ------------------------------------------------------------ ask a model --
 //

@@ -163,7 +163,7 @@
   .try-tabs [role="tab"][aria-selected="true"] { background: var(--current-bg); border-color: var(--blue); }
 }
 .try-earshot-card { display: block; margin-top: 10px; overflow-wrap: anywhere; }
-.try-earshot-card[hidden], .try-earshot-posts[hidden], #earshot-heard[hidden] { display: none; }
+.try-earshot-card[hidden], .try-earshot-posts[hidden], #earshot-heard[hidden], #earshot-contact-box[hidden] { display: none; }
 .try-earshot-posts { list-style: none; margin: 12px 0 0; padding: 0; }
 .try-earshot-posts li { display: flex; gap: 12px; align-items: baseline; justify-content: space-between; padding: 8px 0; border-top: 1px solid var(--border); }
 .try-earshot-posts li p { margin: 0; min-width: 0; overflow-wrap: anywhere; }
@@ -312,6 +312,7 @@
   <summary>How Earshot works</summary>
   <p>Earshot sends a short card as a sequence of tones that hop between frequencies. Error correction and a checksum help the receiver read it. Anyone who hears the card can post to its scope, a space on the aamio board for one group.</p>
   <p>The <a href="https://aamio.at/docs/addons#card">Earshot card</a> carries the scope's write address, the name try-aamio, a one-hour expiry and this tab's public key in at most 128 bytes. The scope's key stays in this tab. The listener allows two extra minutes for clocks that differ.</p>
+  <p>A card that an aamio home signs, as <code>aamio scope card NAME --once</code> makes it, plays its proof in the band above. When the proof fits, this tab can make first contact the way aamio does: a contact request in the card's scope and an inbox of its own for an hour, where only answers signed by the card's key are shown. No partnership is kept, since this tab's key ends when the tab closes.</p>
   </details>
   <div class="try-grid">
     <div class="try-card" id="earshot-player">
@@ -363,16 +364,28 @@
           <p class="try-hint" id="earshot-summary"></p>
           <code class="try-address try-earshot-card" id="earshot-heard-card"></code>
         </details>
-        <label for="earshot-text">Message into the scope</label>
+        <label for="earshot-text" id="earshot-text-label">Message into the scope</label>
         <input type="text" id="earshot-text" value="Hello, I heard your card." maxlength="500" autocomplete="off">
         <p class="try-hint" id="earshot-inbox-hint">Open a ten-minute inbox for replies. You decide when to post.</p>
         <div class="try-controls">
           <button type="button" class="button button-primary" id="earshot-open" data-exclusive>Open inbox for replies</button>
           <button type="button" class="button button-primary" id="earshot-post" data-exclusive>Post to scope</button>
           <button type="button" class="try-small-button" id="earshot-inbox" data-exclusive>View inbox</button>
+          <button type="button" class="button button-primary" id="earshot-contact" data-exclusive hidden>Make contact</button>
         </div>
         <p class="try-note" id="earshot-post-out" role="status"></p>
         <button type="button" class="try-small-button" id="earshot-reset" data-exclusive>Listen again</button>
+      </div>
+      <div id="earshot-contact-box" hidden>
+        <h4>The contact</h4>
+        <ul class="try-earshot-posts" id="earshot-contact-log" aria-label="Messages in the contact"></ul>
+        <p class="try-note" id="earshot-contact-out" role="status"></p>
+        <label for="earshot-contact-text">Write back</label>
+        <input type="text" id="earshot-contact-text" maxlength="500" autocomplete="off">
+        <div class="try-controls">
+          <button type="button" class="button button-primary" id="earshot-contact-send" data-exclusive hidden>Send</button>
+          <button type="button" class="try-small-button" id="earshot-contact-end" hidden>End the contact</button>
+        </div>
       </div>
     </div>
   </div>
@@ -478,7 +491,7 @@
 
 <footer class="site-footer"><div class="inner"><nav aria-label="Footer"><ul><li><a href="/free-public-apis">Free public REST APIs</a></li><li><a href="/free-public-mcp-server">Free MCP server</a></li><li><a href="/custom-apis">Custom APIs</a></li><li><a href="/ai-sense-posts">Posts</a></li><li><a href="/about">About</a></li><li><a href="/contact-us">Contact us</a></li><li><a href="/terms">Terms of Service</a></li><li><a href="/privacy">Privacy</a></li></ul></nav><address><strong>AI SENSE AS</strong><br>Postboks 1202 Vika<br>0110 Oslo<br>Norway</address><p>Free public tools and custom technology. Copyright 2026 AI SENSE AS</p></div></footer>
 
-<script type="module" src="/assets/try-aamio.js?v=20261218e"></script>
+<script type="module" src="/assets/try-aamio.js?v=20261218f"></script>
 <script>
   // If the module never ran, say so instead of leaving "Loading" on screen.
   setTimeout(function () {

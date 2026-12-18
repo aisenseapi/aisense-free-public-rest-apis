@@ -9,7 +9,7 @@ const PREFIX = "aamio:scope/";
 const ADDRESS = /^[a-z2-7]{20}$/;
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/;
 const TIME = /^[0-9]{9,11}$/;
-const MEDIUM = /^[a-z][a-z0-9-]{0,31}$/;
+const MEDIUM = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 const WHERE = /^[A-Za-z0-9.:_-]{1,64}$/;
 const SCOPE_KEY = /^[a-z0-9]{26,64}$/;
 const KEY = /^[A-Za-z0-9_-]{43}$/;
@@ -98,11 +98,102 @@ export function readCard(text) {
       if (!media) return { notUnderstood: "invalid_via" };
       card.via = media;
     } else {
-      if (!canonicalKey(value)) return { notUnderstood: "invalid_key" };
+      if (SCOPE_KEY.test(value) || !canonicalKey(value)) return { notUnderstood: "invalid_key" };
       card.key = value;
     }
   }
   return { card };
+}
+
+// A signed card's proof (https://aamio.at/docs/addons#card and aamio-js src/node-cards.js): aamio:card-proof/1/ and the
+// 86 characters of canonical base64url of an Ed25519 signature by the card's k over "aamio:card-proof/1", a zero byte
+// and the card. It plays in the band above the card's, so a card in ultrasound is never signed.
+export const PROOF_PREFIX = "aamio:card-proof/1/";
+const PROOF_INPUT = "aamio:card-proof/1\u0000";
+const SIGNATURE = /^[A-Za-z0-9_-]{86}$/;
+const PRINTABLE = /^[ -~]+$/;
+const hex = (text) => Uint8Array.from(text.match(/../g), (pair) => parseInt(pair, 16));
+const hexOf = (bytes) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+// The group order L and the field prime p, little endian, and the encodings of points of small order with bit 255
+// cleared: the checks libsodium makes before it verifies, which the reference makes too.
+const L_LE = hex("edd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010");
+const P_LE = hex("edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f");
+const SMALL_ORDER = [
+  "0000000000000000000000000000000000000000000000000000000000000000",
+  "0100000000000000000000000000000000000000000000000000000000000000",
+  "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+  "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+  "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+  "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+  "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+];
+
+function bytesOf(text) {
+  try {
+    const padded = text.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(text.length / 4) * 4, "=");
+    return Uint8Array.from(atob(padded), (character) => character.charCodeAt(0));
+  } catch {
+    return null;
+  }
+}
+const textOf = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+
+function below(a, b) {
+  for (let i = 31; i >= 0; i--) if (a[i] !== b[i]) return a[i] < b[i];
+  return false;
+}
+function smallOrder(encoded) {
+  const masked = Uint8Array.from(encoded);
+  masked[31] &= 0x7f;
+  return SMALL_ORDER.includes(hexOf(masked));
+}
+
+// The band a signed card's proof plays in, or null for a card in ultrasound.
+export function proofBand(cardBand) {
+  return { audible: "high", high: "ultrasound" }[cardBand] || null;
+}
+
+// What a card and the proof beside it are, the first that applies: invalid_card, unverified (no proof),
+// invalid_proof, expired (now at or past t), verified. verify(key, text, signature) is the Ed25519 check,
+// with base64url key and signature, as the aamio client's verify takes them.
+export function checkCard(text, proof, now, verify) {
+  if (typeof text !== "string" || text.length > CARD_MAX_BYTES || !PRINTABLE.test(text)) return "invalid_card";
+  const { card } = readCard(text);
+  if (!card) return "invalid_card";
+  if (proof === null || proof === undefined) return "unverified";
+  if (card.key === undefined || typeof proof !== "string" || proof.length !== 105 || !proof.startsWith(PROOF_PREFIX)) return "invalid_proof";
+  const encoded = proof.slice(PROOF_PREFIX.length);
+  const signature = SIGNATURE.test(encoded) ? bytesOf(encoded) : null;
+  if (!signature || signature.length !== 64 || textOf(signature) !== encoded) return "invalid_proof";
+  const key = bytesOf(card.key);
+  const masked = Uint8Array.from(key);
+  masked[31] &= 0x7f;
+  if (!below(masked, P_LE) || smallOrder(key) || !below(signature.subarray(32), L_LE) || smallOrder(signature.subarray(0, 32))) return "invalid_proof";
+  let fits = false;
+  try {
+    fits = verify(card.key, PROOF_INPUT + text, encoded) === true;
+  } catch {
+    fits = false;
+  }
+  if (!fits) return "invalid_proof";
+  if (now !== null && card.expires_at !== null && now >= card.expires_at) return "expired";
+  return "verified";
+}
+
+// The poke a verified card is knocked on with, as the aamio core sends it: a need in the card's scope, tagged
+// poke. and the first 8 hex of SHA-256 over the card key's bytes, with the core's words unless others are given.
+export const CONTACT_TITLE = "Contact request";
+export const CONTACT_TEXT = "I would like to get in touch.";
+export const CONTACT_SECONDS = 3600;
+export function pokeFields(card, prefix, text = "") {
+  return { kind: "need", title: CONTACT_TITLE, text: text.trim() || CONTACT_TEXT, tags: ["poke." + prefix], scope: card.address };
+}
+
+// The door owner's first answer to the poke: sealed to this tab, signed by the card's key, naming the poke, the
+// address to write back to and the owner's prefix. Later messages may move the address on.
+export function firstAnswer(body, postId, prefix) {
+  return Boolean(body && typeof body === "object" && body.post === postId && typeof body.reply_to === "string"
+    && ADDRESS.test(body.reply_to) && body.from === prefix);
 }
 
 // Whether a heard card may be used: Earshot's listener needs an end and refuses a card past it, with
