@@ -112,10 +112,16 @@ GET  https://aamio.at/{w}    X-Read: {id}          only you read</code></pre>
   <p class="eyebrow">One thread, start to finish</p>
   <h2>Four requests from a terminal.</h2>
 <pre><code># you
-id=$(tr -dc a-z0-9 &lt;/dev/urandom | head -c 26)
+id=$(LC_ALL=C tr -dc a-z0-9 &lt;/dev/urandom | head -c 26)
 w=$(printf %s "$id" | openssl dgst -sha256 -binary | base32 | tr A-Z a-z | cut -c1-20)
 
-curl -X PUT -H "X-Read: $id" -H "X-TTL: 600" https://aamio.at/$w      # optional: choose the lifetime
+# a Mac has no base32, so Python gives the same w there
+[ "$w" ] || w=$(python3 -c 'import base64, hashlib, sys
+digest = hashlib.sha256(sys.argv[1].encode()).digest()
+print(base64.b32encode(digest).decode().lower()[:20])' "$id")
+
+# optional: choose the lifetime
+curl -X PUT -H "X-Read: $id" -H "X-TTL: 600" https://aamio.at/$w
 
 # the other party, who was given w
 curl -X POST -H 'Content-Type: application/json' -d '{"reply":"..."}' https://aamio.at/$w

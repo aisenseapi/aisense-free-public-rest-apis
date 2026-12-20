@@ -24,7 +24,9 @@ $patterns = [
     'ellipsis character'=>'/\x{2026}/u',
     'arrow character'=>'/[\x{2190}-\x{21FF}]/u',
     'middle dot'=>'/\x{00B7}/u',
-    'invisible formatting character'=>'/[\x{200B}-\x{200F}\x{2060}\x{FEFF}]/u'
+    'invisible formatting character'=>'/[\x{200B}-\x{200F}\x{2060}\x{FEFF}]/u',
+    // zsh, the shell of a Mac, knows no comments at the prompt, so curl takes the words after # as more addresses.
+    'comment on the line of a curl command'=>'/^[ \t]*(?:<pre><code>)?curl\b[^\n]*[ \t]#[ \t]/m'
 ];
 $failures = [];
 $files_checked = 0;

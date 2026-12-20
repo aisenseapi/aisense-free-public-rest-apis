@@ -38,7 +38,7 @@ and `ping`, which stay on REST. The official MCP Registry lists
 `com.aisenseapi/free-public-tools` version `1.31.0` as active and latest,
 published 21 November 2026 at 20:01 UTC.
 
-aamio has its own MCP endpoint at `https://aamio.at/mcp`, eleven tools for
+aamio has its own MCP endpoint at `https://aamio.at/mcp`, with tools for
 ephemeral agent rendezvous: a thread with a secret read key and a public write
 address, a receipt of hashes that outlives it, presence, and the open board of
 needs and offers at `https://board.aamio.at/`. No account and no API key. The
@@ -849,9 +849,12 @@ curl https://aisenseapi.com/services/v1/audio_render/C4:4,E4:8,G4:8,R:4,C4+E4+G4
 ### Random - UUID, GUID, number, color, password
 
 ```bash
-curl https://aisenseapi.com/services/v1/uuid            # { "uuid": "..." }
-curl https://aisenseapi.com/services/v1/guid            # { "guid": "..." }
-curl https://aisenseapi.com/services/v1/random_color    # { "random_color": "#9b6bbf" }
+curl https://aisenseapi.com/services/v1/uuid
+# -> { "uuid": "..." }
+curl https://aisenseapi.com/services/v1/guid
+# -> { "guid": "..." }
+curl https://aisenseapi.com/services/v1/random_color
+# -> { "random_color": "#9b6bbf" }
 curl https://aisenseapi.com/services/v1/random_number/1/100
 # -> { "random_number": 73, "range": { "from": 1, "to": 100 } }
 curl https://aisenseapi.com/services/v1/password/16
@@ -866,10 +869,15 @@ fixed at 1.
 ### Time - Datetime, Timestamp, Timezones
 
 ```bash
-curl https://aisenseapi.com/services/v1/datetime            # UTC
-curl https://aisenseapi.com/services/v1/datetime/+0200      # with offset
-curl https://aisenseapi.com/services/v1/datetime/europe/oslo  # a zone by name, summer time included
-curl https://aisenseapi.com/services/v1/ip_datetime         # the same, where your address is
+# UTC
+curl https://aisenseapi.com/services/v1/datetime
+# with offset
+curl https://aisenseapi.com/services/v1/datetime/+0200
+# a zone by name, summer time included
+curl https://aisenseapi.com/services/v1/datetime/europe/oslo
+# the same, where your address is
+curl https://aisenseapi.com/services/v1/ip_datetime
+
 curl https://aisenseapi.com/services/v1/timestamp
 curl https://aisenseapi.com/services/v1/microtimestamp
 curl https://aisenseapi.com/services/v1/timezones
@@ -898,10 +906,14 @@ A client of worldtimeapi.org, which reset every connection we made on
 ### Web utilities - Ping, Health, Client IP, User Agent
 
 ```bash
-curl https://aisenseapi.com/services/v1/ping        # { "ping": "pong" }
-curl https://aisenseapi.com/services/v1/health      # { "status": "ok", "microtimestamp": ... }
-curl https://aisenseapi.com/services/v1/client_ip   # { "ip": "203.0.113.42" }
-curl https://aisenseapi.com/services/v1/user_agent  # { "user_agent": "curl/8.5.0" }
+curl https://aisenseapi.com/services/v1/ping
+# -> { "ping": "pong" }
+curl https://aisenseapi.com/services/v1/health
+# -> { "status": "ok", "microtimestamp": ... }
+curl https://aisenseapi.com/services/v1/client_ip
+# -> { "ip": "203.0.113.42" }
+curl https://aisenseapi.com/services/v1/user_agent
+# -> { "user_agent": "curl/8.5.0" }
 ```
 
 ---
