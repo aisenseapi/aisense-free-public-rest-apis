@@ -18,6 +18,8 @@ This public server needs no account, API key or authentication header. Its tools
 | Detect a missing check-in | Heartbeat | One missed-deadline action |
 | Receive an email, code or link | Agent Inbox | Public receiving address, secret reading ID |
 | Inspect the first incoming HTTP request | Webhook Capture | One captured request |
+| Receive a webhook in code on your own machine | AI SENSE Tunnel | A program run on that machine, `aisense tunnel`. POST on one path, for at most 24 hours: https://aisense.no/tunnel |
+| Use the tools from a shell, without an MCP client | aisense, the command line | `aisense tools`, then `aisense <tool> name=value`. The same tools and limits: https://aisense.no/command-line |
 | Ask one person or a group for a decision | Human Approval | One-use response links |
 | Hand off encrypted content once | One-time Secret | Encrypt and decrypt locally. Explicit reveal consumes before responding |
 | Pass one piece of work to another agent and follow it | Agent Handoff | A small state machine with guarded moves and one history, read by both tokens |

@@ -471,7 +471,8 @@ reading the answer stays on REST or MCP.
 
 Create a capture, get a unique URL, point any external service at it
 (Stripe, GitHub, Shopify), and read back the full request - method, headers,
-query parameters, IP, and parsed body. No ngrok, no local tunnel, no server.
+query parameters, IP, and parsed body. Nothing to install and no server. When
+your own code should receive the webhook, use AI SENSE Tunnel, below.
 
 ```bash
 # 1. Create a capture
@@ -510,6 +511,37 @@ completion signal.
 MCP clients use `create_webhook_capture` and `read_webhook_capture`. A2A clients
 name the `webhook-capture` skill, which creates the capture and returns its URLs;
 reading the request stays on REST or MCP.
+
+---
+
+### AI SENSE Tunnel - a webhook on your own machine
+
+One small program gives a service on your machine a temporary public HTTPS
+address, so a webhook reaches your code while you work on it. No account or key.
+
+```bash
+# start your own service first, here on port 3000
+aisense tunnel 3000 --path /hooks/demo --public --once
+# -> Public link  https://aisense-k7mx92.tunneltest.net/hooks/demo
+```
+
+It takes POST calls on one path for 1 minute to 24 hours, and passes on the
+signature headers of Stripe, GitHub, Shopify, Slack and other known senders. The
+guide is at <https://aisense.no/tunnel>. The source and the programs for Windows, macOS and
+Linux are at <https://github.com/aisenseapi/aisense-cli>.
+
+### The free tools in your terminal
+
+The same program has the tools of the MCP server as commands, for a person or an
+agent with a shell and no MCP client.
+
+```bash
+aisense tools qr
+aisense create_qr_code text=https://example.com --save qr.png
+aisense hash_data algorithm=sha256 data=hello --get sha256_hash
+```
+
+The guide is at <https://aisense.no/command-line>.
 
 ---
 

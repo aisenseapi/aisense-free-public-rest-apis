@@ -53,6 +53,7 @@ API_GROUPS = [
         ('/free-public-api-heartbeat-api-endpoint', 'Heartbeat'),
         ('/free-public-api-lease-api-endpoint', 'Lease'),
         ('/free-public-api-webhook-capture-api-endpoint', 'Webhook capture'),
+        ('/tunnel', 'Webhook tunnel'),
         ('/free-public-api-webhook-action-api-endpoint', 'Webhook action'),
         ('/free-public-api-webhook-schedule-api-endpoint', 'Webhook schedule'),
         ('/free-public-api-dns-name-api-endpoint', 'Temporary DNS names'),
@@ -203,11 +204,13 @@ SERVICE_LINKS = [
 MCP_LINKS = [
     ('/free-public-mcp-server', 'MCP server'),
     ('/free-public-a2a-agent-endpoint', 'Agent2Agent (A2A)'),
+    ('/command-line', 'Command line'),
 ]
 
 # Pages whose current top-level item is set here rather than kept from the page.
 CURRENT_OVERRIDES = {
     'free-public-a2a-agent-endpoint.html': '/free-public-mcp-server',
+    'command-line.html': '/free-public-mcp-server',
 }
 
 HEADER_RE = re.compile(r'<header class="site-header">.*?</header>', re.S)
