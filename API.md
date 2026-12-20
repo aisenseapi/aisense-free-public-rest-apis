@@ -2564,7 +2564,7 @@ timestamp. Add `every` from 60 to 86400 seconds for a recurring job.
 
 The horizon is **one minute to 24 hours** - this is a 24-hour service, and the
 scheduler is no exception. The result stays readable for 24 hours after the
-final attempt.
+job has ended. After that the schedule ID answers 404.
 
 Validation accepts anything from 5 seconds out, but that is the input check, not
 the resolution. Delivery runs once a minute, so a job fires at the next whole
@@ -2610,7 +2610,9 @@ is 0 to 25.
 }
 ```
 
-One-shot status may be `scheduled`, `retry`, `fired`, `failed` or `cancelled`.
+One-shot status may be `scheduled`, `retry`, `fired`, `failed`, `blocked` or
+`cancelled`. `blocked` means that the host no longer resolves to a public address
+when a delivery is due, or that the creator address has used its delivery attempts.
 `fired` means the target answered with some HTTP status, recorded in
 `http_status`. It does not mean that the target returned 2xx.
 **`fired` means a delivery was attempted, not that it succeeded** - a target that
@@ -2618,8 +2620,12 @@ answers 500 is still `fired` with `http_status: 500`.
 
 A recurring job stays on its original time grid. Missed slots are counted and
 skipped rather than delivered late. It normally ends as `completed` after its
-fixed 24-hour window. Three consecutive transport failures stop it. A creator
-address can cause at most 1440 delivery attempts per 24 hours.
+fixed 24-hour window. Three consecutive transport failures stop it, and it can
+become `blocked` or `cancelled` like a one-shot job. A creator address can cause
+at most 1440 delivery attempts per 24 hours.
+
+Each delivery waits up to 10 seconds for an answer. When a host gives none, its
+other due jobs wait for the next minute.
 
 The target must be an `http`/`https` URL on port 80 or 443 with a host name that
 resolves to a **public** address. A URL with an IP address is refused. Private, loopback, link-local and reserved ranges are

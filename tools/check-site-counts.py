@@ -63,6 +63,10 @@ nav = text(ROOT / "tools/site_nav.py")
 menu = re.findall(r"\('/aisense-aiq-versions#([a-z]{3})'", nav)
 boxes = re.findall(r'<details class="aiq-version" id="([a-z]{3})"', text(ROOT / "web/aisense-aiq-versions.html"))
 check(len(menu) >= 5 and len(menu) == len(set(menu)), "site menu: AIQ versions listed once each")
+# Versions are named in the order they came, so the last name is the newest. An example answer said "dar" through six later ones.
+for path in PUBLIC:
+    for named in re.findall(r'"newest":\s*"([a-z]{3})"', html.unescape(text(path))):
+        check(named == max(menu), path.name + ": the example answer names " + named + " as the newest AIQ version, and it is " + max(menu))
 check(sorted(menu) == sorted(boxes), "versions page: one box per menu entry, " + ", ".join(menu) + " in the menu and " + ", ".join(boxes) + " on the page")
 count = len(menu)
 word = WORDS.get(count)
