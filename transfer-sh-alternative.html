@@ -50,8 +50,8 @@ url=$(printf '%s' "$answer" | jq -r .storage_url)
 sha=$(printf '%s' "$answer" | jq -r .sha256_hash)
 echo "Fetch once: $url (sha256 $sha)"
 
-# the recipient
-curl -s -D - -o build.log "$url" | grep -i downloads-left   # Downloads-Left: 0
+# the recipient, whose answer says Downloads-Left: 0
+curl -s -D - -o build.log "$url" | grep -i downloads-left
 sha256sum build.log</code></pre><p>The same in Python, with the hash check on the receiving side:</p><pre><code>import hashlib, requests
 
 BASE = "https://aisenseapi.com/services/v1/storage"
