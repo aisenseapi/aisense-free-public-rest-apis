@@ -19,6 +19,8 @@ let holdAamio = false;
 let earshotMock = false;
 const earshotSeen = { encode: null, decodeBytes: 0 };
 let replyInbox, posted, openCount, answer, answerKey, rejectOpen, expireInbox, lastTtl, lastExpire, inboxSeconds = null;
+// The writers each inbox was opened for, as the board looks them up before it takes a post.
+const inboxAllow = {};
 const base32 = (bytes) => {
   const alphabet = 'abcdefghijklmnopqrstuvwxyz234567';
   let bits = 0; let value = 0; let out = '';
@@ -94,7 +96,8 @@ async function earshotRoute(route, url) {
       openCount++;
       lastTtl = request.headers()['x-ttl'];
       lastExpire = Math.floor(Date.now() / 1000) + (inboxSeconds ?? Number(lastTtl || 600));
-      return json({ expire_at: lastExpire, allow: request.headers()['x-allow']?.split(',') || [] }, 201);
+      inboxAllow[replyInbox] = request.headers()['x-allow']?.split(',') || [];
+      return json({ expire_at: lastExpire, allow: inboxAllow[replyInbox] }, 201);
     }
     if (url.pathname === '/bcdefghijklmnopqrstu/gate') return json({});
     if (url.pathname === '/bcdefghijklmnopqrstu' && request.method() === 'POST') {
@@ -112,7 +115,10 @@ async function earshotRoute(route, url) {
   }
   if (url.href === 'https://board.aamio.at/.well-known/aamio-board.json') return json({});
   if (url.href === 'https://board.aamio.at/' && request.method() === 'POST') {
-    posted = request.postDataJSON();
+    // As the board does: an inbox that names its writers cannot take answers from those who read the post.
+    const body = request.postDataJSON();
+    if (inboxAllow[body.w]?.length && !inboxAllow[body.w].includes('*')) return json({ error: 'The reply address only accepts 1 named key, so nobody who reads this post could answer it. A board post is an invitation to strangers. Open the inbox with X-Allow: * instead.' }, 409);
+    posted = body;
     return json({ id: 'abcdefghijklmnopqrst' }, 201);
   }
   if (url.href === 'https://aisenseapi.com/services/v1/audio_encode') {

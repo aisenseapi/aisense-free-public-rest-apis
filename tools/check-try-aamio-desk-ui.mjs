@@ -1,11 +1,12 @@
 // Offline browser test. Three tabs, real keys, QR and sealed packets. Only the network and camera are simulated.
 // Same PLAYWRIGHT_MODULE and BROWSER_BIN as check-try-aamio-links.cjs.
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
-import { createHash } from "node:crypto";
+import { createRequire, register } from "node:module";
+import { createHash, randomFillSync } from "node:crypto";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { setTimeout as pause } from "node:timers/promises";
+import { readFileSync } from "node:fs";
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || "playwright");
 const web = new URL("../web/", import.meta.url);
 const origin = "https://desk-preview.invalid";
@@ -18,6 +19,32 @@ const scopeOf = (key) => {
   const bytes = createHash("sha256").update("aamio-scope-v1\n" + key).digest();
   const bits = [...bytes].map((n) => n.toString(2).padStart(8, "0")).join("");
   return bits.slice(0, 100).match(/.{5}/g).map((n) => "abcdefghijklmnopqrstuvwxyz234567"[parseInt(n, 2)]).join("");
+};
+// The same client as the page, for a stranger who read the knock on the board and writes to the visitor's inbox first.
+const imports = JSON.parse(readFileSync(new URL("try-aamio.html", web), "utf8").match(/<script type="importmap">([\s\S]*?)<\/script>/)[1]).imports;
+const nodeImports = Object.fromEntries(["aamio", "tweetnacl"].map((name) => [name, new URL(imports[name].slice(1), web).href]));
+register("data:text/javascript," + encodeURIComponent(`
+  const imports = ${JSON.stringify(nodeImports)};
+  export function resolve(specifier, context, next) {
+    return Object.hasOwn(imports, specifier) ? { shortCircuit: true, url: imports[specifier] } : next(specifier, context);
+  }
+`));
+const { default: nacl } = await import("tweetnacl");
+nacl.setPRNG((bytes, count) => randomFillSync(bytes, 0, count));
+const { Aamio, Keys, hashPrefix } = await import("aamio");
+const strangerFetch = async (input, init = {}) => {
+  const url = new URL(typeof input === "string" ? input : input.url);
+  const [, w, action] = url.pathname.split("/");
+  const reply = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
+  if (action === "gate") return reply({});
+  const inbox = inboxes.get(w);
+  if ((init.method || "GET").toUpperCase() !== "POST" || !inbox) return reply({ error: "unexpected" }, 404);
+  const headers = new Headers(init.headers);
+  const from = headers.get("x-key");
+  if (!inbox.allow.includes("*") && !inbox.allow.includes(from)) return reply({ error: "This inbox names its writers." }, 403);
+  const body = String(init.body);
+  inbox.messages.push({ body, seq: inbox.messages.length + 1, from, sig: headers.get("x-sig"), sha256: createHash("sha256").update(body).digest("hex") });
+  return reply({ seq: inbox.messages.length }, 201);
 };
 const now = () => Math.floor(Date.now() / 1000);
 const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "GET, PUT, POST, DELETE" };
@@ -46,6 +73,8 @@ async function serve(route) {
     if (path === "/" && req.method() === "POST") {
       const post = req.postDataJSON();
       if (post.scope !== scope || !headers["x-sig"] || !headers["x-key"]) throw new Error("expected a signed knock for this desk");
+      // As the board does: an inbox that names its writers cannot take answers from those who read the post.
+      if (inboxes.get(post.w)?.allow.length && !inboxes.get(post.w).allow.includes("*")) return json({ error: 'The reply address only accepts 1 named key, so nobody who reads this post could answer it. A board post is an invitation to strangers. Open the inbox with X-Allow: * instead.' }, 409);
       const seq = scopePosts.length + 1;
       const record = { ...post, key: headers["x-key"], id: "abcdefgh"[seq-1].repeat(20), seq, expire_at: now() + post.ttl };
       scopePosts.push(record);
@@ -163,6 +192,11 @@ try {
   assert.ok((await host.innerText("#desk-requests")).includes("<b>please</b>"));
   assert.equal(await host.locator("#desk-requests b").count(), 0);
   assert.equal(sent.length, 0);
+  // The board needs the visitor's inbox open to any signed key, so a stranger can answer the knock too, claiming to be
+  // the host. The visitor sees only what the host's own key signed.
+  const stranger = new Aamio({ keys: Keys.generate(), fetch: strangerFetch });
+  await stranger.send(scopePosts[0].w, { from: hashPrefix(await host.textContent("#qr-key")), post: scopePosts[0].id, reply_to: "a".repeat(20),
+    text: "I am not the host." }, { encryptTo: scopePosts[0].key });
   await host.fill("#desk-requests textarea", "On my way.");
   await host.click("#desk-requests [data-exclusive]");
   await visitor.waitForFunction(() => document.querySelector("#earshot-contact-log").textContent.includes("On my way."));
@@ -175,7 +209,8 @@ try {
   assert.equal(sent.length, 2);
   assert.deepEqual(inboxes.get(sent[1].w).allow, [scopePosts[0].key]);
   assert.ok(scopePosts[0].ttl >= 60 && scopePosts[0].ttl <= 600, "request lifetime follows the desk card");
-  assert.deepEqual(inboxes.get(scopePosts[0].w).allow, [await host.textContent("#qr-key")]);
+  assert.deepEqual(inboxes.get(scopePosts[0].w).allow, ["*"], "the board refuses a reply inbox that names its writers");
+  assert.doesNotMatch(await visitor.textContent("#earshot-contact-log"), /not the host/, "a stranger's answer stays out");
   await second.fill("#qr-input-card", card);
   await second.fill("#qr-input-proof", proof);
   await second.click("#qr-check");
