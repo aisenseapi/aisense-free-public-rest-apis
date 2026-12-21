@@ -306,6 +306,13 @@ html { scroll-behavior: auto; }
 #ask-partner, #ask-custom, #poke-panel, #poke-panel .try-controls { margin: 10px 0 16px; }
 #poke-panel { scroll-margin-top: calc(var(--device-top, 68px) + 18px); }
 #poke-panel > summary { min-height: 30px; padding: 4px 0; }
+#poke-compose { scroll-margin-top: calc(var(--device-top, 68px) + 12px); }
+/* A link moves the focus to the heading for a screen reader. It is not something to press, so it gets no frame. */
+#poke-compose:focus { outline: none; }
+#poke-review .try-key { margin: 6px 0; padding: 8px 12px; }
+#poke-review .try-hint { margin: 0; }
+#poke-review .try-small-button { min-height: 36px; }
+#poke-form .try-hint { margin: 8px 0; }
 #ask-partner { width: 100%; }
 #poke-list { margin: 0; padding: 0; list-style: none; }
 #poke-list li { padding: 12px 0 16px; border-top: 1px solid var(--border); }
@@ -482,10 +489,17 @@ html { scroll-behavior: auto; }
         <div data-talk="poke-in"></div>
       </div>
       <div>
-        <h3>Send a poke</h3>
+        <h3 id="poke-compose" tabindex="-1">Send a poke</h3>
         <div id="poke-form">
-          <label for="poke-target">Their contact link or public key</label>
-          <input type="text" id="poke-target" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="https://poke.aamio.at/..." data-exclusive>
+          <div id="poke-manual">
+            <label for="poke-target">Their contact link or public key</label>
+            <input type="text" id="poke-target" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="https://poke.aamio.at/..." data-exclusive>
+          </div>
+          <div id="poke-review" hidden>
+            <p class="try-hint">Compare this public key with the one on the other device.</p>
+            <code class="try-address try-key" id="poke-key" dir="ltr"></code>
+            <button type="button" class="try-small-button" id="poke-change" data-exclusive>Change recipient</button>
+          </div>
           <p class="try-hint">The public board will show <q>I would like to get in touch.</q> with their key prefix, your public key and your inbox address for up to ten minutes. Anyone can write to that inbox. A new one opens if needed.</p>
           <label class="try-check"><input type="checkbox" id="poke-consent" autocomplete="off" data-exclusive> I checked the key and agree to share these details publicly.</label>
           <div class="try-controls">
@@ -556,6 +570,11 @@ html { scroll-behavior: auto; }
           <button type="button" class="try-small-button" id="earshot-again" data-exclusive hidden>Play again</button>
           <button type="button" class="try-small-button" id="earshot-stop" hidden>Stop</button>
         </div>
+        <details>
+          <summary>Use a Cardputer ADV or Zero</summary>
+          <p class="try-hint">Start listening for a contact on the device. AI SENSE encodes this tab's public key and inbox write address as sound. Anyone who hears it can write to you. Keep this tab open for replies.</p>
+          <button type="button" class="try-small-button" id="earshot-device-play" data-exclusive>Play signed CZ01 contact</button>
+        </details>
       </details>
       <p class="try-note" id="earshot-play-out" role="status"></p>
       <div data-talk="play"></div>
@@ -575,7 +594,7 @@ html { scroll-behavior: auto; }
     <div class="try-card" id="earshot-receiver">
       <h3 id="earshot-heading">Listen for a card</h3>
       <div id="earshot-setup">
-      <p>Listen here first, then play a card on the other device. All three bands are detected automatically.</p>
+      <p>Listen here first, then play a card or a signed CZ01 contact on a Cardputer ADV or Zero. All three bands are detected automatically.</p>
       <p class="try-hint">AI SENSE decodes up to 40 seconds of audio over HTTPS and discards it. Cancel before the tones end to discard it without sending.</p>
       </div>
       <div class="try-controls">
@@ -593,6 +612,13 @@ html { scroll-behavior: auto; }
       <div data-talk="listen"></div>
       <div data-contact="sound"></div>
       <div id="earshot-heard" hidden>
+        <div id="device-check" hidden>
+          <p>Compare this public key with the one on the device. A valid signature does not identify its owner.</p>
+          <code id="device-owner" class="try-address try-key"></code>
+          <div class="try-controls">
+            <button id="device-write" type="button" class="button button-primary" data-exclusive>I checked the key. Write privately</button>
+          </div>
+        </div>
         <details id="earshot-received-details">
           <summary>Card details</summary>
           <p class="try-hint" id="earshot-summary"></p>
@@ -616,9 +642,9 @@ html { scroll-behavior: auto; }
   <p>Two codes make one introduction. The card says where to knock, and the proof shows that the holder of its key signed that exact card.</p>
   <div class="try-grid try-desk-grid">
     <div class="try-card" id="qr-read">
-      <h3>Read a signed card</h3>
+      <h3>Read a signed card or a poke link</h3>
       <div id="qr-start">
-        <p class="try-hint">Point at one code at a time, in either order. Frames stay in this tab. The camera stops after both codes or 45 seconds.</p>
+        <p class="try-hint">Scan a Cardputer poke link to review a public invitation, or scan a signed card and its proof in either order. Frames stay in this tab. The camera stops after a link, both codes or 45 seconds.</p>
         <div class="try-controls">
           <button type="button" class="button button-primary" id="qr-camera">Start camera</button>
           <button type="button" class="try-small-button" id="qr-cancel" hidden>Stop camera</button>
@@ -636,13 +662,13 @@ html { scroll-behavior: auto; }
         <div data-contact="qr"></div>
       </div>
       <details id="qr-paste">
-        <summary>No camera? Paste the two codes</summary>
-        <p class="try-hint">A signed card can be copied, so the key says whose it is. The card needs an expiry time at least a minute ahead and an internet route.</p>
-        <label class="try-inbox-label" for="qr-input-card">Card</label>
+        <summary>No camera? Paste a poke link or the two codes</summary>
+        <p class="try-hint">For a poke link, leave Proof empty. Compare keys with the owner, since a code can be copied. The card needs an expiry time at least a minute ahead and an internet route.</p>
+        <label class="try-inbox-label" for="qr-input-card">Card or poke link</label>
         <textarea class="try-inbox-text" id="qr-input-card" rows="3" maxlength="128" autocomplete="off" spellcheck="false" placeholder="aamio:scope/..."></textarea>
         <label class="try-inbox-label" for="qr-input-proof">Proof</label>
         <textarea class="try-inbox-text" id="qr-input-proof" rows="3" maxlength="105" autocomplete="off" spellcheck="false" placeholder="aamio:card-proof/1/..."></textarea>
-        <div class="try-controls"><button type="button" class="try-small-button" id="qr-check">Check signature</button></div>
+        <div class="try-controls"><button type="button" class="try-small-button" id="qr-check">Check codes or review link</button></div>
       </details>
       <button type="button" class="try-small-button" id="qr-again" hidden>Read another card</button>
     </div>
@@ -856,7 +882,7 @@ html { scroll-behavior: auto; }
 <div class="try-notices" id="try-notices" aria-live="polite"></div>
 <footer class="site-footer"><div class="inner"><nav aria-label="Footer"><ul><li><a href="/free-public-apis">Free public REST APIs</a></li><li><a href="/free-public-mcp-server">Free MCP server</a></li><li><a href="/custom-apis">Custom APIs</a></li><li><a href="/ai-sense-posts">Posts</a></li><li><a href="/about">About</a></li><li><a href="/contact-us">Contact us</a></li><li><a href="/terms">Terms of Service</a></li><li><a href="/privacy">Privacy</a></li></ul></nav><address><strong>AI SENSE AS</strong><br>Postboks 1202 Vika<br>0110 Oslo<br>Norway</address><p>Free public tools and custom technology. Copyright 2026 AI SENSE AS</p></div></footer>
 
-<script type="module" src="/assets/try-aamio.js?v=20261221d"></script>
+<script type="module" src="/assets/try-aamio.js?v=20261221f"></script>
 <script>
   // If the module never ran, say so instead of leaving "Loading" on screen.
   setTimeout(function () {

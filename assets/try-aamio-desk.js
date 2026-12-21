@@ -2,7 +2,7 @@
 // The board sees the scope read key in POST /find and the visitor's introduction.
 // Only write addresses and public keys go on cards and in the sealed replies.
 import { hashPrefix, isKey, scopeAddress, verify } from "aamio";
-import { makeCard, readCard, checkCard, PROOF_PREFIX, randomScopeKey } from "./try-aamio-earshot.js?v=20261218f";
+import { makeCard, readCard, checkCard, PROOF_PREFIX, randomScopeKey } from "./try-aamio-earshot.js?v=20261221e";
 import { encode } from "./aamio/qrcode-qrcast-0.5.0/symbol.js";
 import { wordsOf } from "./try-aamio-talk.js?v=20261221d";
 
@@ -59,7 +59,7 @@ function draw(canvas, text) {
   }));
 }
 
-export function initDesk({ client, exclusive, describe, setText, talkBox, arrive, bring, reviewCard, closeReview, go, nameOf }) {
+export function initDesk({ client, exclusive, describe, setText, talkBox, arrive, bring, reviewCard, closeReview, reviewPoke, go, nameOf }) {
   const $ = (id) => document.getElementById(id);
   const deskOut = $("desk-out");
   const qrOut = $("qr-out");
@@ -263,6 +263,12 @@ export function initDesk({ client, exclusive, describe, setText, talkBox, arrive
     resetCheck();
     try {
       const text = input.value.trim();
+      if (text.startsWith("https://poke.aamio.at/")) {
+        if (proof.value.trim()) throw new Error("Use a poke link on its own, without a card proof.");
+        reviewPoke(text);
+        input.value = "";
+        return;
+      }
       const card = verifyDeskCard(text, proof.value.trim(), now(), client.keys.public);
       setText(qrOut, "Card received and its signature verified. Valid until " + until(card.expires_at) + ".", "is-ok");
       $("qr-owner").textContent = card.key;
@@ -301,7 +307,7 @@ export function initDesk({ client, exclusive, describe, setText, talkBox, arrive
     if (camera) return;
     resetCheck();
     if (!navigator.mediaDevices?.getUserMedia) {
-      paste("Camera access is unavailable. Paste both codes instead.");
+      paste("Camera access is unavailable. Paste the link or both codes instead.");
       return;
     }
     const run = {};
@@ -309,8 +315,8 @@ export function initDesk({ client, exclusive, describe, setText, talkBox, arrive
     $("qr-camera").hidden = true;
     $("qr-cancel").hidden = false;
     input.readOnly = proof.readOnly = $("qr-check").disabled = true;
-    setText(qrOut, "Allow camera access or stop and paste both codes.");
-    run.timeout = setTimeout(() => stopCamera("Camera time is up. Scan again or paste both codes."), 45000);
+    setText(qrOut, "Allow camera access or stop and paste the link or both codes.");
+    run.timeout = setTimeout(() => stopCamera("Camera time is up. Scan again or paste the link or both codes."), 45000);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" } } });
       if (camera !== run) {
@@ -338,6 +344,12 @@ export function initDesk({ client, exclusive, describe, setText, talkBox, arrive
             ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
             const frame = ctx.getImageData(0, 0, canvas.width, canvas.height);
             const code = window.jsQR(frame.data, frame.width, frame.height, { inversionAttempts: "dontInvert" })?.data;
+            if (code?.startsWith("https://poke.aamio.at/") && !input.value && !proof.value) {
+              stopCamera();
+              input.value = code;
+              check();
+              return;
+            }
             if (code?.startsWith("aamio:scope/") && code.length <= 128 && !input.value) {
               input.value = code;
               setText(qrOut, "Card read. Aim at the proof.");
@@ -353,12 +365,12 @@ export function initDesk({ client, exclusive, describe, setText, talkBox, arrive
           }
           run.next = setTimeout(tick, 250);
         } catch {
-          paste("Could not read this frame. Paste the two codes instead.");
+          paste("Could not read this frame. Paste the link or both codes instead.");
         }
       }
       tick();
     } catch {
-      if (camera === run) paste("Could not start the camera. Check permission or paste both codes.");
+      if (camera === run) paste("Could not start the camera. Check permission or paste the link or both codes.");
     }
   }
 
