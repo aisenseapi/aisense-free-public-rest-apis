@@ -219,7 +219,7 @@ async function run(browser, width) {
   });
   page.setDefaultTimeout(5000);
   await page.route('**/*', serve);
-  // With no fragment the page opens Messages, and #proof-of-work still opens Inside Aamio.
+  // With no fragment the page opens Messages, and #proof-of-work still opens Inside aamio.
   await page.goto(origin + '/try-aamio');
   const mobile = width <= 760;
   await page.locator('#another-device #recv-open').waitFor({ state: 'visible' });
@@ -229,6 +229,16 @@ async function run(browser, width) {
   assert.equal(await page.getAttribute('#tab-inside', 'aria-selected'), 'false');
   for (const hidden of ['#proof-of-work', '#round-trip', '#ask-a-model']) assert.ok(await page.isHidden(hidden), hidden);
   await page.waitForURL(origin + '/try-aamio#another-device');
+  // The browser scrolls to the fragment the script wrote, once the page has loaded. The tabs stay below the site
+  // header, and the heading of Messages below them.
+  await page.waitForLoadState('load');
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.ok(await page.evaluate(() => {
+    const tabs = document.querySelector('#try-tabs').getBoundingClientRect();
+    const header = document.querySelector('.site-header').getBoundingClientRect();
+    const heading = document.querySelector('#another-device h2').getBoundingClientRect();
+    return tabs.top >= header.bottom - 1 && heading.top >= tabs.bottom && heading.bottom <= innerHeight;
+  }), 'a visit without a fragment keeps the tabs in sight');
   const tab = await page.locator('#tab-another-device').boundingBox();
   assert.ok(tab && tab.x >= 0 && tab.x + tab.width <= width, 'the open tab is in view');
   const keyBefore = await page.textContent('#files-mine');

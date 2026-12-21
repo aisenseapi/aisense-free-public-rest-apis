@@ -227,7 +227,9 @@
 html { scroll-behavior: auto; }
 .try-aamio { --tabs-height: 74px; }
 @media (max-width: 760px) { .try-aamio { --tabs-height: 116px; } }
-.try-aamio .try-panel:target { scroll-margin-top: calc(var(--device-top, 68px) + var(--tabs-height)); }
+/* On a visit without a fragment the script writes #another-device, and the browser then scrolls to that panel. A panel
+   stops below the tabs whether or not it is the target, so the tabs stay in sight. */
+.try-aamio .try-panel { scroll-margin-top: calc(var(--device-top, 68px) + var(--tabs-height)); }
 .try-aamio .try-panel div:target { scroll-margin-top: calc(var(--device-top, 68px) + var(--tabs-height) + 76px); }
 /* One mounted workspace. All six destinations stay visible on narrow screens. */
 #try-tabs { display: flex; align-items: stretch; justify-content: space-between; gap: 0; margin: 12px 0 0; border: 0; overflow: visible; scroll-margin-top: calc(var(--device-top, 68px) + 8px); }
@@ -250,7 +252,7 @@ html { scroll-behavior: auto; }
 .try-aamio :is(summary,button):focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .try-aamio [hidden] { display: none !important; }
 .try-aamio :is(.try-grid > *, .try-card, .try-panel) { min-width: 0; overflow-wrap: anywhere; }
-.try-aamio :is(.try-panel, #poke-panel, #qrcast) { scroll-margin-top: calc(var(--device-top, 68px) + 12px); }
+.try-aamio #poke-panel { scroll-margin-top: calc(var(--device-top, 68px) + 12px); }
 .try-aamio .try-panel { padding-top: 22px; }
 .try-aamio .try-panel summary { color: var(--blue); cursor: pointer; font-weight: 600; }
 .try-aamio details[open] > summary { margin-bottom: 12px; }
@@ -339,7 +341,7 @@ html { scroll-behavior: auto; }
     <span>Live desk</span>
   </button>
   <button type="button" role="tab" id="tab-inside" aria-controls="inside" aria-selected="false" tabindex="-1">
-    <span>Inside Aamio</span>
+    <span>Inside aamio</span>
   </button>
 </div>
 <div class="try-wire" aria-hidden="true"><svg width="120" height="10" viewBox="0 0 120 10" stroke="currentColor" stroke-width="1.5"><path d="M1 4v2M4 1v8M7 1v8M10 4v2M13 4v2M16 4v2M19 4v2M22 1v8M25 4v2M28 1v8M31 1v8M34 4v2M37 4v2M40 4v2M43 4v2M46 1v8M49 4v2M52 1v8M55 1v8M58 4v2M61 1v8M64 1v8M67 4v2M70 1v8M73 4v2M76 1v8M79 1v8M82 4v2M85 1v8M88 4v2M91 4v2M94 1v8M97 4v2M100 1v8M103 1v8M106 4v2M109 1v8M112 1v8M115 1v8M118 1v8"/></svg></div>
@@ -747,7 +749,7 @@ html { scroll-behavior: auto; }
       <h3>Visit a desk</h3>
       <p>On a second device, scan the card and proof. Compare the public key with your host. Choose Make contact to send a request.</p>
       <div class="try-controls"><button type="button" class="try-small-button" id="desk-visit">Read a signed card</button></div>
-      <p class="try-hint">Anyone with the card can knock. Requests are unlisted on the board, but Aamio can read them. Keep private details for sealed replies.</p>
+      <p class="try-hint">Anyone with the card can knock. Requests are unlisted on the board, but aamio can read them. Keep private details for sealed replies.</p>
     </div>
   </div>
   <h3 class="try-code-title">Incoming requests</h3>
@@ -756,7 +758,7 @@ html { scroll-behavior: auto; }
 </section>
 
 <section class="try-panel" id="inside" role="tabpanel" aria-labelledby="tab-inside" hidden>
-  <div class="try-modes" role="group" aria-label="Inside Aamio">
+  <div class="try-modes" role="group" aria-label="Inside aamio">
     <button type="button" id="tab-proof-of-work" data-route="proof-of-work" aria-controls="proof-of-work" aria-pressed="true" data-exclusive>Proof of work</button>
     <button type="button" id="tab-round-trip" data-route="round-trip" aria-controls="round-trip" aria-pressed="false" data-exclusive>Round trip</button>
     <button type="button" id="tab-receipts" data-route="receipts" aria-controls="receipts" aria-pressed="false" data-exclusive>Receipts</button>
@@ -806,7 +808,7 @@ html { scroll-behavior: auto; }
 <section class="try-about">
   <h2>About this page</h2>
   <p>The modules come from this site. We use <a href="https://www.npmjs.com/package/aamio">aamio</a> 0.8.15 and <a href="https://www.npmjs.com/package/aamio-wasm">aamio-wasm</a> 0.1.1 under MIT, <a href="https://github.com/aisenseapi/aamio-js/tree/e6e2c8455a2494f634c31606f0916d9ef9b6eff6/addons/files">aamio-files</a> 0.5.0 under MIT-0, tweetnacl 1.0.3 in the public domain, a QRcast encoder adapted for browsers and jsQR 1.4.0. See <a href="/assets/aamio/SOURCES.txt">sources and checksums</a>.</p>
-  <p>Stay in this tab to keep your keys, drafts and active sessions. Reloading makes a new identity. Aamio handles inboxes and the board. The inbox QR service receives the public write link. QRcast reads camera frames locally. Earshot sends recorded audio to AI SENSE for decoding. Files asks before using Storage.</p>
+  <p>Stay in this tab to keep your keys, drafts and active sessions. Reloading makes a new identity. aamio handles inboxes and the board. The inbox QR service receives the public write link. QRcast reads camera frames locally. Earshot sends recorded audio to AI SENSE for decoding. Files asks before using Storage.</p>
   <p>See the <a href="https://aamio.at/docs">aamio guide</a>, <a href="https://aamio.at/docs/examples">working examples</a> and <a href="https://aamio.at/docs/addons">add-ons</a>, or connect an agent using <code>https://aamio.at/mcp</code>.</p>
 </section>
 </div>
