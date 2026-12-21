@@ -7,9 +7,9 @@ page or a post, and it rewrites the header of every page that has one.
     python tools/site_nav.py           rewrite the headers that differ
     python tools/site_nav.py --check   change nothing, exit 1 if any differ
 
-Desktop shows four menus on hover and keyboard focus: the endpoints by
-category, the MCP pages, the latest posts, and the company with every service
-it offers. Phones and touch tablets get the
+Desktop shows six menus on hover and keyboard focus: the endpoints by
+category, the MCP pages, the shortcuts, custom work with the plans and the data
+feed, the latest posts, and the company with every service it offers. Phones and touch tablets get the
 same links in the menu panel, one level at a time. Both are CSS only, styled in
 web/assets/aisense.css under "Primary navigation".
 
@@ -39,7 +39,7 @@ LATEST_POSTS = 5
 # no Cache-Control, so a browser may keep an old copy for hours; a new header
 # with the old CSS would show every menu open. Change this whenever the CSS
 # changes in a way the pages depend on, and run the script.
-CSS_VERSION = '20261106pro'
+CSS_VERSION = '20261221nav'
 
 # The endpoint menu, one block per category: the category heading links to its
 # guide or its section of the catalog, the items to the endpoint pages.
@@ -201,6 +201,28 @@ SERVICE_LINKS = [
     ('/verifyum', 'Verifyum', 'Private file proofs on Solana Mainnet'),
 ]
 
+# The Shortcuts menu: what a visitor can use at once, without an account, in the browser or on the computer, each with
+# a line about what it does. The home page shows the same kind of links above its hero, at /#shortcuts.
+SHORTCUT_BROWSER = [
+    ('/try-aamio', 'Try aamio', 'Messages and files between two devices'),
+    ('/upload', 'Upload a file', 'A shareable link to a file for 24 hours'),
+    ('/one-time-secret', 'One-time Secret', 'Encrypted text that can be read once'),
+    ('/free-public-apis#images', 'Image tools', 'Convert, resize, compress and clean images'),
+    ('/free-public-apis#convert', 'JSON and CSV tools', 'Format, check and convert JSON and CSV'),
+]
+SHORTCUT_COMPUTER = [
+    ('/tunnel', 'Webhook tunnel', 'A public HTTPS address for a local service'),
+    ('/command-line', 'Command line', 'The MCP tools as commands in a terminal'),
+]
+
+# The Custom APIs menu: work to order, the Pro plans and the AI data feed, which had a top-level item of its own
+# until 21 December 2026.
+CUSTOM_LINKS = [
+    ('/custom-apis', 'Custom APIs', 'APIs and integrations built to order'),
+    ('/custom-apis#pro-heading', 'AI SENSE Pro', 'A higher daily allowance, from $5 a month'),
+    ('/make-your-data-available-for-ai', 'AI data feed', 'Your text and documents in feeds AI can read'),
+]
+
 MCP_LINKS = [
     ('/free-public-mcp-server', 'MCP server'),
     ('/free-public-a2a-agent-endpoint', 'Agent2Agent (A2A)'),
@@ -211,6 +233,10 @@ MCP_LINKS = [
 CURRENT_OVERRIDES = {
     'free-public-a2a-agent-endpoint.html': '/free-public-mcp-server',
     'command-line.html': '/free-public-mcp-server',
+    'make-your-data-available-for-ai.html': '/custom-apis',
+    'try-aamio.html': '/#shortcuts',
+    'upload.html': '/#shortcuts',
+    'one-time-secret.html': '/#shortcuts',
 }
 
 HEADER_RE = re.compile(r'<header class="site-header">.*?</header>', re.S)
@@ -301,12 +327,14 @@ def render(current, home=False):
     posts_body = link_list(posts) + '<p class="nav-panel-foot"><a href="/ai-sense-posts">All posts</a></p>'
     about_body = (described_list([('/about', 'About AI SENSE AS', 'The company in Oslo behind the services')])
                   + '<p class="nav-panel-label">Services</p>' + described_list(SERVICE_LINKS))
+    shortcuts_body = ('<p class="nav-panel-label">In your browser</p>' + described_list(SHORTCUT_BROWSER)
+                      + '<p class="nav-panel-label">On your computer</p>' + described_list(SHORTCUT_COMPUTER))
 
     items = [
         item('/free-public-apis', 'Free public REST APIs', current, ('apis', 'Show the API categories', api_body, 'wide')),
         item('/free-public-mcp-server', 'Free MCP server', current, ('mcp', 'Show the agent protocol pages', link_list(MCP_LINKS), 'start')),
-        item('/custom-apis', 'Custom APIs', current),
-        item('/make-your-data-available-for-ai', 'AI data feed', current),
+        item('/#shortcuts', 'Shortcuts', current, ('shortcuts', 'Show the shortcuts', shortcuts_body, 'start')),
+        item('/custom-apis', 'Custom APIs', current, ('custom', 'Show custom work, the plans and the data feed', described_list(CUSTOM_LINKS), 'start')),
         item('/ai-sense-posts', 'Posts', current, ('posts', 'Show the latest posts', posts_body, 'end')),
         item('/contact-us', 'Contact us', current),
         item('/about', 'About', current, ('about', 'Show the company and its services', about_body, 'end')),
