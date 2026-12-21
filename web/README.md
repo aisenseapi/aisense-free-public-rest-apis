@@ -248,8 +248,9 @@ menu there, not in a page, and run `python tools/site_nav.py` after adding an
 endpoint page or a post. `--check` changes nothing and fails when a page
 carries an old header. On desktop a menu opens on hover, or with the space bar
 on the arrow beside it. Phones, touch tablets and windows narrower than 1100px
-get the same links in the menu panel, one level at a time. No script runs in
-the page.
+get the same links in the menu panel, one level at a time. The menus open
+without a script; `assets/aisense-theme.js` closes one when a link in it goes
+to a place on the same page, which `../tools/check-site-menu.cjs` checks.
 
 `../test.sh` exercises production endpoints and can create temporary state.
 Run it only when those live calls are in scope. Offline checks include

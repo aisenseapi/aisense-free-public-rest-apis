@@ -10,7 +10,8 @@ page or a post, and it rewrites the header of every page that has one.
 Desktop shows six menus on hover and keyboard focus: the endpoints by
 category, the MCP pages, the shortcuts, custom work with the plans and the data
 feed, the latest posts, and the company with every service it offers. Phones and touch tablets get the
-same links in the menu panel, one level at a time. Both are CSS only, styled in
+same links in the menu panel, one level at a time. Both open with CSS only, and
+assets/aisense-theme.js closes them when a link goes to a place on the same page. Styled in
 web/assets/aisense.css under "Primary navigation".
 
 The latest posts are read from the blogPost list in web/ai-sense-posts.html,
@@ -39,7 +40,7 @@ LATEST_POSTS = 5
 # no Cache-Control, so a browser may keep an old copy for hours; a new header
 # with the old CSS would show every menu open. Change this whenever the CSS
 # changes in a way the pages depend on, and run the script.
-CSS_VERSION = '20261221nav'
+CSS_VERSION = '20261221menu'
 
 # The endpoint menu, one block per category: the category heading links to its
 # guide or its section of the catalog, the items to the endpoint pages.
@@ -204,7 +205,9 @@ SERVICE_LINKS = [
 # The Shortcuts menu: what a visitor can use at once, without an account, in the browser or on the computer, each with
 # a line about what it does. The home page shows the same kind of links above its hero, at /#shortcuts.
 SHORTCUT_BROWSER = [
-    ('/try-aamio', 'Try aamio', 'Messages and files between two devices'),
+    # With the fragment, a visitor on /try-aamio changes view and keeps keys and open inboxes; without it the page
+    # would load again and make new ones.
+    ('/try-aamio#another-device', 'Try aamio', 'Messages and files between two devices'),
     ('/upload', 'Upload a file', 'A shareable link to a file for 24 hours'),
     ('/one-time-secret', 'One-time Secret', 'Encrypted text that can be read once'),
     ('/free-public-apis#images', 'Image tools', 'Convert, resize, compress and clean images'),
@@ -236,7 +239,6 @@ CURRENT_OVERRIDES = {
     'make-your-data-available-for-ai.html': '/custom-apis',
     'try-aamio.html': '/#shortcuts',
     'upload.html': '/#shortcuts',
-    'one-time-secret.html': '/#shortcuts',
 }
 
 HEADER_RE = re.compile(r'<header class="site-header">.*?</header>', re.S)
