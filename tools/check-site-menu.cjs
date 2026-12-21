@@ -125,7 +125,7 @@ async function shortcutsWord(page, device) {
       .catch(() => { throw new Error(`${device.name}: a click elsewhere does not close Shortcuts`); });
     await page.click('.site-menu-links .nav-top-word');
   }
-  await page.click(`${list} a[href="/try-aamio#another-device"]`);
+  await page.click(`${list} a[href="/try-aamio#start"]`);
   await page.waitForURL((url) => url.pathname === '/try-aamio', { timeout: 5000 }).catch(() => { throw new Error(`${device.name}: Try aamio under Shortcuts went to ${page.url()}`); });
 }
 

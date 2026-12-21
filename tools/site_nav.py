@@ -205,9 +205,9 @@ SERVICE_LINKS = [
 # The Shortcuts menu: what a visitor can use at once, without an account, in the browser or on the computer, each with
 # a line about what it does. Shortcuts has no page of its own, so its word opens the menu, as the arrow beside it does.
 SHORTCUT_BROWSER = [
-    # With the fragment, a visitor on /try-aamio changes view and keeps keys and open inboxes; without it the page
-    # would load again and make new ones.
-    ('/try-aamio#another-device', 'Try aamio', 'Messages and files between two devices'),
+    # The start of Try aamio: show your contact card or scan one. With the fragment, a visitor already on /try-aamio
+    # changes view and keeps keys and open inboxes; without it the page would load again and make new ones.
+    ('/try-aamio#start', 'Try aamio', 'Messages and files between two devices'),
     ('/upload', 'Upload a file', 'A shareable link to a file for 24 hours'),
     ('/one-time-secret', 'One-time Secret', 'Encrypted text that can be read once'),
     ('/free-public-apis#images', 'Image tools', 'Convert, resize, compress and clean images'),
