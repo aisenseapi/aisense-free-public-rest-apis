@@ -93,7 +93,7 @@ single row here. Each one is listed in `sitemap.xml`.
 | `assets/aisense-try.css` | stylesheet for the Try box of the endpoint pages, on top of `aisense.css` |
 | `assets/aisense-try.js` | script for the Try box of the endpoint pages; `../tools/pages/make_try_boxes.py` writes the boxes and lists the pages |
 | `assets/copy-text.js` | a copy button for a block of text, made by the script so a page without JavaScript shows none; used by `/aisense-aiq` and `/aisense-aiq-versions` |
-| `assets/try-aamio.js` | script for `/try-aamio`, with `try-aamio-earshot.js`, `try-aamio-files.js`, `try-aamio-poke.js` and `try-aamio-desk.js` for its views |
+| `assets/try-aamio.js` | script for `/try-aamio`, with `try-aamio-earshot.js`, `try-aamio-files.js`, `try-aamio-poke.js` and `try-aamio-desk.js` for its views, and `try-aamio-talk.js` for the conversation box they share |
 | `assets/aamio/` | the modules `/try-aamio` loads, with their licences: aamio, aamio-wasm, aamio-files, tweetnacl and jsQR as published, and a QRcast encoder adapted for browsers; `SOURCES.txt` says which versions, where each came from and what was changed |
 | `assets/aamio-logo-light.png` | the aamio logo |
 | `assets/posts/smart-beehive-monitoring-system.jpg` | image for the beehive post |

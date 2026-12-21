@@ -64,9 +64,14 @@ async function transport(url, { method, body, headers, redirect }) {
 function field() {
   return {
     hidden: true, value: "", checked: false, textContent: "", children: [],
-    addEventListener(event, listener) { this[event] = listener; },
-    append(child) { this.children.push(child); this.value ||= child.value; },
+    // As in the browser, an element can have more than one listener for an event.
+    addEventListener(event, listener) {
+      const before = this[event];
+      this[event] = before ? (...given) => { before(...given); return listener(...given); } : listener;
+    },
+    append(...added) { for (const child of added) { this.children.push(child); if (child instanceof Object) child.parent = this; } },
     replaceChildren() { this.children = []; this.value = ""; }, focus() {},
+    remove() { this.parent.children = this.parent.children.filter((child) => child !== this); },
   };
 }
 globalThis.document = { createElement: field };
@@ -81,13 +86,18 @@ function tab(address) {
   const setText = (element, text) => { element.textContent = text; };
   const inbox = () => thread;
   const startInbox = () => { thread = { w: address.repeat(20), expireAt: now + 600 }; };
-  const { receive } = mountPoke({
+  // The page's own conversation takes over once two people have each other's address.
+  const talks = [];
+  const arrivals = [];
+  const { answered } = mountPoke({
     $, client, listening: () => !!thread, inbox, startInbox, setText, setWaiting: setText, bindCopy() {},
     exclusive: (run, fail) => async () => { try { await run(); } catch (error) { fail(error); } },
-    describe: (error) => error.message, solver: () => null,
+    describe: (error) => error.message, solver: () => null, nameOf: (key) => key.slice(0, 8) + "...",
+    converse: (at, to, more) => talks.push({ at, to, ...more }), arrive: (kind, what) => arrivals.push(what), lead: () => () => {},
   });
-  return { $, client, inbox, startInbox, receive, key: client.keys.public, click: (id) => $("poke-" + id).click() };
+  return { $, client, inbox, startInbox, answered, talks, arrivals, key: client.keys.public, click: (id) => $("poke-" + id).click() };
 }
+const settled = async (done) => { for (let i = 0; i < 200 && !done(); i++) await new Promise((resolve) => setTimeout(resolve, 10)); };
 const a = tab("a");
 const b = tab("b");
 const link = b.$("poke-link").textContent;
@@ -126,66 +136,72 @@ for (const bad of [{ kind: "offer" }, { tags: [post.tags[0] + ".extra"] }, { key
   { id: "wrong" }, { w: null }, { expire_at: now }, { scope: "c".repeat(20) }]) {
   assert.ok(!isInvitation({ ...post, ...bad }, b.key));
 }
+assert.equal(a.talks.length, 1);
+assert.deepEqual([a.talks[0].at, a.talks[0].to], ["poke-out", { key: b.key, w: null, sealed: true }], "only the key that was poked can take the field");
+assert.equal(a.$("poke-form").hidden, true, "the form gives its room to the conversation");
+a.answered(a.key);
+assert.match(a.$("poke-out").textContent, /Waiting for their answer/);
+a.answered(b.key);
+assert.match(a.$("poke-out").textContent, /answered/);
 console.log("ok  explicit posting, signed invitation, matching tag, public scope and inbox lifetime");
 
-await b.click("check");
+// Pokes show up by themselves while the tab watches. Nothing opens, and nothing is sent.
+b.click("check");
+await settled(() => b.$("poke-list").children.length);
+assert.equal(b.$("poke-check").textContent, "Stop watching");
 assert.equal(b.inbox(), undefined);
 assert.equal(b.$("poke-list").children.length, 1);
-assert.equal(b.$("poke-inspect").textContent, "");
-await b.click("show");
-assert.ok(b.$("poke-inspect").textContent.includes(a.key));
-b.$("poke-text").value = "Private answer";
-await b.click("answer");
-assert.equal(sent.length, 0);
+const [words, shownKey, label, choose] = b.$("poke-list").children[0].children;
+assert.ok(words.textContent.includes("I would like to get in touch."));
+assert.equal(shownKey.textContent, a.key, "the full key is there to compare");
+assert.equal(b.arrivals.length, 1);
+assert.ok(b.arrivals[0].words.includes("I would like to get in touch."), "a notice would have the words");
+const checked = label.children[0];
+assert.equal(choose.disabled, true);
+choose.click();
+assert.equal(b.talks.length, 0, "the key is checked first");
+checked.checked = true;
+checked.change();
+assert.equal(choose.disabled, false);
+choose.click();
+assert.equal(b.$("poke-list").children.length, 0);
+const { at, to, opening } = b.talks[0];
+assert.deepEqual([at, to.key, to.w, to.sealed, to.post.id], ["poke-in", a.key, a.inbox().w, true, post.id]);
+assert.ok(opening.text.includes("I would like to get in touch."), "the conversation begins with their words");
 assert.equal(b.inbox(), undefined);
-board.set(post.id, { ...post, w: "x".repeat(20) });
-b.$("poke-confirm").checked = true;
-await b.click("answer");
 assert.equal(sent.length, 0);
-assert.equal(b.inbox(), undefined);
-assert.equal(b.$("poke-confirm").checked, false);
-board.set(post.id, post);
-b.$("poke-confirm").checked = true;
-await b.click("answer");
-assert.equal(sent.length, 1, b.$("poke-result").textContent);
-assert.ok(!sent[0].body.includes("Private answer"));
-const answer = a.client.decode(sent[0], a.inbox().w);
-assert.equal(answer.json.post, post.id);
-assert.equal(answer.json.reply_to, b.inbox().w);
-assert.equal(answer.json.text, "Private answer");
-console.log("ok  inspecting opens no inbox and changed invitations cannot redirect a sealed reply");
-
-for (const bad of [{ checked: false }, { verified: false }, { encrypted: false }, { error: "bad" }, { from: a.key },
-  { conflicting: { w: "x".repeat(20) } }, { json: { ...answer.json, post: "o".repeat(20) } },
-  { json: { ...answer.json, from: "wrong" } }, { json: { ...answer.json, reply_to: "garbage" } }]) {
-  assert.equal(a.receive({ ...answer, ...bad }, a.inbox()), false);
+// Before the first answer goes, the board still has to have the invitation that was read.
+await to.check();
+for (const changed of [{ w: "x".repeat(20) }, { key: b.key }, { text: "Other words" }, { expire_at: now }]) {
+  board.set(post.id, { ...post, ...changed });
+  await assert.rejects(to.check(), /ended or changed/);
 }
-assert.equal(a.receive(answer, b.inbox()), false);
-assert.equal(a.$("poke-received").hidden, true);
-assert.equal(a.receive(answer, a.inbox()), true);
-assert.equal(a.$("poke-received").hidden, false);
-assert.equal(a.$("poke-compose").hidden, true);
-await a.click("received");
-a.$("poke-text").value = "Sealed follow-up";
-a.$("poke-confirm").checked = true;
-a.receive({ ...answer, json: { ...answer.json, reply_to: "z".repeat(20) } }, a.inbox());
-await a.click("answer");
-assert.equal(sent.length, 2, a.$("poke-result").textContent);
-assert.equal(sent[1].w, b.inbox().w);
-const reply = b.client.decode(sent[1], b.inbox().w);
-assert.ok(reply.verified && reply.checked && reply.encrypted);
-assert.equal(reply.json.text, "Sealed follow-up");
-assert.equal(reply.json.reply_to, a.inbox().w);
-assert.equal(b.receive(reply, b.inbox()), true);
-assert.equal(b.$("poke-received").hidden, false);
-assert.equal(b.receive({ ...reply, from: b.key }, b.inbox()), false);
-assert.equal(b.receive({ ...reply, json: { ...reply.json, post: "q".repeat(20) } }, b.inbox()), false);
+board.delete(post.id);
+await assert.rejects(to.check(), /ended or changed/);
+board.set(post.id, post);
+// The same poke is not shown twice, and Stop lets the board go.
+await new Promise((resolve) => setTimeout(resolve, 1200));
+assert.equal(b.$("poke-list").children.length, 0);
+b.click("check");
+assert.equal(b.$("poke-check").textContent, "Watch for pokes");
+const quiet = calls;
+await new Promise((resolve) => setTimeout(resolve, 1200));
+assert.equal(calls, quiet, "a watch that is stopped asks no more");
+b.click("copy");
+await settled(() => calls > quiet);
+assert.ok(calls > quiet, "whoever copies the link expects a poke, so the watch starts");
+b.click("check");
+console.log("ok  pokes come by themselves, the key is checked before an answer, and a changed invitation gets none");
+
 await a.click("withdraw");
 assert.equal(board.size, 0);
-assert.equal(sent.length, 2);
-console.log("ok  only the intended key, inbox and post unlock an answer, drafts stay pinned and withdrawal is signed");
+assert.equal(sent.length, 0);
+assert.equal(a.$("poke-form").hidden, false);
+console.log("ok  withdrawal is signed and brings the form back");
 
 // Exercise the page's actual Ask handler. Its full module also wires the audio, files and QR UI.
+// The bot stands in the second tab, and its inbox is where the question goes.
+b.startInbox();
 // Keep the lookup and inbox off the network and let the client sign, seal and check the bytes.
 const { threadSigningInput, AamioError, b64url, unb64url, isKey } = await import("aamio");
 const aamioFiles = await import(new URL("try-aamio-files.js", assets));
@@ -249,7 +265,7 @@ const status = (element, text) => { element.textContent = text; };
 runInNewContext(source.slice(start, end), {
   $, Aamio: Peer, Keys, AamioError, AbortController, crypto, aamioFiles, b64url, unb64url, isKey,
   hashPrefix, sha256hex, threadSigningInput, parsePartner, wasmSolver: null, setWorkSolver() {},
-  setText: status, setWaiting: status, describe: (error) => error.message, dismiss() {}, notify() {},
+  setText: status, setWaiting: status, describe: (error) => error.message, dismiss() {}, arrive() {}, lead: () => () => {},
   PAGE_WORK_SECONDS: 60, expectedSeconds: () => 300, setInterval() {}, clearInterval() {},
   async fetch(url) {
     lookups++;

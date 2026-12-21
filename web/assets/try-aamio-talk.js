@@ -1,0 +1,241 @@
+// One conversation in one box: what came, what went, and the field for the next line.
+//
+// The page keeps the box where the visitor is, so nothing that arrives has to be looked for. The same box serves the
+// tab's inbox, first contact on a signed card and each request at a Live desk. What arrives comes from whoever holds
+// the address, so all of it is set as text.
+
+const ADDRESS = /^[a-z2-7]{20}$/;
+const MOST_LINES = 200;
+const LONGEST_TEXT = 2000;
+
+// ------------------------------------------------------------- who is who --
+
+// Where an answer to a message can go. A sealed message is answered sealed, to the key that signed it. Any other is
+// answered the way it came, at the address it names. A key counts only when the client checked its signature here.
+export function partyOf(message) {
+  const w = message?.json?.reply_to;
+  if (typeof w !== "string" || !ADDRESS.test(w) || message.error || message.conflicting) return null;
+  const key = message.verified === true && message.checked === true && message.from ? message.from : null;
+  if (message.encrypted !== true) return { key, w, sealed: false };
+  return key ? { key, w, sealed: true } : null;
+}
+
+// Two keys say who is who. An address does so only while one of the two has no key yet, as after a link with an address.
+export function sameParty(a, b) {
+  if (!a || !b) return false;
+  if (a.key && b.key) return a.key === b.key;
+  return Boolean(a.w) && a.w === b.w;
+}
+
+// The field keeps writing to whom the visitor chose. The first who can be answered is chosen when nobody is, and
+// another writer never takes over. The one chosen can bring a new address, signed by the same key, but no message takes
+// the key away or turns sealing off. An answer that names the post this tab put in a scope comes from who read it there.
+export function nextPeer(peer, party, post = null) {
+  if (!party || !peer) return peer || party;
+  if (peer.card && !peer.key) return peer.postId && post === peer.postId ? party : peer;
+  if (!sameParty(peer, party) || (peer.key && peer.key !== party.key)) return peer;
+  return { ...party, sealed: Boolean(peer.sealed || party.sealed) };
+}
+
+// A draft belongs to one recipient. The short name on screen cannot tell two of them apart.
+export function draftId(to) {
+  if (!to) return "";
+  return to.key ? "key:" + to.key : to.card ? "card:" + to.card.address : "to:" + to.w;
+}
+
+// The words of a post on the board. The titles this page and the aamio core write say nothing the words do not.
+export const HEARD_TITLE = "Heard your card";
+export const CONTACT_TITLE = "Contact request";
+export function wordsOf(post) {
+  const title = typeof post.title === "string" ? post.title.slice(0, 160) : "";
+  return title && title !== HEARD_TITLE && title !== CONTACT_TITLE ? `${title}. ${post.text}` : post.text;
+}
+
+// ----------------------------------------------------------------- the box --
+
+const element = (tag, className, props = {}) => Object.assign(document.createElement(tag), { className, ...props });
+const clock = (at) => new Date(at * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+
+export function makeTalk({ id, name, placeholder = "Write a message", onSend, exclusive, setText, setWaiting, describe }) {
+  const box = element("section", "try-talk", { id, hidden: true });
+  const head = element("div", "try-talk-head");
+  const title = element("span", "try-inbox-label", { id: id + "-name", textContent: name });
+  const whom = element("span", "try-talk-with", { id: id + "-with" });
+  const until = element("span", "try-talk-until", { id: id + "-until" });
+  const end = element("button", "try-talk-end", { id: id + "-end", type: "button", hidden: true });
+  const frame = element("div", "try-talk-box");
+  const log = element("div", "try-talk-log", { id: id + "-log", tabIndex: 0 });
+  const empty = element("div", "try-talk-empty", { id: id + "-empty" });
+  const spinner = element("span", "try-spinner");
+  const latest = element("button", "try-talk-latest", { id: id + "-latest", type: "button", hidden: true, textContent: "New message ↓" });
+  const form = element("form", "try-talk-write", { id: id + "-write", hidden: true, noValidate: true });
+  const field = element("input", "", { id: id + "-text", type: "text", maxLength: 500, autocomplete: "off", placeholder });
+  const button = element("button", "button button-primary", { id: id + "-send", type: "submit", textContent: "Send" });
+  const hint = element("p", "try-hint", { id: id + "-hint", hidden: true });
+  const out = element("p", "try-note", { id: id + "-out" });
+  box.setAttribute("aria-labelledby", title.id);
+  log.setAttribute("role", "log");
+  log.setAttribute("aria-labelledby", title.id);
+  spinner.setAttribute("aria-hidden", "true");
+  latest.setAttribute("aria-controls", log.id);
+  field.setAttribute("aria-label", placeholder);
+  field.setAttribute("enterkeyhint", "send");
+  out.setAttribute("role", "status");
+  button.dataset.exclusive = "";
+  head.append(title, whom, until, end);
+  frame.append(log, empty, spinner, latest);
+  form.append(field, button);
+  box.append(head, frame, form, hint, out);
+  box.dataset.state = "still";
+  box.dataset.empty = "true";
+
+  const say = (text, kind = "") => setText(out, text, kind);
+
+  // The lines follow the newest, also when the box changes size with the screen. Someone who reads older lines keeps
+  // their place, and a button says that there is more. A box that was closed opens at its end.
+  let reading = false;
+  const aboveEnd = () => log.scrollHeight - log.clientHeight - log.scrollTop > 8;
+  const settle = () => { if (!reading) log.scrollTop = log.scrollHeight; };
+  function jump() {
+    reading = false;
+    latest.hidden = true;
+    settle();
+  }
+  latest.addEventListener("click", () => {
+    log.focus({ preventScroll: true });
+    jump();
+  });
+  log.addEventListener("scroll", () => {
+    if (!log.clientHeight) return;
+    reading = aboveEnd();
+    if (!reading) latest.hidden = true;
+  }, { passive: true });
+  if (window.ResizeObserver) new ResizeObserver(() => { if (log.clientHeight) settle(); else jump(); }).observe(log);
+
+  // The lines above the field push it down. While someone writes, the page follows, so the field stays above the
+  // bottom edge or the keyboard of a phone.
+  function holdField() {
+    if (document.activeElement !== field) return;
+    const view = window.visualViewport;
+    const over = form.getBoundingClientRect().bottom + 12 - (view ? view.offsetTop + view.height : innerHeight);
+    if (over > 0) window.scrollBy({ top: over, behavior: "instant" });
+  }
+
+  function append(line, mine = false) {
+    if (log.clientHeight) reading = !mine && aboveEnd();
+    if (log.childElementCount >= MOST_LINES) {
+      // The oldest line goes without moving the ones someone reads, also in a browser without scroll anchoring.
+      const kept = log.children[1];
+      const top = kept.getBoundingClientRect().top;
+      log.firstElementChild.remove();
+      if (reading) log.scrollTop += kept.getBoundingClientRect().top - top;
+    }
+    log.append(line);
+    box.dataset.empty = "false";
+    latest.hidden = !reading;
+    settle();
+    holdField();
+    return line;
+  }
+
+  function add({ mine = false, who = "", text, how = "", at = Date.now() / 1000, answer = null }) {
+    const line = element("div", mine ? "is-mine" : "is-theirs");
+    const value = String(text ?? "");
+    const words = element("div", "try-talk-words", {
+      textContent: value.length > LONGEST_TEXT ? `${value.slice(0, LONGEST_TEXT)} ... (${value.length - LONGEST_TEXT} more characters)` : value,
+    });
+    line.append(element("span", "try-talk-how", { textContent: [clock(at), mine ? "You" : who, how].filter(Boolean).join(" · ") }), words);
+    if (answer) {
+      const reply = element("button", "try-small-button", { type: "button", textContent: "Answer" });
+      reply.addEventListener("click", answer);
+      line.append(reply);
+      line.answer = reply;
+    }
+    return append(line, mine);
+  }
+
+  // One draft per recipient, in this box only and gone with it, so words for one never go to another.
+  const drafts = new Map();
+  let recipient = { id: "" };
+  function addressTo(id, same) {
+    if (id === recipient.id) return;
+    // The same recipient under a fuller name, as when an address turns out to have a key, keeps what is being written.
+    if (same) {
+      recipient.id = id;
+      return;
+    }
+    if (recipient.id && field.value) drafts.set(recipient.id, field.value);
+    recipient = { id };
+    field.value = drafts.get(id) || "";
+    drafts.delete(id);
+  }
+
+  const submit = exclusive(async () => {
+    const to = recipient;
+    const typed = field.value;
+    if (!typed.trim()) {
+      say("Write a message first.", "is-bad");
+      field.focus();
+      return;
+    }
+    await onSend(typed.trim());
+    // The line is sent. What has been written since, or to someone else, stays.
+    if (recipient !== to) {
+      if (drafts.get(to.id) === typed) drafts.delete(to.id);
+    } else if (field.value === typed) field.value = "";
+  }, (error) => say("Stopped. " + describe(error), "is-bad"));
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    submit();
+  });
+  // A press on Send leaves the field in focus, so the keyboard of a phone stays up between lines.
+  button.addEventListener("mousedown", (event) => {
+    if (document.activeElement === field) event.preventDefault();
+  });
+
+  return {
+    element: box, field, form, out, latest, settle, jump, say, add,
+    wait: (text) => setWaiting(out, text),
+    note: (text) => append(element("div", "is-note", { textContent: text })),
+    lines: () => [...log.children],
+    // Where the newest words are, for telling whether they can be seen.
+    tail: () => log.lastElementChild || frame,
+    clear() {
+      log.replaceChildren();
+      jump();
+      drafts.clear();
+      recipient = { id: "" };
+      box.dataset.empty = "true";
+      field.value = "";
+      say("");
+    },
+    // Listening shows the spinner: in the middle with these words while nothing has come, in the corner after.
+    listening(words, ends = null) {
+      box.dataset.state = "listening";
+      empty.textContent = words;
+      until.textContent = ends ? "until " + clock(ends) : "";
+    },
+    still(words = "") {
+      box.dataset.state = "still";
+      empty.textContent = words;
+      until.textContent = "";
+    },
+    // Who the field writes to, or nobody yet. A draft is put in only where the visitor has written nothing.
+    write(on, { whom: to = "", recipientId = to, same = false, draft = "", send = "Send", help = "" } = {}) {
+      addressTo(recipientId, same);
+      whom.textContent = to;
+      form.hidden = !on;
+      button.textContent = send;
+      hint.textContent = help;
+      hint.hidden = !on || !help;
+      if (draft && !field.value) field.value = draft;
+    },
+    // The way out, in a word, with the whole of it for a screen reader.
+    ending(label, run, whole = label) {
+      end.textContent = label;
+      end.setAttribute("aria-label", whole);
+      end.hidden = !label;
+      end.onclick = run || null;
+    },
+  };
+}

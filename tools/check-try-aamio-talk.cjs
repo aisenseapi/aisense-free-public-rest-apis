@@ -1,0 +1,195 @@
+// The conversation box of /try-aamio on its own, and on the page with made-up messages: who the field writes to, whose
+// draft is whose, and where the lines stand while someone reads. No microphone, inbox or network.
+// Same PLAYWRIGHT_MODULE and BROWSER_BIN as check-try-aamio-links.cjs.
+'use strict';
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const fs = require('node:fs');
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const web = path.resolve(__dirname, '../web');
+const moduleFile = path.join(web, 'assets/try-aamio-talk.js');
+const appFile = path.join(web, 'assets/try-aamio.js');
+const map = fs.readFileSync(path.join(web, 'try-aamio.html'), 'utf8').match(/<script type="importmap">[\s\S]*?<\/script>/)[0];
+const origin = 'https://talk.invalid';
+const fixture = '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">' + map +
+  '<style>.try-talk-log {height:150px; overflow:auto; overflow-anchor:none; margin:0} .try-talk-log > * {min-height:50px} p {margin:0}</style><main></main>';
+
+async function run(browser, width) {
+  const page = await browser.newPage({ viewport: { width, height: 760 }, isMobile: width < 600, hasTouch: width < 600, serviceWorkers: 'block' });
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: fixture });
+    if (url.pathname === '/talk.js') return route.fulfill({ contentType: 'text/javascript', path: moduleFile });
+    if (url.pathname === '/try-aamio') return route.fulfill({ contentType: 'text/html', path: path.join(web, 'try-aamio.html') });
+    if (url.pathname === '/assets/try-aamio.js') {
+      // Only this local browser receives these hooks. The page has no external network access.
+      const body = fs.readFileSync(appFile, 'utf8') + '\nwindow.testTalk = { talk, heardLine, inSight, nextPeer };';
+      return route.fulfill({ contentType: 'text/javascript', body });
+    }
+    const file = path.resolve(web, '.' + url.pathname);
+    if (!file.startsWith(path.join(web, 'assets') + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) return route.abort();
+    return route.fulfill({ path: file });
+  });
+  await page.goto(origin);
+  const result = await page.evaluate(async () => {
+    const api = await import('/talk.js');
+    const ok = {};
+    const key = 'A'.repeat(43), w = 'a'.repeat(20);
+    const a = api.partyOf({ verified: true, checked: true, encrypted: true, from: key, json: { reply_to: w } });
+    const b = { key: 'B'.repeat(42) + 'A', w: 'b'.repeat(20), sealed: true };
+    const plain = api.partyOf({ encrypted: false, json: { reply_to: w } });
+    const moved = { ...a, w: 'c'.repeat(20) };
+    ok.first = !!a && a.sealed && api.nextPeer(null, a) === a;
+    ok.other = api.nextPeer(a, b) === a;
+    ok.keepKey = api.nextPeer(a, plain) === a;
+    // The same key writes in the open from a new address: the address counts, and the answer stays sealed.
+    const open = api.nextPeer(a, { ...moved, sealed: false });
+    ok.keepMode = open.w === moved.w && open.key === a.key && open.sealed === true;
+    ok.moved = api.nextPeer(a, moved).w === moved.w;
+    // Someone else who names the partner's address takes neither the key nor the seal.
+    ok.keepAddress = api.nextPeer(a, { key: b.key, w, sealed: true }) === a;
+    ok.linkGetsKey = api.nextPeer({ key: null, w, sealed: false }, a).key === key;
+    ok.poked = api.nextPeer({ key, w: null, sealed: true }, { ...a, sealed: false }).sealed === true;
+    ok.pokedOther = api.nextPeer({ key, w: null, sealed: true }, b).key === key;
+    ok.card = api.nextPeer({ card: {}, postId: 'post1' }, a, 'post1') === a;
+    const wait = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+    let finish;
+    const t = api.makeTalk({ name: 'Conversation', id: 'talk', exclusive: (run, fail) => () => run().catch(fail),
+      onSend: () => new Promise((resolve, reject) => { finish = success => success ? resolve() : reject(new Error('offline')); }),
+      setText: (node, text) => { node.textContent = text; }, describe: e => e.message });
+    document.querySelector('main').append(t.element);
+    t.element.hidden = false;
+    const select = (party, same = false) => t.write(true, { whom: 'same short label', recipientId: api.draftId(party), same });
+    select(a);
+    t.field.value = 'private to A';
+    select(b);
+    ok.draftSeparate = t.field.value === '';
+    t.field.value = 'to B';
+    select(a);
+    ok.draftRestored = t.field.value === 'private to A';
+    t.form.requestSubmit();
+    finish(false);
+    await wait();
+    ok.failed = t.field.value === 'private to A';
+    t.form.requestSubmit();
+    select(b);
+    finish(true);
+    await wait();
+    ok.pending = t.field.value === 'to B';
+    select(a);
+    ok.sent = t.field.value === '';
+    select(b);
+    t.clear();
+    select(b);
+    ok.cleared = t.field.value === '';
+    // Whoever played the card answers while the next line is being written: the words stay in the field.
+    select({ card: { address: 'c'.repeat(20) }, key: null, w: null });
+    t.field.value = 'half a sent';
+    select(a, true);
+    ok.draftFollows = t.field.value === 'half a sent';
+    t.form.requestSubmit();
+    select({ ...a, w: 'd'.repeat(20) }, true);
+    finish(true);
+    await wait();
+    ok.sentThenMoved = t.field.value === '';
+    const log = t.element.querySelector('[role=log]');
+    const end = () => log.scrollHeight - log.scrollTop - log.clientHeight <= 2;
+    for (let i = 0; i < 200; i++) t.add({ text: 'line ' + i });
+    await wait();
+    ok.follows = end();
+    log.scrollTop = 500;
+    await wait();
+    const anchor = log.children[11];
+    const before = anchor.getBoundingClientRect().top;
+    t.add({ text: 'new one' });
+    t.add({ text: 'new two' });
+    t.settle();
+    await wait();
+    ok.reading = Math.abs(anchor.getBoundingClientRect().top - before) <= 1 && log.childElementCount === 200;
+    const latest = t.element.querySelector('.try-talk-latest');
+    ok.unread = !!latest && !latest.hidden && latest.getAttribute('aria-controls') === log.id;
+    latest?.click();
+    await wait();
+    ok.resumed = end() && !!latest?.hidden;
+    log.scrollTop = 20;
+    await wait();
+    t.add({ text: 'another' });
+    log.scrollTop = log.scrollHeight;
+    await wait();
+    ok.manual = end() && !!latest?.hidden;
+    log.scrollTop = 20;
+    await wait();
+    t.add({ mine: true, text: 'my own' });
+    ok.ownLine = end() && latest.hidden;
+    log.scrollTop = 20;
+    await wait();
+    t.element.hidden = true;
+    await wait();
+    t.add({ text: 'while closed' });
+    t.element.hidden = false;
+    await wait();
+    ok.reopened = end() && latest.hidden;
+    t.add({ text: 'last' });
+    ok.followsAgain = end();
+    return ok;
+  });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto(origin + '/try-aamio#another-device');
+  await page.waitForFunction(() => Boolean(window.testTalk), null, { timeout: 8000 })
+    .catch(() => { throw new Error('Try page did not start: ' + errors.join(', ')); });
+  Object.assign(result, await page.evaluate(async () => {
+    const { talk, heardLine, inSight } = window.testTalk;
+    const a = { key: 'A'.repeat(43), w: 'a'.repeat(20), sealed: true };
+    const b = { key: 'B'.repeat(42) + 'A', w: 'b'.repeat(20), sealed: true };
+    const tick = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+    const receive = (party, text) => heardLine({ who: party.key[0], text, party });
+    const ok = {};
+    try {
+      receive(a, 'First reply');
+      await tick();
+      ok.firstReply = !talk.form.hidden && talk.element.getClientRects().length > 0;
+      talk.field.value = 'For A only';
+      receive(b, 'From B');
+      ok.noTakeover = talk.field.value === 'For A only';
+      const button = talk.lines().at(-1).answer;
+      button.click();
+      ok.newRecipient = talk.field.value === '' && !talk.form.hidden;
+      // Back to the first one, whose words are still there.
+      receive(a, 'Still here');
+      talk.lines().at(-1).answer.click();
+      ok.firstDraft = talk.field.value === 'For A only';
+      talk.field.value = '';
+      receive(b, 'And B again');
+      talk.lines().at(-1).answer.click();
+      talk.field.blur();
+      for (let i = 0; i < 20; i++) receive(b, 'Reading ' + i);
+      await tick();
+      const log = talk.element.querySelector('[role=log]');
+      log.scrollTop = 0;
+      await tick();
+      receive(b, 'Who moved the log?');
+      await tick();
+      ok.innerScroll = log.scrollTop <= 1 && !inSight(talk.tail()) && talk.latest?.hidden === false;
+      talk.latest?.click();
+      await tick();
+      ok.latest = talk.latest?.hidden === true && log.scrollHeight - log.clientHeight - log.scrollTop <= 2;
+    } catch (error) { ok['integration: ' + error.message] = false; }
+    return ok;
+  }));
+  await page.close();
+  assert.deepEqual(errors, []);
+  const failed = Object.keys(result).filter(key => !result[key]);
+  console.log(width, 'px |', Object.keys(result).length - failed.length, '/', Object.keys(result).length, failed.join(' '));
+  return failed;
+}
+
+(async () => {
+  const browser = await chromium.launch({ executablePath: process.env.BROWSER_BIN || undefined, headless: true });
+  try {
+    const failures = await Promise.all([320, 390, 1280].map(width => run(browser, width)));
+    assert.deepEqual(failures.flat(), []);
+  } finally { await browser.close(); }
+})().catch(error => { console.error(error.message); process.exitCode = 1; });

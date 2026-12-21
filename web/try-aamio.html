@@ -71,24 +71,68 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <style>
-/* Receive: the open inbox is a box of text with a spinner while it listens, and a new inbox is asked for twice. */
+/* Receive: the open inbox shows a spinner while it listens, and a new inbox is asked for twice. */
 .try-confirm { margin: 12px 0 0; padding: 12px 14px; border: 1px solid var(--warn-border); border-radius: 8px; background: var(--warn-bg); color: var(--ink); font-size: 15px; }
-.try-confirm[hidden], .try-inbox-box[hidden] { display: none; }
+.try-confirm[hidden] { display: none; }
 .try-confirm p { margin: 0 0 10px; }
 .try-confirm code { font-family: var(--mono); overflow-wrap: anywhere; }
 .try-confirm .button { margin: 0 10px 0 0; }
-.try-inbox-box { margin: 12px 0 0; }
 .try-inbox-label { display: block; margin: 0 0 6px; color: var(--ink); font-size: 15px; font-weight: 700; }
-.try-inbox-wrap { position: relative; }
 .try-inbox-text { display: block; box-sizing: border-box; width: 100%; min-height: 168px; margin: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--ink); font-family: var(--mono); font-size: 14px; line-height: 1.45; resize: vertical; }
 .try-inbox-text::placeholder { color: var(--muted); }
 .try-spinner { position: absolute; right: 14px; bottom: 14px; box-sizing: border-box; width: 18px; height: 18px; border: 1.5px dashed color-mix(in srgb, var(--blue) 35%, transparent); border-radius: 50%; animation: try-inbox-spin 5.2s linear infinite; pointer-events: none; }
 .try-spinner::after { content: ""; position: absolute; top: -3px; left: 50%; width: 4.5px; height: 4.5px; margin-left: -2.25px; border-radius: 50%; background: var(--blue); }
-.try-inbox-box[data-empty="true"] .try-spinner { right: calc(50% - 17px); bottom: calc(50% - 17px); width: 34px; height: 34px; }
-.try-inbox-box[data-empty="true"] .try-spinner::after { top: -4px; width: 7px; height: 7px; margin-left: -3.5px; }
-.try-inbox-box[data-state="ended"] .try-spinner { display: none; }
 @keyframes try-inbox-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .try-spinner { animation: none; } }
+/* One conversation in one box, kept where the visitor is: the lines, the spinner while it listens, and the field.
+   A line from them stands to the left, and one of yours to the right. */
+.try-talk { margin: 14px 0 0; }
+.try-talk[hidden], .try-talk [hidden] { display: none; }
+.try-talk-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin: 0 0 6px; }
+.try-talk-head .try-inbox-label { margin: 0; }
+.try-talk-with { min-width: 0; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
+.try-talk-until { margin-left: auto; color: var(--muted); font-size: 14px; white-space: nowrap; }
+.try-talk-end { min-height: 32px; margin: -6px 0 -6px auto; padding: 0 2px; border: 0; background: none; color: var(--blue); font: inherit; font-size: 14px; cursor: pointer; }
+.try-talk-until:not(:empty) + .try-talk-end { margin-left: 6px; }
+.try-talk-end:hover { text-decoration: underline; }
+.try-talk-box { position: relative; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.try-talk[data-empty="true"][data-state="still"] .try-talk-box { display: none; }
+.try-talk[data-empty="true"] .try-talk-log { display: none; }
+.try-talk-log { display: flex; flex-direction: column; gap: 10px; max-height: min(44vh, 330px); margin: 0; padding: 12px; overflow-y: auto; border-radius: 8px; }
+.try-talk[data-state="listening"] .try-talk-log { padding-bottom: 40px; }
+.try-talk-log > * { max-width: 88%; padding: 8px 12px 9px; border-radius: 10px; overflow-wrap: anywhere; }
+.try-talk-log > .is-theirs { align-self: flex-start; border: 1px solid var(--border); border-bottom-left-radius: 3px; background: var(--tint); }
+.try-talk-log > .is-mine { align-self: flex-end; border-bottom-right-radius: 3px; background: var(--current-bg); background: color-mix(in srgb, var(--blue) 16%, var(--surface)); }
+.is-mine > .try-talk-how { color: var(--body); }
+.try-talk-log > .is-note { align-self: center; max-width: 100%; padding: 0 8px; color: var(--muted); font-size: 14px; text-align: center; }
+.try-talk-how { display: block; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.try-talk-words { color: var(--ink); font-size: 16px; line-height: 1.45; white-space: pre-wrap; }
+.try-talk-log .try-small-button { margin-top: 8px; }
+.try-talk-empty { box-sizing: border-box; min-height: 118px; margin: 0; padding: 12px; color: var(--muted); font-size: 15px; text-align: center; }
+.try-talk[data-empty="false"] .try-talk-empty { display: none; }
+.try-talk[data-state="still"] .try-spinner { display: none; }
+.try-talk[data-empty="true"] .try-spinner { right: calc(50% - 17px); bottom: 24px; width: 34px; height: 34px; }
+.try-talk[data-empty="true"] .try-spinner::after { top: -4px; width: 7px; height: 7px; margin-left: -3.5px; }
+.try-talk-latest { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); min-height: 40px; padding: 0 16px; border: 0; border-radius: 20px; background: var(--accent); color: #fff; font: inherit; font-size: 15px; font-weight: 700; white-space: nowrap; cursor: pointer; box-shadow: 0 4px 14px rgb(0 0 0 / 0.25); }
+.try-talk-write { display: flex; gap: 8px; margin: 8px 0 0; }
+.try-aamio .try-talk-write input { flex: 1; min-width: 0; width: auto; font-size: 16px; }
+.try-aamio .try-talk-write .button { flex: none; min-height: 48px; margin: 0; padding-inline: 20px; }
+.try-talk .try-hint { margin: 8px 0 0; font-size: 14px; }
+.try-talk .try-note { margin: 8px 0 0; font-size: 15px; }
+.try-talk .try-note:empty { display: none; }
+@media (prefers-reduced-motion: no-preference) { .try-talk-log > :last-child { animation: try-line-in 260ms ease-out; } }
+@keyframes try-line-in { from { opacity: 0; transform: translateY(8px); } }
+/* What has been done takes less room, so the conversation has it. */
+#recv-way > summary, #earshot-player-tools > summary { min-height: 32px; padding: 4px 0; }
+#recv-way .try-left { margin-left: 8px; font-weight: 400; }
+#recv-box:not([hidden]) ~ #recv-intro, #recv-state:empty, #send-out:empty { display: none; }
+#recv-open.try-small-button { margin-top: 14px; min-height: 44px; }
+#recv-key { overflow-wrap: anywhere; }
+#send-new { margin-top: 14px; min-height: 44px; }
+#send-form[data-linked="true"] #send-intro { display: none; }
+@media (max-width: 760px) { .try-device-mail h3 { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; } }
+#earshot-player:not([data-step="talking"]) #earshot-player-tools > summary { display: none; }
+#earshot-player:not([data-step="ready"]) :is(#earshot-player-intro, #earshot-play) { display: none; }
 /* A file with aamio-files: the two keys side by side, then sending and taking. */
 .try-files-keys { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; margin: 14px 0 18px; align-items: start; }
 .try-files-keys > div { min-width: 0; }
@@ -128,7 +172,6 @@
 #earshot-panel .try-note:empty, #earshot-panel .try-controls:not(:has(> :not([hidden]))) { display: none; }
 #earshot-panel p { font-size: 15px; line-height: 1.5; margin-bottom: 10px; }
 #earshot-panel p.try-hint { font-size: 14px; }
-#earshot-inbox-hint { margin-top: 8px; }
 #earshot-reset { margin-top: 10px; }
 #earshot-panel .try-controls { margin: 14px 0 0; gap: 8px; }
 #earshot-panel details:not(.try-earshot-about) { margin: 10px 0; }
@@ -168,7 +211,7 @@
   .try-panel h2 { font-size: 20px; line-height: 1.35; }
 }
 /* Card fields and file keys share a code face. The raw text stays intact for copying. */
-.try-snippet, #files-mine, #recv-w { --snippet-bg: #18343d; --snippet-string: #a6e438; --snippet-label: #50e2df; border: 1px solid #365460; border-radius: 8px; background: var(--snippet-bg); color: #d3dfe3; }
+.try-snippet, #files-mine, #recv-w, .try-key { --snippet-bg: #18343d; --snippet-string: #a6e438; --snippet-label: #50e2df; border: 1px solid #365460; border-radius: 8px; background: var(--snippet-bg); color: #d3dfe3; }
 .try-snippet { margin-top: 10px; }
 .try-snippet-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; padding: 4px 6px; border-bottom: 1px solid #365460; }
 .try-snippet-bar button, .try-copy { display: inline-flex; align-items: center; justify-content: center; padding: 6px 8px; min-height: 36px; border: 0; border-radius: 5px; background: transparent; cursor: pointer; color: #c2d6de; font: inherit; font-size: 13px; font-weight: 600; }
@@ -178,28 +221,23 @@
 .try-copy::before { content: ""; width: 9px; height: 11px; box-sizing: content-box; border: 1.5px solid; border-radius: 2px; box-shadow: -3px -3px 0 -1px var(--copy-bg, var(--snippet-bg)), -4px -4px 0 -1px currentColor; margin: 3px 0 0 4px; }
 .try-key-heading .try-copy { color: var(--blue); --copy-bg: var(--surface); }
 .try-key-heading .try-copy:hover { text-decoration: underline; }
-.try-snippet dl, .try-snippet code.try-address, #files-mine, #recv-w { margin: 0; padding: 12px; font: 600 14px/1.5 "Cascadia Mono", "JetBrains Mono", var(--mono); font-variant-ligatures: none; }
+.try-snippet dl, .try-snippet code.try-address, #files-mine, #recv-w, .try-key.try-address { margin: 0; padding: 12px; font: 600 14px/1.5 "Cascadia Mono", "JetBrains Mono", var(--mono); font-variant-ligatures: none; }
 .try-snippet dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 10px; }
 .try-snippet dt, .try-snippet code.try-address b { color: var(--snippet-label); font-weight: 600; }
 .try-snippet dt::after { content: ":"; color: #d3dfe3; font-weight: 400; }
 .try-snippet dd { margin: 0; color: var(--snippet-string); overflow-wrap: anywhere; }
-.try-snippet dd, .try-snippet code.try-address, #files-mine, #recv-w { user-select: all; }
-.try-snippet dd, #files-mine, #recv-w { text-wrap: balance; }
+.try-snippet dd, .try-snippet code.try-address, #files-mine, #recv-w, .try-key { user-select: all; }
+.try-snippet dd, #files-mine, #recv-w, .try-key { text-wrap: balance; }
 .try-snippet dd[data-field="expires"], .try-snippet code.try-address span:first-child b { color: #98c2e8; }
-.try-snippet dd[data-field="key"], .try-snippet dd[data-field="scope"], #files-mine, #recv-w { word-break: break-all; }
-.try-snippet code.try-address, #files-mine, #recv-w { display: block; color: var(--snippet-string); }
+.try-snippet dd[data-field="key"], .try-snippet dd[data-field="scope"], #files-mine, #recv-w, .try-key { word-break: break-all; }
+.try-snippet code.try-address, #files-mine, #recv-w, .try-key.try-address { display: block; color: var(--snippet-string); }
 #recv-w { margin-bottom: 8px; }
 /* Fields that take an address or a key use the same code face as the values they take. */
 #send-to, #files-partner { border-color: #365460; border-radius: 8px; background: #18343d; color: #a6e438; caret-color: #a6e438; font: 600 16px/1.5 "Cascadia Mono", "JetBrains Mono", var(--mono); font-variant-ligatures: none; }
 #send-to::placeholder, #files-partner::placeholder { color: #9db4bd; font: 400 15px/1.5 var(--sans); opacity: 1; }
 .try-snippet code.try-address { background: none; border: 0; }
 .try-snippet code.try-address span { display: inline-block; max-width: 100%; word-break: break-all; vertical-align: top; }
-.try-snippet dl[hidden], .try-snippet code[hidden].try-address, .try-earshot-posts[hidden], #earshot-heard[hidden], #earshot-contact-box[hidden] { display: none; }
-.try-earshot-posts { list-style: none; margin: 12px 0 0; padding: 0; }
-.try-earshot-posts li { display: flex; gap: 12px; align-items: baseline; justify-content: space-between; padding: 8px 0; border-top: 1px solid var(--border); }
-.try-earshot-posts li p { margin: 0; min-width: 0; overflow-wrap: anywhere; }
-.try-earshot-posts li button { flex: none; white-space: nowrap; }
-#recv-reply { margin: 8px 0; min-height: 44px; }
+.try-snippet dl[hidden], .try-snippet code[hidden].try-address, #earshot-heard[hidden] { display: none; }
 .try-earshot-meter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; }
 .try-earshot-meter[hidden] { display: none; }
 .try-earshot-meter label { margin: 0; font-size: .85rem; color: var(--muted); }
@@ -215,8 +253,11 @@
 .try-notice { display: flex; align-items: stretch; overflow: hidden; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--ink); box-shadow: 0 8px 28px rgb(0 0 0 / 0.22); pointer-events: auto; }
 .try-notice-go { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; min-height: 52px; padding: 10px 14px; border: 0; background: none; color: inherit; font: inherit; font-size: 15px; text-align: left; cursor: pointer; }
 .try-notice-go::before { content: ""; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--blue); }
-.try-notice-go span { min-width: 0; overflow-wrap: anywhere; }
-.try-notice-go b { margin-left: auto; padding-left: 8px; color: var(--blue); font-weight: 700; white-space: nowrap; }
+.try-notice-go span { display: block; min-width: 0; overflow-wrap: anywhere; }
+.try-notice-go b { display: block; font-weight: 700; }
+.try-notice-words { color: var(--body); }
+.try-notice-words[hidden] { display: none; }
+.try-notice-go i { margin-left: auto; padding-left: 8px; color: var(--blue); font-style: normal; font-weight: 700; white-space: nowrap; }
 .try-notice-close { flex: none; width: 48px; border: 0; border-left: 1px solid var(--border); background: none; color: var(--muted); font: inherit; font-size: 22px; line-height: 1; cursor: pointer; }
 .try-notice-go:hover, .try-notice-close:hover { background: var(--current-bg); }
 .try-notice-go:focus-visible, .try-notice-close:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
@@ -246,10 +287,11 @@ html { scroll-behavior: auto; }
 .try-aamio .try-grid { gap: 0; }
 .try-aamio .try-grid > * { padding-inline: 0 26px; }
 .try-aamio .try-grid > * + * { padding-inline: 26px 0; border-left: 1px solid var(--border); }
-.try-aamio #poke-panel, #desk-requests details { border-top: 1px solid var(--border); padding-top: 14px; }
+.try-aamio #poke-panel { border-top: 1px solid var(--border); padding-top: 14px; }
 .try-aamio #poke-panel { margin-top: 24px; }
 .try-aamio #message-examples { border-top: 1px solid var(--border); padding-top: 18px; margin-top: 20px; }
 .try-aamio :is(summary,button):focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.try-aamio :is(input,textarea,select,.try-talk-log):focus-visible { outline: 2px solid var(--blue); outline-offset: 0; }
 .try-aamio [hidden] { display: none !important; }
 .try-aamio :is(.try-grid > *, .try-card, .try-panel) { min-width: 0; overflow-wrap: anywhere; }
 .try-aamio #poke-panel { scroll-margin-top: calc(var(--device-top, 68px) + 12px); }
@@ -262,8 +304,12 @@ html { scroll-behavior: auto; }
 #ask-partner, #ask-custom, #poke-panel, #poke-panel .try-controls { margin: 10px 0 16px; }
 #poke-panel { scroll-margin-top: calc(var(--device-top, 68px) + 18px); }
 #poke-panel > summary { min-height: 30px; padding: 4px 0; }
-#poke-list, #ask-partner { width: 100%; }
-#poke-link, #poke-inspect, #receipt-details code { display: block; max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.55 var(--mono); }
+#ask-partner { width: 100%; }
+#poke-list { margin: 0; padding: 0; list-style: none; }
+#poke-list li { padding: 12px 0 16px; border-top: 1px solid var(--border); }
+#poke-list li p { margin: 0 0 8px; }
+#poke-list li .button { margin-top: 4px; }
+#poke-link, #receipt-details code { display: block; max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.55 var(--mono); }
 #poke-link, #receipt-details code { padding: 10px; border-radius: 8px; background: #18343d; color: #a6e438; }
 #receipt-details dd { margin: 0 0 12px; }
 #receipt-details dt { font-size: 14px; font-weight: 600; margin-bottom: 6px; }
@@ -295,9 +341,21 @@ html { scroll-behavior: auto; }
 .try-qr-pair figure { text-align: center; margin: 0; font-size: 14px; font-weight: 600; }
 .try-qr-pair canvas { display: block; width: min(100%, 245px); height: auto; margin: 0 auto 6px; image-rendering: pixelated; }
 #qr-video { width: 100%; max-height: 300px; background: #111; border-radius: 8px; }
-#desk-requests .try-card { margin-top: 12px; }
-#desk-requests summary { cursor: pointer; font-family: var(--mono); font-size: 14px; }
-#desk-requests ol { max-height: 14em; overflow: auto; padding-left: 20px; white-space: pre-wrap; }
+#qr-pair > .try-inbox-label, #qr-compare, #qr-paste, #qr-pair > details { margin-top: 14px; }
+#qr-again { margin-top: 18px; min-height: 44px; }
+.try-request + .try-request { margin-top: 18px; padding-top: 6px; border-top: 1px solid var(--border); }
+.try-request details { margin-top: 10px; font-size: 15px; }
+.try-request details p { margin: 0 0 8px; }
+/* An open desk has the codes and the requests in one view: side by side, and on a phone the requests first. */
+#desk[data-open="true"] :is(#desk-guest, #desk-intro) { display: none; }
+#desk-host .try-note { margin-bottom: 0; }
+@media (min-width: 761px) {
+  #desk[data-open="true"] { grid-template-rows: auto 1fr; }
+  #desk[data-open="true"] > #desk-host { grid-area: 1 / 1; }
+  #desk[data-open="true"] > #qr-pair { grid-area: 2 / 1; padding-inline: 0 26px; border-left: 0; }
+  #desk[data-open="true"] > #desk-visitors { grid-area: 1 / 2 / 3; }
+}
+@media (max-width: 760px) { #desk-visitors:has(#desk-requests:empty) { order: 1; } }
 </style>
 <!-- video-demo -->
 <link rel="stylesheet" href="/assets/video-demo.css">
@@ -326,19 +384,19 @@ html { scroll-behavior: auto; }
 
 <div class="try-tabs" id="try-tabs" role="tablist" aria-label="Try aamio">
   <button type="button" role="tab" id="tab-another-device" aria-controls="another-device" aria-selected="true">
-    <span>Messages</span><span id="device-unread" class="try-unread" hidden>New messages</span>
+    <span>Messages</span><span class="try-unread" hidden>New messages</span>
   </button>
   <button type="button" role="tab" id="tab-earshot" aria-controls="earshot" aria-selected="false" tabindex="-1">
-    <span>QR &amp; Sound</span><span id="device-posts" class="try-unread" hidden>New posts</span>
+    <span>QR &amp; Sound</span><span class="try-unread" hidden>New messages</span>
   </button>
   <button type="button" role="tab" id="tab-files" aria-controls="files" aria-selected="false" tabindex="-1">
-    <span>Files</span><span id="device-offer" class="try-unread" hidden>File offer</span>
+    <span>Files</span><span class="try-unread" hidden>File offer</span>
   </button>
   <button type="button" role="tab" id="tab-ask-a-model" aria-controls="ask-a-model" aria-selected="false" tabindex="-1">
-    <span>Ask a model</span>
+    <span>Ask a model</span><span class="try-unread" hidden>New answer</span>
   </button>
   <button type="button" role="tab" id="tab-live-desk" aria-controls="live-desk" aria-selected="false" tabindex="-1">
-    <span>Live desk</span>
+    <span>Live desk</span><span class="try-unread" hidden>New request</span>
   </button>
   <button type="button" role="tab" id="tab-inside" aria-controls="inside" aria-selected="false" tabindex="-1">
     <span>Inside aamio</span>
@@ -348,7 +406,7 @@ html { scroll-behavior: auto; }
 
 <section class="try-panel" id="another-device" role="tabpanel" aria-labelledby="tab-another-device">
   <h2>Send and receive messages</h2>
-  <p>Open an inbox. Scan its QR code with another device or paste the address into Send. Only have a public key? <a href="#poke">Try Poke</a>.</p>
+  <p>Open an inbox and scan its QR code with another device, or write to an address. Only have a public key? <a href="#poke">Try Poke</a>.</p>
   <div id="device-tools">
   <div id="device-switch" class="try-device-switch" role="group" aria-label="Messages">
     <button type="button" data-view="inbox" aria-pressed="true" data-exclusive>Inbox</button>
@@ -357,56 +415,57 @@ html { scroll-behavior: auto; }
   <div class="try-grid try-device-mail">
     <div class="try-card" data-pane="inbox">
       <h3>Receive</h3>
-      <p>Anyone with the address can write for ten minutes. Earshot can open a one-hour inbox.</p>
+      <div id="recv-box" hidden>
+        <details id="recv-way" open>
+          <summary>Address and QR code <span class="try-left" id="recv-left"></span></summary>
+          <div class="try-inbox">
+            <img class="try-qr" id="recv-qr" alt="QR code that opens this page with the address filled in" width="128" height="128" hidden>
+            <div>
+              <code class="try-address" id="recv-w"></code>
+              <div class="try-inbox-actions">
+                <button type="button" class="try-small-button" id="recv-copy">Copy address</button>
+              </div>
+            </div>
+          </div>
+          <p class="try-hint" id="recv-qr-note">Making a QR code...</p>
+          <p class="try-hint">This tab signs with the key <code id="recv-key"></code></p>
+        </details>
+      </div>
+      <div data-talk="inbox"></div>
+      <p class="try-hint" id="recv-intro">Anyone with the address can write for ten minutes. What they write and what you answer show up here.</p>
       <button type="button" class="button button-primary" id="recv-open" data-exclusive>Open an inbox</button>
+      <p class="try-hint" id="recv-state" role="status"></p>
       <div class="try-confirm" id="recv-confirm" role="group" aria-labelledby="recv-confirm-text" hidden>
-        <p id="recv-confirm-text">A new inbox closes the one you have open, <code id="recv-confirm-w"></code>. What is written to it after that will not reach you here.</p>
+        <p id="recv-confirm-text">A new inbox closes the one you have open, <code id="recv-confirm-w"></code>, and starts a new conversation. What is written to the old one after that will not reach you here.</p>
         <button type="button" class="button button-primary" id="recv-confirm-yes">Yes, open a new inbox</button>
         <button type="button" class="try-small-button" id="recv-confirm-no">Keep this inbox</button>
       </div>
-      <div id="recv-box" hidden>
-        <div class="try-inbox">
-          <img class="try-qr" id="recv-qr" alt="QR code that opens this page with the address filled in" width="128" height="128" hidden>
-          <div>
-            <code class="try-address" id="recv-w"></code>
-            <div class="try-inbox-actions">
-              <button type="button" class="try-small-button" id="recv-copy">Copy address</button>
-              <span class="try-left" id="recv-left"></span>
-            </div>
-          </div>
-        </div>
-        <p class="try-hint" id="recv-qr-note">Making a QR code...</p>
-        <div class="try-inbox-box" id="recv-inbox" data-state="listening" data-empty="true">
-          <label class="try-inbox-label" for="recv-out">Inbox</label>
-          <div class="try-inbox-wrap">
-            <textarea class="try-inbox-text" id="recv-out" readonly rows="8" placeholder="Waiting for messages..."></textarea>
-            <span class="try-spinner" id="recv-spin" aria-hidden="true"></span>
-          </div>
-        </div>
-      </div>
-      <button type="button" class="try-small-button" id="recv-reply" data-exclusive hidden>Reply to latest</button>
-      <p class="try-hint" id="recv-state" role="status"></p>
     </div>
 
     <div class="try-card" data-pane="send">
-      <h3>Send</h3>
-      <p>Paste a write address. The inbox's conditions are read first, and the work it asks for is done here before anything is sent.</p>
-      <label for="send-to">Write address</label>
-      <input type="text" id="send-to" placeholder="20 characters of a to z and 2 to 7" autocomplete="off" spellcheck="false">
-      <label for="send-text">Message</label>
-      <input type="text" id="send-text" placeholder="Write the message to send" autocomplete="off">
-      <label class="try-check"><input type="checkbox" id="send-wasm" checked> Do the work in WebAssembly</label>
-      <div class="try-controls">
-        <button type="button" class="button button-primary" id="send-go" data-exclusive>Send</button>
+      <h3>Write to an address</h3>
+      <div id="send-form">
+        <p id="send-intro">Paste a write address. The inbox's conditions are read first, and the work it asks for is done here before anything is sent.</p>
+        <label for="send-to">Write address</label>
+        <input type="text" id="send-to" placeholder="20 characters of a to z and 2 to 7" autocomplete="off" spellcheck="false">
+        <label for="send-text">Message</label>
+        <input type="text" id="send-text" placeholder="Write the message to send" autocomplete="off">
+        <label class="try-check"><input type="checkbox" id="send-wasm" checked> Do the work in WebAssembly</label>
+        <div class="try-controls">
+          <button type="button" class="button button-primary" id="send-go" data-exclusive>Send</button>
+        </div>
+        <p class="try-hint">Sending also opens an inbox in this tab for ten minutes, so they can answer you right here.</p>
       </div>
       <p class="try-note" id="send-out" role="status"></p>
+      <div data-talk="send"></div>
+      <button type="button" class="try-small-button" id="send-new" hidden>Write to another address</button>
     </div>
   </div>
 
   </div>
   <details class="try-card" id="poke-panel">
     <summary>Contact by key with Poke</summary>
-    <p>Have a public key but no inbox address? Ask its owner to get in touch. To try this in two tabs, copy your link here, send a poke from the other tab, then check for it here.</p>
+    <p>Have a public key but no inbox address? Ask its owner to get in touch. To try this in two tabs, copy your link here and send a poke from the other tab. It shows up here by itself.</p>
     <div class="try-grid">
       <div>
         <h3>Receive a poke</h3>
@@ -414,48 +473,33 @@ html { scroll-behavior: auto; }
         <code class="try-address" id="poke-link"></code>
         <div class="try-controls">
           <button type="button" class="try-small-button" id="poke-copy">Copy link</button>
-          <button type="button" class="try-small-button" id="poke-check" data-exclusive>Check for pokes</button>
+          <button type="button" class="try-small-button" id="poke-check">Watch for pokes</button>
         </div>
         <p class="try-note" id="poke-found" role="status"></p>
-        <div id="poke-options" hidden>
-          <label for="poke-list">Sender prefix and post ID</label>
-          <select id="poke-list" data-exclusive></select>
-          <button type="button" class="try-small-button" id="poke-show" data-exclusive>Inspect invitation</button>
-        </div>
+        <ul id="poke-list" aria-label="Pokes for you"></ul>
+        <div data-talk="poke-in"></div>
       </div>
       <div>
         <h3>Send a poke</h3>
-        <label for="poke-target">Their contact link or public key</label>
-        <input type="text" id="poke-target" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="https://poke.aamio.at/..." data-exclusive>
-        <p class="try-hint">The public board will show <q>I would like to get in touch.</q> with their key prefix, your public key and your inbox address for up to ten minutes. Anyone can write to that inbox. A new one opens if needed.</p>
-        <label class="try-check"><input type="checkbox" id="poke-consent" autocomplete="off" data-exclusive> I checked the key and agree to share these details publicly.</label>
-        <div class="try-controls">
-          <button type="button" class="button button-primary" id="poke-send" data-exclusive>Post public poke</button>
-          <button type="button" class="try-small-button" id="poke-withdraw" data-exclusive hidden>Withdraw</button>
+        <div id="poke-form">
+          <label for="poke-target">Their contact link or public key</label>
+          <input type="text" id="poke-target" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="https://poke.aamio.at/..." data-exclusive>
+          <p class="try-hint">The public board will show <q>I would like to get in touch.</q> with their key prefix, your public key and your inbox address for up to ten minutes. Anyone can write to that inbox. A new one opens if needed.</p>
+          <label class="try-check"><input type="checkbox" id="poke-consent" autocomplete="off" data-exclusive> I checked the key and agree to share these details publicly.</label>
+          <div class="try-controls">
+            <button type="button" class="button button-primary" id="poke-send" data-exclusive>Post public poke</button>
+          </div>
         </div>
         <p class="try-note" id="poke-out" role="status"></p>
-        <button type="button" class="try-small-button" id="poke-received" data-exclusive hidden>Reply to their answer</button>
+        <button type="button" class="try-small-button" id="poke-withdraw" data-exclusive hidden>Withdraw the poke</button>
+        <div data-talk="poke-out"></div>
       </div>
     </div>
-    <div id="poke-compose" hidden>
-      <h3>Sealed reply</h3>
-      <p class="try-hint">Anyone can post. Check the full key with its owner. A prefix alone cannot identify someone.</p>
-      <pre id="poke-inspect" dir="ltr"></pre>
-      <label class="try-check"><input type="checkbox" id="poke-confirm" autocomplete="off" data-exclusive> I checked this key and want to share my reply address with its owner.</label>
-      <label for="poke-text">Private message</label>
-      <input type="text" id="poke-text" autocomplete="off" maxlength="500" data-exclusive>
-      <div class="try-controls">
-        <button type="button" class="button button-primary" id="poke-answer" data-exclusive>Send sealed reply</button>
-        <button type="button" class="try-small-button" id="poke-cancel" data-exclusive>Discard draft</button>
-      </div>
-      <p class="try-hint">The reply uses your current inbox or opens one. Future messages appear in Receive. Keep this tab open.</p>
-    </div>
-    <p class="try-note" id="poke-result" role="status"></p>
   </details>
 
   <div id="message-examples">
   <h3 class="try-code-title">From an AI agent, or your own code</h3>
-  <p>Write to the inbox from an agent or a program and watch the message arrive. The address fills in once an inbox is open.</p>
+  <p>Write to the inbox from an agent or a program and watch the message arrive. The address fills in once an inbox is open. The inbox asks for 16 bits of work and takes messages without it too.</p>
   <div class="try-code-tabs" id="code-tabs">
     <button type="button" class="try-small-button" data-code="agent" aria-pressed="true">AI agent</button>
     <button type="button" class="try-small-button" data-code="node" aria-pressed="false">Node</button>
@@ -480,7 +524,6 @@ html { scroll-behavior: auto; }
     </button>
     <button type="button" data-role="play" aria-pressed="false" aria-controls="earshot-player" data-exclusive>
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3zM16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14"/></svg>Play
-      <span id="earshot-new" class="try-unread" hidden>New posts</span>
     </button>
   </div>
   <details class="try-earshot-about">
@@ -491,26 +534,29 @@ html { scroll-behavior: auto; }
   <p>This page plays and hears FSK, the AI SENSE audio method that aamio-earshot plays by default (aisense-audio-v2). aamio-earshot can also choose Hop, a different sound its local engine makes on a computer; this page does not read Hop.</p>
   </details>
   <div class="try-grid">
-    <div class="try-card" id="earshot-player">
+    <div class="try-card" id="earshot-player" data-step="ready">
       <h3>Play a card</h3>
-      <p>Start listening on the other device first. Play uses your open inbox for replies, or opens one for an hour, and the card ends when that inbox ends. Posts appear below.</p>
-      <div class="try-band-label">
-        <label for="earshot-band">Sound band</label>
-        <button type="button" id="earshot-help" aria-label="About sound bands" aria-expanded="false" aria-controls="earshot-band-help"><span aria-hidden="true">?</span></button>
-      </div>
-      <p id="earshot-band-help" class="try-hint" hidden>Start with Audible (800 to 3,000 Hz). High (14 to 16.2 kHz) and Ultra (18 to 20.2 kHz) may be too high for some devices. The listener checks all three. Switch bands and press Play again to reuse the card.</p>
-      <select id="earshot-band">
-        <option value="audible" selected>Audible</option>
-        <option value="high">High (experimental)</option>
-        <option value="ultrasound">Ultra (experimental)</option>
-      </select>
-      <div class="try-controls">
-        <button type="button" class="button button-primary" id="earshot-play" data-exclusive>Play a card</button>
-        <button type="button" class="try-small-button" id="earshot-again" data-exclusive hidden>Play again</button>
-        <button type="button" class="try-small-button" id="earshot-stop" hidden>Stop</button>
-      </div>
+      <p id="earshot-player-intro">Start listening on the other device first. What it writes to you shows up here.</p>
+      <details id="earshot-player-tools" open>
+        <summary>Play the card again</summary>
+        <div class="try-band-label">
+          <label for="earshot-band">Sound band</label>
+          <button type="button" id="earshot-help" aria-label="About sound bands" aria-expanded="false" aria-controls="earshot-band-help"><span aria-hidden="true">?</span></button>
+        </div>
+        <p id="earshot-band-help" class="try-hint" hidden>Start with Audible (800 to 3,000 Hz). High (14 to 16.2 kHz) and Ultra (18 to 20.2 kHz) may be too high for some devices. The listener checks all three. Switch bands and press Play again to reuse the card.</p>
+        <select id="earshot-band">
+          <option value="audible" selected>Audible</option>
+          <option value="high">High (experimental)</option>
+          <option value="ultrasound">Ultra (experimental)</option>
+        </select>
+        <div class="try-controls">
+          <button type="button" class="button button-primary" id="earshot-play" data-exclusive>Play a card</button>
+          <button type="button" class="try-small-button" id="earshot-again" data-exclusive hidden>Play again</button>
+          <button type="button" class="try-small-button" id="earshot-stop" hidden>Stop</button>
+        </div>
+      </details>
       <p class="try-note" id="earshot-play-out" role="status"></p>
-      <button type="button" class="try-small-button" id="earshot-player-inbox" data-exclusive hidden>View inbox</button>
+      <div data-talk="play"></div>
       <details id="earshot-sent-details" hidden>
         <summary>Card details</summary>
         <div class="try-snippet">
@@ -523,7 +569,6 @@ html { scroll-behavior: auto; }
           <code class="try-address try-earshot-card" id="earshot-card" hidden></code>
         </div>
       </details>
-      <ul class="try-earshot-posts" id="earshot-posts" aria-label="Posts in the scope" hidden></ul>
     </div>
     <div class="try-card" id="earshot-receiver">
       <h3 id="earshot-heading">Listen for a card</h3>
@@ -543,6 +588,8 @@ html { scroll-behavior: auto; }
         <span class="try-earshot-timer" id="earshot-elapsed">0.0 / 40 s</span>
       </div>
       <p class="try-note" id="earshot-listen-out" role="status"></p>
+      <div data-talk="listen"></div>
+      <div data-contact="sound"></div>
       <div id="earshot-heard" hidden>
         <details id="earshot-received-details">
           <summary>Card details</summary>
@@ -557,78 +604,50 @@ html { scroll-behavior: auto; }
             <code class="try-address try-earshot-card" id="earshot-heard-card" hidden></code>
           </div>
         </details>
-        <label for="earshot-text" id="earshot-text-label">Message into the scope</label>
-        <input type="text" id="earshot-text" value="Hello, I heard your card." maxlength="500" autocomplete="off">
-        <p class="try-hint" id="earshot-inbox-hint">Open a ten-minute inbox for replies. You decide when to post.</p>
-        <div class="try-controls">
-          <button type="button" class="button button-primary" id="earshot-open" data-exclusive>Open inbox for replies</button>
-          <button type="button" class="button button-primary" id="earshot-post" data-exclusive>Post to scope</button>
-          <button type="button" class="try-small-button" id="earshot-inbox" data-exclusive>View inbox</button>
-          <button type="button" class="button button-primary" id="earshot-contact" data-exclusive hidden>Make contact</button>
-        </div>
-        <p class="try-note" id="earshot-post-out" role="status"></p>
         <button type="button" class="try-small-button" id="earshot-reset" data-exclusive>Listen again</button>
-      </div>
-      <div id="earshot-contact-box" hidden>
-        <h4>The contact</h4>
-        <ul class="try-earshot-posts" id="earshot-contact-log" aria-label="Messages in the contact"></ul>
-        <p class="try-note" id="earshot-contact-out" role="status"></p>
-        <label for="earshot-contact-text">Write back</label>
-        <input type="text" id="earshot-contact-text" maxlength="500" autocomplete="off">
-        <div class="try-controls">
-          <button type="button" class="button button-primary" id="earshot-contact-send" data-exclusive hidden>Send</button>
-          <button type="button" class="try-small-button" id="earshot-contact-end" hidden>End the contact</button>
-        </div>
       </div>
     </div>
   </div>
   </div>
   <div id="qrcast" hidden>
   <h2>QRcast</h2>
-  <p>Two codes make one introduction. The card tells a visitor where to knock. The proof shows that the holder of the matching key signed that exact card. Start a request with at least a minute left on the card.</p>
+  <p>Two codes make one introduction. The card says where to knock, and the proof shows that the holder of its key signed that exact card.</p>
   <div class="try-grid try-desk-grid">
-    <div class="try-card">
-      <h3>Show a signed card</h3>
-      <p>Use your current Live desk, or open one here for ten minutes. The codes are drawn in this tab.</p>
-      <div class="try-controls">
-        <button type="button" class="button button-primary" id="qr-show">Open desk and show codes</button>
-        <button type="button" class="try-small-button" id="qr-desk">Go to Live desk</button>
-      </div>
-      <p class="try-note" id="qr-host-out" role="status"></p>
-      <div id="qr-pair" hidden>
-        <div class="try-qr-pair">
-          <figure><canvas id="qr-card" role="img" aria-label="QR code for the desk card"></canvas><figcaption>1 - Card</figcaption></figure>
-          <figure><canvas id="qr-proof" role="img" aria-label="QR code for the matching proof"></canvas><figcaption>2 - Proof</figcaption></figure>
+    <div class="try-card" id="qr-read">
+      <h3>Read a signed card</h3>
+      <div id="qr-start">
+        <p class="try-hint">Point at one code at a time, in either order. Frames stay in this tab. The camera stops after both codes or 45 seconds.</p>
+        <div class="try-controls">
+          <button type="button" class="button button-primary" id="qr-camera">Start camera</button>
+          <button type="button" class="try-small-button" id="qr-cancel" hidden>Stop camera</button>
         </div>
-        <span class="try-inbox-label">This tab's public key</span>
-        <code class="try-address" id="qr-key"></code>
-        <details>
-          <summary>Copy the two codes as text</summary>
-          <label class="try-inbox-label" for="qr-card-text">Card</label>
-          <textarea class="try-inbox-text" rows="3" id="qr-card-text" readonly></textarea>
-          <label class="try-inbox-label" for="qr-proof-text">Proof</label>
-          <textarea class="try-inbox-text" rows="3" id="qr-proof-text" readonly></textarea>
-        </details>
       </div>
+      <div id="qr-scan">
+        <video id="qr-video" muted playsinline hidden aria-label="Camera preview"></video>
+        <p class="try-note" id="qr-out" role="status"></p>
+      </div>
+      <div id="qr-review" hidden>
+        <div id="qr-compare">
+          <span class="try-inbox-label">Compare this key with your host before you write</span>
+          <code class="try-address try-key" id="qr-owner"></code>
+        </div>
+        <div data-contact="qr"></div>
+      </div>
+      <details id="qr-paste">
+        <summary>No camera? Paste the two codes</summary>
+        <p class="try-hint">A signed card can be copied, so the key says whose it is. The card needs an expiry time at least a minute ahead and an internet route.</p>
+        <label class="try-inbox-label" for="qr-input-card">Card</label>
+        <textarea class="try-inbox-text" id="qr-input-card" rows="3" maxlength="128" autocomplete="off" spellcheck="false" placeholder="aamio:scope/..."></textarea>
+        <label class="try-inbox-label" for="qr-input-proof">Proof</label>
+        <textarea class="try-inbox-text" id="qr-input-proof" rows="3" maxlength="105" autocomplete="off" spellcheck="false" placeholder="aamio:card-proof/1/..."></textarea>
+        <div class="try-controls"><button type="button" class="try-small-button" id="qr-check">Check signature</button></div>
+      </details>
+      <button type="button" class="try-small-button" id="qr-again" hidden>Read another card</button>
     </div>
     <div class="try-card">
-      <h3>Read a signed card</h3>
-      <p>Point at one code at a time, in either order. Frames stay in this tab. The camera stops after both codes or 45 seconds.</p>
-      <div class="try-controls">
-        <button type="button" class="button button-primary" id="qr-camera">Start camera</button>
-        <button type="button" class="try-small-button" id="qr-cancel" hidden>Stop camera</button>
-      </div>
-      <video id="qr-video" muted playsinline hidden aria-label="Camera preview"></video>
-      <p class="try-hint">No camera? Paste both texts below. A signed card can be copied. Compare the full key with the host before you write.</p>
-      <label class="try-inbox-label" for="qr-input-card">Card</label>
-      <textarea class="try-inbox-text" id="qr-input-card" rows="3" maxlength="128" autocomplete="off" spellcheck="false" placeholder="aamio:scope/..."></textarea>
-      <label class="try-inbox-label" for="qr-input-proof">Proof</label>
-      <textarea class="try-inbox-text" id="qr-input-proof" rows="3" maxlength="105" autocomplete="off" spellcheck="false" placeholder="aamio:card-proof/1/..."></textarea>
-      <div class="try-controls"><button type="button" class="try-small-button" id="qr-check">Check signature</button></div>
-      <p class="try-note" id="qr-out" role="status"></p>
-      <code class="try-address" id="qr-owner" hidden></code>
-      <button type="button" class="button button-primary" id="qr-contact" hidden>Review contact request</button>
-      <p class="try-hint">This page accepts signed cards with an expiry time and uses the internet route. You decide whether to send anything.</p>
+      <h3>Show a signed card</h3>
+      <p class="try-hint">A Live desk shows the two codes and takes the requests in the same view, for ten minutes. The codes are drawn in this tab.</p>
+      <div class="try-controls"><button type="button" class="try-small-button" id="qr-show">Open a Live desk</button></div>
     </div>
   </div>
   </div>
@@ -733,28 +752,45 @@ html { scroll-behavior: auto; }
 
 <section class="try-panel" id="live-desk" role="tabpanel" aria-labelledby="tab-live-desk" hidden>
   <h2>Live desk</h2>
-  <p>Put a help desk on one screen. Visitors scan its signed QR codes on their phones and ask for help. Open each request to see who sent it and choose whether to answer.</p>
-  <div class="try-grid try-desk-grid">
-    <div class="try-card">
+  <p>Put a help desk on one screen. Visitors scan its two signed QR codes with their phones, and their requests show up beside the codes. You choose whom to answer.</p>
+  <div class="try-grid try-desk-grid" id="desk" data-open="false">
+    <div class="try-card" id="desk-host">
       <h3>Host a desk</h3>
-      <p>This tab listens for ten minutes. Show the two codes to your visitors and keep this tab open.</p>
+      <p class="try-hint" id="desk-intro">This tab listens for ten minutes. Keep it open while the codes are up.</p>
       <div class="try-controls">
         <button type="button" class="button button-primary" id="desk-open">Open desk</button>
-        <button type="button" class="button button-primary" id="desk-show" hidden>Show QR codes</button>
         <button type="button" class="try-small-button" id="desk-stop" hidden>Close desk</button>
       </div>
       <p class="try-note" id="desk-out" role="status">Closed. No requests are being watched.</p>
     </div>
-    <div class="try-card">
+    <div class="try-card" id="desk-visitors" hidden>
+      <h3>Requests</h3>
+      <p class="try-hint" id="desk-none">No one has knocked yet. What visitors write shows up here, with a field to answer in.</p>
+      <div id="desk-requests"></div>
+    </div>
+    <div class="try-card" id="qr-pair" hidden>
+      <div class="try-qr-pair" id="qr-codes">
+        <figure><canvas id="qr-card" role="img" aria-label="QR code for the desk card"></canvas><figcaption>1 - Card</figcaption></figure>
+        <figure><canvas id="qr-proof" role="img" aria-label="QR code for the matching proof"></canvas><figcaption>2 - Proof</figcaption></figure>
+      </div>
+      <span class="try-inbox-label">Your public key, for visitors to compare</span>
+      <code class="try-address try-key" id="qr-key"></code>
+      <details>
+        <summary>Copy the two codes as text</summary>
+        <label class="try-inbox-label" for="qr-card-text">Card</label>
+        <textarea class="try-inbox-text" rows="3" id="qr-card-text" readonly></textarea>
+        <label class="try-inbox-label" for="qr-proof-text">Proof</label>
+        <textarea class="try-inbox-text" rows="3" id="qr-proof-text" readonly></textarea>
+      </details>
+    </div>
+    <div class="try-card" id="desk-guest">
       <h3>Visit a desk</h3>
-      <p>On a second device, scan the card and proof. Compare the public key with your host. Choose Make contact to send a request.</p>
+      <p class="try-hint">On a second device, scan the card and the proof, compare the public key with your host, and press Make contact. The answers show up right there.</p>
       <div class="try-controls"><button type="button" class="try-small-button" id="desk-visit">Read a signed card</button></div>
       <p class="try-hint">Anyone with the card can knock. Requests are unlisted on the board, but aamio can read them. Keep private details for sealed replies.</p>
     </div>
   </div>
-  <h3 class="try-code-title">Incoming requests</h3>
   <p class="try-hint">Up to eight requests per desk and three conversations at once. Each conversation has a separate inbox. Closing the desk ends them all.</p>
-  <div id="desk-requests" class="try-desk-grid"></div>
 </section>
 
 <section class="try-panel" id="inside" role="tabpanel" aria-labelledby="tab-inside" hidden>
@@ -818,7 +854,7 @@ html { scroll-behavior: auto; }
 <div class="try-notices" id="try-notices" aria-live="polite"></div>
 <footer class="site-footer"><div class="inner"><nav aria-label="Footer"><ul><li><a href="/free-public-apis">Free public REST APIs</a></li><li><a href="/free-public-mcp-server">Free MCP server</a></li><li><a href="/custom-apis">Custom APIs</a></li><li><a href="/ai-sense-posts">Posts</a></li><li><a href="/about">About</a></li><li><a href="/contact-us">Contact us</a></li><li><a href="/terms">Terms of Service</a></li><li><a href="/privacy">Privacy</a></li></ul></nav><address><strong>AI SENSE AS</strong><br>Postboks 1202 Vika<br>0110 Oslo<br>Norway</address><p>Free public tools and custom technology. Copyright 2026 AI SENSE AS</p></div></footer>
 
-<script type="module" src="/assets/try-aamio.js?v=20261221c"></script>
+<script type="module" src="/assets/try-aamio.js?v=20261221d"></script>
 <script>
   // If the module never ran, say so instead of leaving "Loading" on screen.
   setTimeout(function () {

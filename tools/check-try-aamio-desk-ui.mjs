@@ -113,6 +113,14 @@ async function serve(route) {
   return route.abort();
 }
 
+// On the screen by itself: below the site header and above the bottom edge. The page may still be on its way there.
+async function inSight(page, ...selectors) {
+  await page.waitForFunction((all) => all.every((selector) => {
+    const box = [...document.querySelectorAll(selector)].pop().getBoundingClientRect();
+    return box.height > 0 && box.bottom <= innerHeight + 1 && box.top >= document.querySelector(".site-header").getBoundingClientRect().bottom - 1;
+  }), selectors, { timeout: 2500 }).catch(() => { throw new Error(selectors.join(" and ") + " should be on the screen by themselves"); });
+}
+
 const browser = await chromium.launch({ headless: true, executablePath: process.env.BROWSER_BIN || undefined });
 try {
   const pages = [];
@@ -140,16 +148,20 @@ try {
   scope = card.split("/")[1].split("?")[0];
   const proof = await host.inputValue("#qr-proof-text");
   assert.equal(proof.length, 105);
-  await host.click("#desk-show");
+  assert.ok(await host.isVisible("#qr-card") && await host.isVisible("#desk-visitors"), "the codes and the requests are in one view");
   const images = await host.evaluate(() => ["qr-card", "qr-proof"].map((id) => document.getElementById(id).toDataURL()));
+  await visitor.click("#qr-paste > summary");
   await visitor.fill("#qr-input-card", card.replace("live-desk", "fake-desk"));
   await visitor.fill("#qr-input-proof", proof);
   await visitor.click("#qr-check");
   await visitor.waitForSelector("#qr-out.is-bad");
-  assert.ok(await visitor.isHidden("#qr-contact"));
+  assert.ok(await visitor.isHidden("#contact") && await visitor.isHidden("#qr-review"));
   await visitor.fill("#qr-input-card", card);
   await visitor.click("#qr-check");
-  await visitor.waitForSelector("#qr-contact");
+  await visitor.waitForSelector("#contact-send");
+  assert.ok(await visitor.isHidden("#qr-camera"), "the way to read a card gives its room to the contact");
+  await visitor.click("#qr-again");
+  assert.ok(await visitor.isHidden("#contact"), "reading another card takes the review back");
   // Feed two real QR images through the camera element without requesting a hardware device.
   await visitor.evaluate(async (pictures) => {
     const frame = document.createElement("canvas");
@@ -175,20 +187,21 @@ try {
   await visitor.click("#qr-camera");
   await visitor.waitForFunction(() => document.querySelector("#qr-out").textContent.includes("Proof read"));
   await visitor.evaluate(() => window.showCode(0));
-  await visitor.waitForSelector("#qr-contact");
+  await visitor.waitForSelector("#contact-send");
   assert.equal(await visitor.evaluate(() => window.track.readyState), "ended");
+  await inSight(visitor, "#qr-owner", "#contact-write");
   assert.equal(await visitor.inputValue("#qr-input-card"), card);
   assert.equal(await visitor.inputValue("#qr-input-proof"), proof);
   assert.equal(await visitor.textContent("#qr-owner"), await host.textContent("#qr-key"));
   assert.ok(await visitor.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-  await visitor.click("#qr-contact");
-  await visitor.waitForSelector("#earshot-contact");
   assert.equal(scopePosts.length, 0);
   assert.equal(inboxes.size, 0);
-  await visitor.fill("#earshot-text", "Help at bench 3 <b>please</b>");
-  await visitor.click("#earshot-contact");
-  await host.click("#qr-desk");
-  await host.click("#desk-requests details summary");
+  await visitor.fill("#contact-text", "Help at bench 3 <b>please</b>");
+  await visitor.click("#contact-send");
+  // The words are on the host's screen by themselves, beside the codes, with a field to answer in.
+  await host.waitForSelector("#request-1-log .is-theirs");
+  await inSight(host, "#request-1-log .is-theirs", "#request-1-write", "#qr-card");
+  assert.equal(await host.locator(".try-notice").count(), 0);
   assert.ok((await host.innerText("#desk-requests")).includes("<b>please</b>"));
   assert.equal(await host.locator("#desk-requests b").count(), 0);
   assert.equal(sent.length, 0);
@@ -197,44 +210,54 @@ try {
   const stranger = new Aamio({ keys: Keys.generate(), fetch: strangerFetch });
   await stranger.send(scopePosts[0].w, { from: hashPrefix(await host.textContent("#qr-key")), post: scopePosts[0].id, reply_to: "a".repeat(20),
     text: "I am not the host." }, { encryptTo: scopePosts[0].key });
-  await host.fill("#desk-requests textarea", "On my way.");
-  await host.click("#desk-requests [data-exclusive]");
-  await visitor.waitForFunction(() => document.querySelector("#earshot-contact-log").textContent.includes("On my way."));
+  await host.fill("#request-1-text", "On my way.");
+  await host.click("#request-1-send");
+  await visitor.waitForFunction(() => document.querySelector("#contact-log").textContent.includes("On my way."));
+  await inSight(visitor, "#contact-log .is-theirs", "#contact-write");
+  assert.equal(await visitor.evaluate(() => location.hash), "#qrcast", "the answer comes where the card was read");
   assert.equal(sent.length, 1);
   assert.equal(sent[0].w, scopePosts[0].w);
   assert.equal(sent[0].from, await host.textContent("#qr-key"));
-  await visitor.fill("#earshot-contact-text", "Thanks for the help!");
-  await visitor.click("#earshot-contact-send");
+  await visitor.fill("#contact-text", "Thanks for the help!");
+  await visitor.click("#contact-send");
   await host.waitForFunction(() => document.querySelector("#desk-requests").textContent.includes("Thanks for the help!"));
   assert.equal(sent.length, 2);
   assert.deepEqual(inboxes.get(sent[1].w).allow, [scopePosts[0].key]);
   assert.ok(scopePosts[0].ttl >= 60 && scopePosts[0].ttl <= 600, "request lifetime follows the desk card");
   assert.deepEqual(inboxes.get(scopePosts[0].w).allow, ["*"], "the board refuses a reply inbox that names its writers");
-  assert.doesNotMatch(await visitor.textContent("#earshot-contact-log"), /not the host/, "a stranger's answer stays out");
+  assert.doesNotMatch(await visitor.textContent("#contact-log"), /not the host/, "a stranger's answer stays out");
+  await second.click("#qr-paste > summary");
   await second.fill("#qr-input-card", card);
   await second.fill("#qr-input-proof", proof);
   await second.click("#qr-check");
-  await second.click("#qr-contact");
-  await second.fill("#earshot-text", "Which room?");
-  await second.click("#earshot-contact");
-  const request = host.locator("#desk-requests details").nth(1);
-  await request.locator("summary").click();
-  await request.locator("textarea").fill("Room 24.");
-  await request.locator("[data-exclusive]").click();
-  await second.waitForFunction(() => document.querySelector("#earshot-contact-log").textContent.includes("Room 24."));
+  // The host is writing to the first visitor, so the second one comes as a notice with the words.
+  await host.fill("#request-1-text", "Half a line");
+  await second.fill("#contact-text", "Which room?");
+  await second.click("#contact-send");
+  await host.waitForSelector("#request-2-log .is-theirs");
+  await host.waitForFunction(() => {
+    const line = document.querySelector("#request-2-write").getBoundingClientRect();
+    return line.bottom <= innerHeight || document.querySelector("#try-notices").textContent.includes("Which room?");
+  });
+  assert.equal(await host.inputValue("#request-1-text"), "Half a line");
+  await host.fill("#request-2-text", "Room 24.");
+  await host.click("#request-2-send");
+  await second.waitForFunction(() => document.querySelector("#contact-log").textContent.includes("Room 24."));
   assert.equal(sent[2].w, scopePosts[1].w);
   assert.notEqual(scopePosts[0].key, scopePosts[1].key);
   assert.notEqual(sent[2].w, sent[0].w);
-  assert.doesNotMatch(await visitor.textContent("#earshot-contact-log"), /Room 24/);
-  assert.doesNotMatch(await second.textContent("#earshot-contact-log"), /On my way/);
+  assert.doesNotMatch(await visitor.textContent("#contact-log"), /Room 24/);
+  assert.doesNotMatch(await second.textContent("#contact-log"), /On my way/);
   await host.click("#desk-stop");
-  await visitor.click("#earshot-contact-end");
-  await second.click("#earshot-contact-end");
-  assert.equal(await host.locator("#desk-requests details").count(), 0);
+  assert.ok(await host.isHidden("#desk-visitors") && await host.isVisible("#desk-guest"));
+  await visitor.click("#contact-end");
+  await second.click("#contact-end");
+  assert.equal(await host.locator("#desk-requests .try-request").count(), 0);
   assert.equal(await host.inputValue("#qr-card-text"), "");
-  await visitor.click("#mode-qr");
+  await visitor.click("#qr-again");
   await visitor.click("#qr-camera");
   await visitor.waitForSelector("#qr-video");
+  await inSight(visitor, "#qr-video", "#qr-out");
   await visitor.click("#tab-live-desk");
   await visitor.waitForFunction(() => window.track.readyState === "ended");
   // Permission may be granted only after Stop. The late track must be released too.
@@ -254,7 +277,7 @@ try {
   assert.equal(scopePosts.length, 2);
   assert.equal(sent.length, 3);
   assert.deepEqual(errors, []);
-  console.log("PASS: QR pair, camera stop, consent, two scoped knocks, isolated replies and sealed follow-up in three local tabs");
+  console.log("PASS: QR pair, camera stop, consent, two scoped knocks, isolated replies and sealed follow-up in three local tabs, each on the screen by itself");
 } finally {
   await browser.close();
 }

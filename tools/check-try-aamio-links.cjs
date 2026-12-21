@@ -1,4 +1,4 @@
-// Run with node tools/check-try-aamio-links.cjs. Uses the same Playwright settings as check-audio-e2e.cjs.
+// Run with node tools/check-try-aamio-links.cjs [width ...]. Uses the same Playwright settings as check-audio-e2e.cjs.
 // Serve only the local article and its assets. No external requests, keys on disk or live messages.
 'use strict';
 const assert = require('node:assert/strict');
@@ -75,6 +75,7 @@ let heardText = null;
 // Bytes that passed the decoder's CRC but are not text: some other sound, never a card.
 let heardData = false;
 let heardProof = null;
+const poster = crypto.generateKeyPairSync('ed25519').publicKey.export({ format: 'jwk' }).x;
 const heardCard = `aamio:scope/${scopeOf('k'.repeat(32))}?n=rom-42&t=${Math.floor(Date.now() / 1000) + 3600}&k=${door.key}`;
 const silence = (() => {
   const samples = 9600; const wav = Buffer.alloc(44 + samples * 2);
@@ -150,7 +151,7 @@ async function earshotRoute(route, url) {
     // The first read fails, so Play again has to watch again; the second brings a post.
     if (findCalls === 1) return route.fulfill({ status: 500, headers: { ...cors, 'content-type': 'application/json' }, body: '{"error":"stand-in failure"}' }).catch(() => {});
     if (findCalls > 2) await new Promise((resolve) => setTimeout(resolve, 1500));
-    const posts = findCalls === 2 ? [{ id: 'abcdefghijklmnopqrst', w: 'bcdefghijklmnopqrstu', key: door.key, title: 'Heard your card', text: 'Hello from the test', seq: 1 }] : [];
+    const posts = findCalls === 2 ? [{ id: 'abcdefghijklmnopqrst', w: 'bcdefghijklmnopqrstu', key: poster, title: 'Heard your card', text: 'Hello from the test', seq: 1 }] : [];
     return route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'application/json' },
       body: JSON.stringify({ posts, count: posts.length, live: posts.length, next: 1, more: false, scope }) }).catch(() => {});
   }
@@ -196,6 +197,14 @@ async function checkCardView(page, id, text) {
   assert.ok(await raw.evaluate(el => el.scrollWidth <= el.clientWidth));
   await details.getByRole('button', {name: 'Fields', exact: true}).click();
   assert.ok(await fields.isVisible());
+}
+
+// On the screen: below the site header and above the bottom edge. The page may still be on its way there.
+async function inSight(page, ...selectors) {
+  await page.waitForFunction((all) => all.every((selector) => {
+    const box = [...document.querySelectorAll(selector)].pop().getBoundingClientRect();
+    return box.height > 0 && box.bottom <= innerHeight + 1 && box.top >= document.querySelector('.site-header').getBoundingClientRect().bottom - 1;
+  }), selectors, { timeout: 2500 }).catch(() => { throw new Error(selectors.join(' and ') + ' should be on the screen by itself'); });
 }
 
 async function run(browser, width) {
@@ -346,9 +355,9 @@ async function run(browser, width) {
   await page.goto(origin + '/try-aamio#another-device&to=abcdefghijklmnopqrst');
   await page.waitForFunction(() => document.getElementById('send-to').value === 'abcdefghijklmnopqrst');
   assert.ok(await page.isVisible('#send-to'), 'QR opens Send');
-  // Earshot: the card is made for a new scope and played in the chosen band, a post in the scope
-  // shows with an Answer that fills the send form, and a heard card is read but not posted to
-  // without an inbox for the answer.
+  // Earshot: the card is made for a new scope and played in the chosen band, and a post in the scope opens the
+  // conversation right there. A heard card brings the field with it, and nothing is sent before the visitor sends it.
+  // Two devices in one conversation are in check-try-aamio-conversation.cjs.
   earshotMock = true;
   findCalls = 0;
   openCount = 0;
@@ -383,7 +392,7 @@ async function run(browser, width) {
     rejectOpen = false;
     await page.click('#earshot-play');
     await page.waitForFunction(() => document.getElementById('earshot-play-out').classList.contains('is-bad'));
-    assert.ok((await page.innerText('#earshot-play-out')).includes('Stopped watching the scope'));
+    assert.ok((await page.innerText('#earshot-play-out')).includes('Stopped watching the card\'s scope'));
     assert.ok(await page.isVisible('#earshot-again'), 'after an error Play again stays');
     assert.equal(openCount, 1, 'Play opens the normal reply inbox');
     assert.equal(lastTtl, '3600', 'Play opens the reply inbox for as long as a card lasts');
@@ -393,19 +402,20 @@ async function run(browser, width) {
       assert.equal(await page.locator(id).evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(24, 52, 61)', `${id} uses the code face`);
     }
     assert.ok(await page.locator('#recv-w').evaluate(el => el.scrollWidth <= el.clientWidth), 'the inbox address wraps inside its box');
-    assert.equal(await page.getAttribute('#recv-inbox', 'data-state'), 'listening');
+    assert.equal(await page.getAttribute('#talk', 'data-state'), 'listening');
     assert.equal(posted, null, 'Play does not post');
     assert.equal(answer, null, 'Play does not send');
-    assert.ok(await page.isHidden('#recv-reply'));
+    assert.ok(await page.isVisible('#earshot-player #talk'), 'the box waits under the card that played');
+    assert.ok(await page.isHidden('#talk-write'), 'and has no field before there is someone to write to');
     await page.click('#earshot-again');
-    await page.locator('#earshot-posts li').waitFor({ state: 'visible' });
-    const postsSeen = await page.locator('#earshot-posts').evaluate(el => { const r = el.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; });
-    assert.equal(await page.locator('.try-notice[data-kind=posts]').count(), postsSeen ? 0 : 1, 'a post gets a notice only when it arrives out of sight');
-    await page.click('#earshot-sent-details summary');
+    await page.locator('#earshot-player #talk-log .is-theirs').waitFor({ state: 'visible' });
+    await inSight(page, '#talk-log .is-theirs', '#talk-write');
+    assert.equal(await page.locator('.try-notice').count(), 0, 'what is on the screen needs no notice');
+    await page.click('#earshot-sent-details > summary');
     const card = await page.textContent('#earshot-card');
     const tabKey = await page.textContent('#files-mine');
     assert.equal(new URL(card).searchParams.get('k'), tabKey, 'the card and the file test name the same tab key');
-    assert.ok((await page.textContent('#recv-state')).includes(tabKey.slice(0, 8)), 'the inbox signs with the tab key');
+    assert.ok((await page.textContent('#recv-key')).startsWith(tabKey.slice(0, 8)), 'the inbox signs with the tab key');
     assert.equal(Number(new URL(card).searchParams.get('t')), lastExpire, 'the card ends when its inbox ends');
     await checkCardView(page, '#earshot-sent-details', card);
     await page.evaluate(() => { window.rejectCopy = true; });
@@ -415,24 +425,18 @@ async function run(browser, width) {
     await page.evaluate(() => { window.rejectCopy = false; });
     assert.match(card, /^aamio:scope\/[a-z2-7]{20}\?n=try-aamio&t=\d{10}&k=[A-Za-z0-9_-]{43}$/);
     assert.deepEqual(earshotSeen.encode, { data: card, input_encoding: 'utf8', mode: 'high' });
-    assert.ok((await page.innerText('#earshot-posts')).includes('Hello from the test'));
+    assert.ok((await page.innerText('#talk-log')).includes('Hello from the test'));
+    assert.equal(await page.textContent('#talk-with'), `with ${poster.slice(0, 8)}...`);
+    await page.fill('#talk-text', 'Answer from the player');
+    await page.click('#talk-send');
+    await page.locator('#talk-log .is-mine').waitFor({ state: 'visible' });
+    assert.equal(answer.e2ee, 'nacl.box.v1', 'the answer is sealed to the key that signed the post');
+    assert.ok(!JSON.stringify(answer).includes('Answer from the player'));
+    assert.equal(answerKey, new URL(card).searchParams.get('k'), 'the card and the answer use the same key');
+    assert.equal(openCount, 1, 'Play again and the answer keep the same inbox');
+    assert.ok(await page.isHidden('#earshot-again'), 'the card’s controls take one line once someone has answered');
+    await page.click('#earshot-player-tools > summary');
     assert.ok(await page.isVisible('#earshot-again'));
-    assert.equal(await page.locator('#earshot-posts li button').evaluate(el => {
-      const text = document.createRange();
-      text.selectNodeContents(el);
-      return text.getClientRects().length;
-    }), 1, 'Answer stays on one line');
-    await page.click('#earshot-posts li button');
-    assert.equal(await page.inputValue('#send-to'), 'bcdefghijklmnopqrstu');
-    assert.ok(await page.isVisible('#send-text'));
-    await page.fill('#send-text', 'Answer from the player');
-    await page.click('#send-go');
-    await page.waitForSelector('#send-out.is-ok');
-    assert.equal(answer.text, 'Answer from the player');
-    assert.equal(answer.reply_to, playerInbox, 'Answer carries the player inbox address');
-    assert.equal(answerKey, new URL(card).searchParams.get('k'), 'the card and Answer use the same key');
-    assert.equal(openCount, 1, 'Play again and Answer keep the same inbox');
-    await page.click('#tab-earshot');
     // aamio 0.8.15 takes a signal for find, so Stop lets the find the board holds go at once.
     const abortedFinds = [];
     const onFailed = (request) => { if (request.url() === 'https://board.aamio.at/find') abortedFinds.push(request.failure()?.errorText || ''); };
@@ -440,13 +444,18 @@ async function run(browser, width) {
     await page.waitForTimeout(300);
     await page.click('#earshot-stop');
     assert.ok(await page.isHidden('#earshot-again'), 'Stop hides Play again at once');
-    await page.waitForFunction(() => document.getElementById('earshot-play-out').textContent === 'Stopped watching the scope.');
+    await page.waitForFunction(() => document.getElementById('earshot-play-out').textContent === 'Stopped watching the card\'s scope.');
     await page.waitForTimeout(400);
     page.off('requestfailed', onFailed);
     assert.ok(abortedFinds.length >= 1, 'Stop let the held find go at once');
-    assert.equal(await page.getAttribute('#recv-inbox', 'data-state'), 'listening', 'Stop does not close the reply inbox');
-    await page.click('#earshot-player-inbox');
-    assert.ok(await page.isVisible('#recv-out'));
+    assert.equal(await page.getAttribute('#talk', 'data-state'), 'listening', 'Stop does not close the reply inbox');
+    // Messages has the same inbox, and so the same conversation.
+    await page.click('#tab-another-device');
+    if (mobile) {
+      assert.ok(await page.isVisible('#send-to'), 'a letter begun in Send stays open');
+      await page.click('button[data-view=inbox]');
+    }
+    assert.ok(await page.isVisible('#another-device #talk-log'));
     assert.equal(await page.textContent('#recv-w'), playerInbox);
     // A second device starts without an inbox. A hash change by itself would keep this tab's inbox.
     await page.goto(origin + '/try-aamio?listener#earshot');
@@ -476,52 +485,44 @@ async function run(browser, width) {
     await page.waitForTimeout(800);
     await page.locator('#earshot-listen-stop').click({ timeout: 1000 }).catch(() => {});
     await page.locator('#earshot-heard').waitFor({ state: 'visible' });
-    await page.click('#earshot-received-details summary');
+    await page.click('#earshot-received-details > summary');
     await checkCardView(page, '#earshot-received-details', heardCard);
-    await page.click('#earshot-received-details summary');
+    await page.click('#earshot-received-details > summary');
     assert.ok(earshotSeen.decodeBytes > 44, 'the recording went to the decoder as WAV');
     assert.ok((await page.innerText('#earshot-listen-out')).includes('A card on its own is unverified.'));
-    assert.ok(await page.isHidden('#earshot-post'), 'no posting without a reply inbox');
-    assert.equal(openCount, 0);
-    await page.fill('#earshot-text', 'A draft from the listener');
-    await page.click('#earshot-open');
-    await page.waitForSelector('#earshot-post:visible');
-    assert.equal(openCount, 1);
-    assert.equal(posted, null, 'opening the inbox never posts');
+    assert.equal(openCount, 0, 'hearing a card opens nothing');
+    assert.equal(posted, null, 'and sends nothing');
+    assert.ok(await page.isVisible('#earshot-receiver #talk-write'), 'the field comes with the card');
+    assert.equal(await page.inputValue('#talk-text'), 'Hello, I heard your card.');
+    await page.fill('#talk-text', 'A draft from the listener');
     if (mobile) {
       await page.click('#tab-another-device');
       await page.click('button[data-view=send]');
+      assert.equal(await page.inputValue('#send-to'), 'abcdefghijklmnopqrst', 'a letter begun in Send keeps its place');
       await page.click('#tab-earshot');
     }
-    assert.equal(await page.inputValue('#earshot-text'), 'A draft from the listener');
-    await page.click('#earshot-post');
-    await page.waitForSelector('#earshot-post-out.is-ok');
+    assert.equal(await page.inputValue('#talk-text'), 'A draft from the listener');
+    await page.click('#talk-send');
+    await page.locator('#talk-log .is-mine').waitFor({ state: 'visible' });
+    assert.equal(openCount, 1, 'one press opens the inbox and sends');
+    assert.ok(Number(lastTtl) > 3500, 'the inbox lasts as long as the card');
     assert.equal(posted.w, replyInbox);
     assert.equal(posted.scope, scopeOf('k'.repeat(32)));
     assert.equal(posted.text, 'A draft from the listener');
-    await page.waitForFunction(() => document.getElementById('recv-out').value.includes('Reply from the other device'));
-    assert.ok(await page.isVisible('#earshot-text'), 'incoming reply does not switch views');
-    if (mobile) assert.ok(await page.isVisible('#device-unread'));
-    // A message out of sight gets a notice that takes you to it, on a phone and on a computer.
-    const inboxNotice = page.locator('.try-notice[data-kind=inbox]');
-    await inboxNotice.waitFor({ state: 'visible' });
-    assert.equal(await inboxNotice.locator('.try-notice-go span').textContent(), 'A new message in your inbox');
-    assert.ok(await inboxNotice.evaluate(el => { const r = el.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; }), 'the notice fits the screen');
-    await inboxNotice.locator('.try-notice-go').click();
-    assert.equal(await inboxNotice.count(), 0, 'the notice goes when clicked');
-    assert.ok(await page.locator('#recv-out').evaluate(el => { const r = el.getBoundingClientRect(); return el.getClientRects().length > 0 && r.bottom > 0 && r.top < innerHeight; }), 'the notice brings the inbox into view');
-    assert.ok(await page.isHidden('#device-unread'));
-    await page.click('#tab-earshot');
-    await page.click('#earshot-inbox');
-    assert.ok(await page.isVisible('#recv-out'));
-    assert.ok(await page.isHidden('#device-unread'));
-    assert.ok(await page.locator('#recv-out').evaluate(el => el.scrollHeight - el.scrollTop <= el.clientHeight + 1), 'latest reply visible');
-    await page.click('#recv-reply');
-    assert.ok(await page.isVisible('#send-text'));
-    assert.equal(await page.inputValue('#send-to'), 'bcdefghijklmnopqrstu');
-    assert.equal(answer.text, 'Answer from the player', 'Reply only prepares the form');
-    await page.click('#tab-earshot');
-    assert.ok(await page.isHidden('#earshot-open'), 'reuse the open inbox');
+    await page.waitForFunction(() => document.getElementById('talk-log').textContent.includes('Reply from the other device'));
+    assert.ok(await page.isVisible('#earshot-receiver #talk-log'), 'an answer comes to the view that is open');
+    await inSight(page, '#talk-write');
+    assert.ok(await page.locator('#talk-log').evaluate(el => el.scrollHeight - el.scrollTop <= el.clientHeight + 1), 'the newest line is in view');
+    // It is unsigned, so it is not the card's owner, and the field keeps writing to the card until the visitor chooses.
+    assert.equal(await page.textContent('#talk-with'), 'with the card\'s owner');
+    await page.locator('#talk-log button', { hasText: 'Answer' }).click();
+    assert.equal(await page.textContent('#talk-with'), 'with bcdefghijklmnopqrstu');
+    answer = null;
+    await page.fill('#talk-text', 'To the one who wrote');
+    await page.press('#talk-text', 'Enter');
+    await page.waitForFunction(() => document.querySelectorAll('#talk-log .is-mine').length === 2);
+    assert.deepEqual(answer, { text: 'To the one who wrote', reply_to: replyInbox }, 'answered the way it came, with the inbox that listens');
+    assert.equal(openCount, 1, 'reuse the open inbox');
     if (mobile) await page.click('button[data-role=play]');
     const listenerInbox = replyInbox;
     const listenerExpire = lastExpire;
@@ -529,36 +530,39 @@ async function run(browser, width) {
     await page.click('#earshot-play');
     await page.waitForSelector('#earshot-play-out.is-bad');
     assert.equal(replyInbox, listenerInbox, 'Play keeps an existing inbox');
-    assert.ok((await page.inputValue('#recv-out')).includes('Reply from the other device'));
+    assert.ok((await page.textContent('#talk-log')).includes('Reply from the other device'));
     assert.equal(await page.textContent('#recv-w'), listenerInbox);
     assert.equal(openCount, 1);
     posted = null;
     const originalCard = await page.textContent('#earshot-card');
     assert.equal(Number(new URL(originalCard).searchParams.get('t')), listenerExpire, 'a card from an open inbox ends with that inbox');
     expireInbox = true;
-    await page.waitForFunction(() => document.getElementById('recv-inbox').dataset.state === 'ended');
+    await page.waitForFunction(() => document.getElementById('talk').dataset.state === 'still');
     expireInbox = false;
     assert.equal(openCount, 1, 'expiry alone never opens another inbox');
     await page.click('#earshot-again');
-    await page.waitForSelector('#earshot-posts li');
+    await page.waitForFunction(() => document.getElementById('talk-log').textContent.includes('Hello from the test'));
     assert.equal(openCount, 2, 'replay after expiry opens a fresh inbox');
     assert.notEqual(replyInbox, listenerInbox);
     assert.equal(await page.textContent('#earshot-card'), originalCard);
-    assert.ok(await page.isHidden('#recv-reply'), 'a new inbox forgets the previous reply target');
-    // An answer after the inbox has ended keeps the card's key and offers no dead reply address.
+    assert.equal(await page.textContent('#talk-with'), `with ${poster.slice(0, 8)}...`, 'the field writes to whoever heard this card, not to someone from before');
+    // An answer after the inbox has ended keeps the card's key and opens a new inbox, so nobody gets a dead address.
     expireInbox = true;
-    await page.waitForFunction(() => document.getElementById('recv-inbox').dataset.state === 'ended');
+    await page.waitForFunction(() => document.getElementById('talk').dataset.state === 'still');
     expireInbox = false;
+    assert.ok((await page.innerText('#talk-log')).includes('The inbox has expired. Your next message opens a new one.'));
     answer = null;
-    await page.click('#earshot-posts li button');
-    await page.fill('#send-text', 'Answer after the inbox ended');
-    await page.click('#send-go');
-    await page.waitForSelector('#send-out.is-ok');
-    assert.equal(answer.text, 'Answer after the inbox ended');
-    assert.equal(answer.reply_to, undefined, 'an ended inbox is not offered as reply_to');
+    await page.fill('#talk-text', 'Answer after the inbox ended');
+    await page.click('#talk-send');
+    await page.waitForFunction(() => [...document.querySelectorAll('#talk-log .is-mine')].pop().textContent.includes('Answer after the inbox ended'));
+    assert.equal(answer.e2ee, 'nacl.box.v1');
+    assert.equal(openCount, 3, 'the answer opens an inbox for what comes next');
     assert.equal(answerKey, new URL(originalCard).searchParams.get('k'), 'the card key still signs the answer');
-    assert.ok(!(await page.innerText('#send-out')).includes('reply_to'));
-    await page.click('#tab-earshot');
+    await page.click('#earshot-player-tools > summary');
+    await page.click('#earshot-stop');
+    expireInbox = true;
+    await page.waitForFunction(() => document.getElementById('talk').dataset.state === 'still');
+    expireInbox = false;
     // A card never outlives its inbox, and an inbox that ends within two minutes is too short for a new card.
     inboxSeconds = 60;
     earshotSeen.encode = null;
@@ -568,9 +572,8 @@ async function run(browser, width) {
     assert.equal(earshotSeen.encode, null, 'no card is made for an inbox about to end');
     assert.equal(await page.textContent('#earshot-card'), originalCard, 'the previous card stays');
     expireInbox = true;
-    await page.waitForFunction(() => document.getElementById('recv-inbox').dataset.state === 'ended');
+    await page.waitForFunction(() => document.getElementById('talk').dataset.state === 'still');
     expireInbox = false;
-    await page.click('#earshot-stop');
     if (mobile) await page.click('button[data-role=listen]');
     await page.click('#earshot-reset');
     assert.ok(await page.isVisible('#earshot-listen'));
@@ -585,23 +588,24 @@ async function run(browser, width) {
     await page.locator('#earshot-listen-stop').click({ timeout: 1000 }).catch(() => {});
     await page.locator('#earshot-heard').waitFor({ state: 'visible' });
     assert.ok((await page.innerText('#earshot-listen-out')).startsWith('Signed: the proof fits the card.'), await page.innerText('#earshot-listen-out'));
-    assert.ok(await page.isVisible('#earshot-contact'));
-    assert.ok(await page.isHidden('#earshot-open') && await page.isHidden('#earshot-post') && await page.isHidden('#earshot-inbox'));
-    await page.click('#earshot-received-details summary');
+    assert.ok(await page.isVisible('#earshot-receiver #contact-write'));
+    assert.equal(await page.textContent('#contact-send'), 'Make contact');
+    assert.equal(posted, null, 'reading a signed card sends nothing');
+    await page.click('#earshot-received-details > summary');
     assert.ok((await page.innerText('#earshot-summary')).includes('It carries a proof that its key made it.'));
-    const words = (await page.inputValue('#earshot-text')).trim() || 'I would like to get in touch.';
-    await page.click('#earshot-contact');
-    await page.locator('#earshot-contact-box').waitFor({ state: 'visible' });
-    await page.waitForFunction(() => document.getElementById('earshot-post-out').textContent.startsWith('Knocked as'));
+    const words = await page.inputValue('#contact-text');
+    assert.equal(words, 'I would like to get in touch.');
+    await page.click('#contact-send');
+    await page.waitForFunction(() => document.getElementById('contact-out').textContent.startsWith('Sent. Waiting for an answer signed by the card'));
     const prefix = crypto.createHash('sha256').update(Buffer.from(proofVectors.public_key, 'base64url')).digest('hex').slice(0, 8);
     assert.deepEqual([posted.kind, posted.title, posted.text, posted.tags, posted.scope], ['need', 'Contact request', words, ['poke.' + prefix], 'k7rq2m4xw5tbz3yd6ena']);
     assert.equal(posted.w, replyInbox, 'the poke names the inbox opened for the contact');
-    assert.ok((await page.innerText('#earshot-contact-log')).includes('You: ' + words));
+    assert.ok((await page.innerText('#contact-log .is-mine')).includes(words));
     await page.waitForTimeout(600);
-    assert.ok(!(await page.innerText('#earshot-contact-log')).includes('They:'), 'a message not signed by the card key is not the contact');
-    assert.ok(await page.isHidden('#earshot-contact-send'), 'no writing back before the first answer');
-    await page.click('#earshot-contact-end');
-    assert.ok((await page.innerText('#earshot-contact-out')).startsWith('The contact has ended'));
+    assert.equal(await page.locator('#contact-log .is-theirs').count(), 0, 'a message not signed by the card key is not the contact');
+    assert.ok(await page.isHidden('#contact-write'), 'no writing back before the first answer');
+    await page.click('#contact-end');
+    assert.ok((await page.innerText('#contact-out')).startsWith('The contact has ended'));
     heardText = heardProof = null;
     await page.click('#earshot-reset');
     // Data that is not text says so in words, with the band and the byte count, never the browser's own error.
@@ -622,7 +626,7 @@ async function run(browser, width) {
     await page.locator('#earshot-listen-stop').click({ timeout: 1000 }).catch(() => {});
     await page.locator('#earshot-heard').waitFor({ state: 'visible' });
     assert.ok((await page.innerText('#earshot-listen-out')).includes('could not be read just now, so the proof is unknown'), await page.innerText('#earshot-listen-out'));
-    assert.ok(await page.isHidden('#earshot-contact'));
+    assert.ok(await page.isHidden('#contact'));
     await page.click('#earshot-reset');
     // A signed card past its end is heard within the slack, but the tab does not knock, as the core would not.
     const nacl = (await import(require('node:url').pathToFileURL(path.join(__dirname, '../web/assets/aamio/tweetnacl-1.0.3/tweetnacl.js')).href)).default;
@@ -635,7 +639,7 @@ async function run(browser, width) {
     await page.locator('#earshot-listen-stop').click({ timeout: 1000 }).catch(() => {});
     await page.locator('#earshot-heard').waitFor({ state: 'visible' });
     assert.ok((await page.innerText('#earshot-listen-out')).startsWith("Signed, but the card's end has passed"), await page.innerText('#earshot-listen-out'));
-    assert.ok(await page.isHidden('#earshot-contact') && await page.isHidden('#earshot-open') && await page.isHidden('#earshot-post'));
+    assert.ok(await page.isHidden('#contact') && await page.isHidden('#earshot-receiver #talk-write'), 'no way to knock on a card that has ended');
     heardText = heardProof = null;
     await page.click('#earshot-reset');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no horizontal overflow with Earshot');
@@ -688,10 +692,11 @@ async function run(browser, width) {
     assert.equal(await page.locator('#ask-out .try-dots').count(), 0);
     const askNotice = page.locator('.try-notice[data-kind=ask]');
     await askNotice.waitFor({ state: 'visible' });
-    assert.equal(await askNotice.locator('.try-notice-go span').textContent(), 'Ask a model stopped without an answer');
+    assert.equal(await askNotice.locator('.try-notice-go b').textContent(), 'Ask a model stopped without an answer');
+    assert.ok((await askNotice.locator('.try-notice-words').textContent()).startsWith((await page.locator('#ask-out').textContent()).slice(0, 40)), 'the notice says why');
     await askNotice.locator('.try-notice-go').click();
     assert.equal(await page.getAttribute('#tab-ask-a-model', 'aria-selected'), 'true', 'the notice opens Ask a model again');
-    assert.ok(await page.locator('#ask-out').evaluate(el => { const r = el.getBoundingClientRect(); return el.getClientRects().length > 0 && r.bottom > 0 && r.top < innerHeight; }), 'the notice brings the status into view');
+    await inSight(page, '#ask-out');
     assert.equal(await askNotice.count(), 0);
   } finally {
     holdAamio = false;
@@ -705,7 +710,8 @@ async function run(browser, width) {
   const browser = await chromium.launch({ executablePath: process.env.BROWSER_BIN || undefined, headless: true,
     args: ['--autoplay-policy=no-user-gesture-required', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
   try {
-    for (const width of [1280, 390, 320]) await run(browser, width);
+    const widths = process.argv.slice(2).map(Number);
+    for (const width of widths.length ? widths : [1280, 390, 320]) await run(browser, width);
   } finally {
     await browser.close();
   }
