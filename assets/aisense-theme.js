@@ -1,5 +1,6 @@
 /*
- * aisense-theme.js - the moon button in the header.
+ * aisense-theme.js - the moon button in the header, and closing its menus when a link in one goes to a place on the
+ * same page.
  *
  * Pages follow the system setting through prefers-color-scheme in
  * aisense.css. The button fixes the other theme with data-theme on <html> and
@@ -53,6 +54,25 @@
     apply(follow ? null : next);
     remember(follow ? null : next);
     sync();
+  });
+
+  // The menus are CSS only and open without this script. A link in one to a place on the same page loads no new page, so
+  // the menu stayed open over that place: the phone panel covered the shortcuts on the home page, and a menu opened by
+  // hovering stayed under the pointer. Following such a link closes the menu it was in.
+  document.addEventListener('click', function (event) {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) { return; }
+    var link = event.target && event.target.closest ? event.target.closest('.site-menu-links a[href*="#"]') : null;
+    if (!link || !link.hash || link.host !== window.location.host || link.pathname !== window.location.pathname || link.search !== window.location.search) { return; }
+    var panel = document.getElementById('site-menu-toggle');
+    if (panel) { panel.checked = false; }
+    var item = link.closest('.nav-item');
+    if (!item) { return; }
+    var levels = item.querySelectorAll('.nav-sub-toggle');
+    for (var i = 0; i < levels.length; i++) { levels[i].checked = false; }
+    // Hovering keeps a menu open; is-followed closes it until the pointer has left the item.
+    item.classList.add('is-followed');
+    item.addEventListener('mouseleave', function () { item.classList.remove('is-followed'); }, { once: true });
+    if (document.activeElement && item.contains(document.activeElement)) { document.activeElement.blur(); }
   });
 
   document.addEventListener('DOMContentLoaded', sync);

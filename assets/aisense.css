@@ -1190,6 +1190,9 @@ td code { white-space: nowrap; }
     transition-delay: 0s;
   }
 
+  /* A link in the menu went to a place on this page (aisense-theme.js): closed until the pointer has left the item. */
+  .nav-has-panel.is-followed:hover > .nav-panel { visibility: hidden; opacity: 0; }
+
   /* A menu near the right edge opens leftwards, so it stays on screen. */
   .nav-item-end > .nav-panel { left: auto; right: -16px; }
 
