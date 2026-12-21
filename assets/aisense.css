@@ -1122,6 +1122,11 @@ td code { white-space: nowrap; }
 }
 
 .nav-sub-button { cursor: pointer; user-select: none; }
+
+/* A top item without a page of its own: its word opens the menu, as the arrow beside it does. */
+.nav-top-word { color: var(--ink); cursor: pointer; user-select: none; }
+@media (hover: hover) { .nav-top-word:hover { text-decoration: underline; } }
+.nav-top-word[aria-current] { color: var(--blue); }
 .nav-sub-button::before {
   content: "";
   display: block;
@@ -1364,7 +1369,7 @@ td code { white-space: nowrap; }
     white-space: nowrap;
   }
 
-  .site-menu-links .nav-top[aria-current="page"] { background: var(--current-bg); }
+  .site-menu-links .nav-top[aria-current] { background: var(--current-bg); }
 
   /* The button fills its row, so a row with a button is no taller than one without. */
   .nav-sub-button {
