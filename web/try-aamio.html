@@ -382,6 +382,12 @@ html { scroll-behavior: auto; }
 #start-qr { display: block; width: 100%; height: auto; border-radius: 4px; image-rendering: pixelated; }
 .try-start .try-controls { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 0; }
 .try-start .try-small-button { min-height: 44px; }
+#start-bands { margin-top: 10px; }
+#start-bands .try-hint { margin: 0; font-size: 14px; }
+#start-bands .try-controls { margin-top: 8px; }
+#start-bands .try-controls { align-items: center; }
+#start-bands .button { min-height: 44px; margin: 0; padding-inline: 22px; }
+#start-bands .try-small-button[aria-pressed="true"] { border-color: var(--blue); color: var(--blue); font-weight: 700; }
 #start-url { display: block; margin-top: 10px; padding: 10px; border-radius: 8px; background: #18343d; color: #a6e438; font: 13px/1.5 var(--mono); overflow-wrap: anywhere; user-select: all; }
 #start-video { display: block; width: 100%; max-height: 320px; border-radius: 8px; background: #111; }
 #start-out { margin: 12px 0 0; }
@@ -447,7 +453,15 @@ html { scroll-behavior: auto; }
           <div class="try-controls">
             <button type="button" class="try-small-button" id="start-copy">Copy link</button>
             <button type="button" class="try-small-button" id="start-share" hidden>Share link</button>
-            <button type="button" class="try-small-button" id="start-play" data-exclusive>Play as sound</button>
+            <button type="button" class="try-small-button" id="start-play" aria-expanded="false" aria-controls="start-bands">Play as sound</button>
+          </div>
+          <div id="start-bands" role="group" aria-labelledby="start-bands-text" hidden>
+            <p class="try-hint" id="start-bands-text">Choose a band. The other device hears all three under Connect by sound. High and Ultra may be too high for some devices.</p>
+            <div class="try-controls">
+              <button type="button" class="button button-primary" data-band="audible" aria-pressed="false" data-exclusive>Audible</button>
+              <button type="button" class="try-small-button" data-band="high" aria-pressed="false" data-exclusive>High</button>
+              <button type="button" class="try-small-button" data-band="ultrasound" aria-pressed="false" data-exclusive>Ultra</button>
+            </div>
           </div>
           <code class="try-address" id="start-url" hidden></code>
         </div>
@@ -959,7 +973,7 @@ html { scroll-behavior: auto; }
 <div class="try-notices" id="try-notices" aria-live="polite"></div>
 <footer class="site-footer"><div class="inner"><nav aria-label="Footer"><ul><li><a href="/free-public-apis">Free public REST APIs</a></li><li><a href="/free-public-mcp-server">Free MCP server</a></li><li><a href="/custom-apis">Custom APIs</a></li><li><a href="/ai-sense-posts">Posts</a></li><li><a href="/about">About</a></li><li><a href="/contact-us">Contact us</a></li><li><a href="/terms">Terms of Service</a></li><li><a href="/privacy">Privacy</a></li></ul></nav><address><strong>AI SENSE AS</strong><br>Postboks 1202 Vika<br>0110 Oslo<br>Norway</address><p>Free public tools and custom technology. Copyright 2026 AI SENSE AS</p></div></footer>
 
-<script type="module" src="/assets/try-aamio.js?v=20261221g"></script>
+<script type="module" src="/assets/try-aamio.js?v=20261221h"></script>
 <script>
   // If the module never ran, say so instead of leaving "Loading" on screen.
   setTimeout(function () {

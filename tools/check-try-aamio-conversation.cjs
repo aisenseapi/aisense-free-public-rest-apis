@@ -364,6 +364,45 @@ const scenarios = {
     return [a, b, c];
   },
 
+  // Play as sound, in the band chosen on the card (Admin, 21 December 2026: "audible ... ikke high eller ultra"). The
+  // other device listens under Connect by sound, compares the key and writes, and the answer comes in the start's box.
+  async startSound(browser) {
+    const aamio = world();
+    const { a, key } = await cardShown(browser, aamio, 'computer');
+    const b = await device(browser, aamio, 'phone', '');
+    await b.click('#start-sound');
+    await b.waitForSelector('#earshot-listen:visible');
+    // Play as sound opens the bands right under it, and plays nothing before one is chosen (Admin: "kan man ikke trykke
+    // på den, så velg?", with Audible as the clear blue choice).
+    let encoded = 0;
+    a.on('request', (request) => { if (request.url().endsWith('/audio_encode')) encoded++; });
+    await a.click('#start-play');
+    await inView(a, ['#start-bands [data-band=audible]', '#start-bands [data-band=ultrasound]']);
+    assert.equal(await a.getAttribute('#start-play', 'aria-expanded'), 'true');
+    assert.ok(await a.evaluate(() => document.querySelector('#start-bands [data-band=audible]').classList.contains('button-primary')), 'Audible is the blue one');
+    await pause(300);
+    assert.equal(encoded, 0, 'opening the bands plays nothing');
+    const asked = a.waitForRequest((request) => request.url().endsWith('/audio_encode'));
+    await a.click('#start-bands [data-band=ultrasound]');
+    assert.equal((await asked).postDataJSON().mode, 'ultrasound', 'the band chosen on the card');
+    assert.equal(await a.getAttribute('#start-bands [data-band=ultrasound]', 'aria-pressed'), 'true');
+    await a.waitForFunction(() => /played in the Ultra band/.test(document.getElementById('start-out').textContent));
+    assert.equal(await a.inputValue('#earshot-band'), 'ultrasound', 'one band for the tab');
+    assert.equal(aamio.card.length, 124);
+    await b.click('#earshot-listen');
+    await pause(700);
+    await b.locator('#earshot-listen-stop').click({ timeout: 1000 }).catch(() => {});
+    await b.waitForSelector('#device-write:visible');
+    assert.equal(await b.textContent('#device-owner'), key);
+    await b.click('#device-write');
+    await says(b, 'Hørte deg');
+    await reads(a, 'Hørte deg');
+    await says(a, 'Fint');
+    await reads(b, 'Fint');
+    assert.deepEqual(aamio.log, ['open', 'open', 'sealed', 'sealed']);
+    return [a, b];
+  },
+
   // A card that comes by link while the camera looks for one stops the camera.
   async startScanLink(browser) {
     const aamio = world();
