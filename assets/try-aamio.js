@@ -2529,11 +2529,16 @@ initDesk({ reviewPoke, client: tabClient, exclusive, describe, setText, talkBox,
 
 const startOut = $("start-out");
 
+// What Show or Share asked for while the inbox was too close to its end, until the visitor answers.
+let pendingCard = null;
+
 function startStep(step) {
   for (const [id, on] of [["start-choose", "choose"], ["start-card", "card"], ["start-camera", "camera"], ["start-review", "review"]]) {
     $(id).hidden = step !== on;
   }
   $("start-back").hidden = step === "choose";
+  $("start-confirm").hidden = true;
+  pendingCard = null;
 }
 
 // The time left on the card stands in its heading. An expired card is taken away, so nobody scans it, and a
@@ -2550,13 +2555,22 @@ function cardTick() {
   setText(startOut, "Your contact card has expired. Show a new one when you want to go on.");
 }
 
-async function showCard() {
-  home = "start";
-  // A card needs time on the inbox it names. One about to end makes room for a new one, and the conversation stays.
+async function showCard({ share = false, renew = false } = {}) {
+  // A card needs time on the inbox it names. An inbox that still listens is not thrown away on one click (Admin,
+  // 13 December 2026), so one about to end makes room for a new one only when the visitor says yes.
   if (listening() && mine.inbox.expireAt - Date.now() / 1000 < MIN_CARD_SECONDS) {
+    if (!renew) {
+      pendingCard = { share };
+      $("start-confirm").hidden = false;
+      $("start-confirm-no").focus({ preventScroll: true });
+      bring($("start-confirm"));
+      return;
+    }
+    home = "start";
     setWaiting(startOut, "Opening a new inbox for the card...");
     await startInbox(INBOX_SECONDS, { keep: true });
   }
+  home = "start";
   await playerInbox(startOut, Math.floor(Date.now() / 1000) + INBOX_SECONDS);
   const fresh = shownCard && shownCard.w === mine.inbox.w && shownCard.expires - Date.now() / 1000 >= MIN_CARD_SECONDS;
   if (!fresh) {
@@ -2573,15 +2587,27 @@ async function showCard() {
   clearInterval(cardClock);
   cardTick();
   cardClock = setInterval(cardTick, 1000);
-  awaitListener("start");
+  // Showing the card again, or a new one, keeps whom the field writes to: someone new who scans it never takes over.
+  if (writable(peer)) {
+    mine.given.add("anyone");
+    if (!fresh && talk.lines().length) talk.note("You showed a new contact card.");
+    placeTalk("start");
+  } else {
+    awaitListener("start");
+  }
+  if (share) {
+    $("start-url").hidden = false;
+    $("start-copy").focus({ preventScroll: true });
+  }
   bring($("start-card"));
 }
 
 // A card from a link or the camera. Nothing is sent and nothing opens until the visitor has compared the key and writes.
 function readContact(fragment) {
-  // The card is read once: reload and Back cannot bring it again.
+  // The card is read once: reload and Back cannot bring it again. A camera that was looking for one stops.
   history.replaceState(history.state, "", "#start");
   selectTab("start", { updateHash: false });
+  stopScan();
   scanned = null;
   $("start-owner").textContent = "";
   try {
@@ -2700,12 +2726,14 @@ async function scanCard() {
 }
 
 const startFailed = (error) => setText(startOut, "Stopped. " + describe(error), "is-bad");
-$("start-show").addEventListener("click", exclusive(showCard, startFailed));
-$("start-link").addEventListener("click", exclusive(async () => {
-  await showCard();
-  $("start-url").hidden = false;
-  $("start-copy").focus({ preventScroll: true });
-}, startFailed));
+$("start-show").addEventListener("click", exclusive(() => showCard(), startFailed));
+$("start-link").addEventListener("click", exclusive(() => showCard({ share: true }), startFailed));
+$("start-confirm-yes").addEventListener("click", exclusive(() => showCard({ ...pendingCard, renew: true }), startFailed));
+$("start-confirm-no").addEventListener("click", () => {
+  $("start-confirm").hidden = true;
+  pendingCard = null;
+  $("start-show").focus({ preventScroll: true });
+});
 $("start-scan").addEventListener("click", () => { if (!busy) scanCard(); });
 $("start-camera-stop").addEventListener("click", () => {
   stopScan("Camera stopped.");
