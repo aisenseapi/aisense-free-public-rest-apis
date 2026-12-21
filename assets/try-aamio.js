@@ -1,7 +1,9 @@
 // The live test at https://aisense.no/try-aamio.
 //
-// Six views stay mounted in one document. Links, including old QR codes,
-// only select a view and prepare fields. They never send or open an inbox.
+// A visit without a view in the link starts with two buttons: show your
+// contact card, or scan one. The six views stay mounted in the same document
+// behind More options. Links, including old QR codes, only select a view and
+// prepare fields. They never send or open an inbox.
 // Each visitor keeps their private keys in this tab. Use textContent for
 // all fields that can come from a partner, a model or a service.
 //
@@ -34,16 +36,15 @@ import {
 } from "aamio";
 import * as aamioFiles from "./try-aamio-files.js?v=20261221a";
 import { makeCard, readCard, usableCard, decodedBytes, decodedText, makeDevicePacket, readDevicePacket, meterValue, toneState, randomScopeKey, wavFromChunks, checkCard, proofBand, pokeFields,
-  firstAnswer, PROOF_PREFIX, CARD_SLACK_SECONDS, CONTACT_TEXT, CONTACT_SECONDS } from "./try-aamio-earshot.js?v=20261221e";
+  firstAnswer, PROOF_PREFIX, CARD_SLACK_SECONDS, CONTACT_TEXT, CONTACT_SECONDS, CONTACT_FRAGMENT, contactFragment, readContactFragment } from "./try-aamio-earshot.js?v=20261221g";
 import { makeTalk, partyOf, sameParty, nextPeer, draftId, wordsOf, HEARD_TITLE } from "./try-aamio-talk.js?v=20261221d";
-import { initDesk } from "./try-aamio-desk.js?v=20261221e";
+import { initDesk, draw as drawCode } from "./try-aamio-desk.js?v=20261221g";
 import { mountPoke, parsePartner } from "./try-aamio-poke.js?v=20261221d";
 
 window.__tryAamioLoaded = true;
 
 const BASE = "https://aamio.at";
 const PAGE = "https://aisense.no/try-aamio";
-const QR_ENDPOINT = "https://aisenseapi.com/services/v1/qrcode_encode";
 const TABS = ["another-device", "earshot", "files", "ask-a-model", "live-desk", "inside"];
 const LAB = ["proof-of-work", "round-trip", "receipts"];
 const ADDRESS = /^[a-z2-7]{20}$/;
@@ -244,7 +245,8 @@ addEventListener("resize", sweepNotices);
 document.addEventListener("visibilitychange", catchUp);
 
 function unread(tab, on) {
-  const dot = $("tab-" + tab).querySelector(".try-unread");
+  // The start has no tab of its own, so nothing to mark.
+  const dot = $("tab-" + tab)?.querySelector(".try-unread");
   if (dot) dot.hidden = !on;
 }
 
@@ -296,14 +298,42 @@ let wasmSolver = null;
 const tabButtons = TABS.map((name) => $("tab-" + name));
 let busy = false;
 let pendingLink = false;
+// The start: the card this tab shows, a card read from a link or the camera until the visitor writes, and the camera.
+let shownCard = null;
+let cardClock = null;
+let scanned = null;
+let startCamera = null;
+
+// The start stands alone, and the tabs come with More options. Leaving it stops its camera.
+function showStart(on) {
+  $("start").hidden = !on;
+  $("try-tabs").hidden = $("try-wire").hidden = on;
+  $("try-restart").hidden = on;
+  if (!on && startCamera) {
+    stopScan();
+    startStep("choose");
+  }
+}
 
 // Preserve old fragment names and keep back/forward local. Only a link
 // with a validated destination can prefill Send, never a normal tab click.
 function selectTab(name, { focus = false, updateHash = true, replace = false } = {}) {
+  if (name === "start") {
+    showStart(true);
+    TABS.forEach((key, index) => {
+      tabButtons[index].setAttribute("aria-selected", "false");
+      tabButtons[index].tabIndex = index ? -1 : 0;
+      $(key).hidden = true;
+    });
+    placeTalk();
+    if (updateHash && location.hash !== "#start") history[replace ? "replaceState" : "pushState"](null, "", "#start");
+    return;
+  }
   const lab = LAB.includes(name) ? name : "proof-of-work";
   const tab = LAB.includes(name) ? "inside" : name === "qrcast" ? "earshot"
     : name === "messages" || name === "poke" ? "another-device" : name === "desk" ? "live-desk" : name;
   if (!TABS.includes(tab)) return;
+  showStart(false);
   TABS.forEach((key, index) => {
     const on = key === tab;
     tabButtons[index].setAttribute("aria-selected", String(on));
@@ -727,7 +757,7 @@ if (header && window.ResizeObserver) {
 }
 
 const PLACES = { inbox: "another-device", send: "another-device", "poke-in": "another-device", "poke-out": "another-device",
-  play: "earshot", listen: "earshot" };
+  play: "earshot", listen: "earshot", start: "start" };
 const talkBox = (options) => makeTalk({ exclusive, setText, setWaiting, describe, ...options });
 const talk = talkBox({ id: "talk", name: "Conversation", onSend: sendLine });
 let mine = null;
@@ -750,6 +780,8 @@ function placeTalk(at = null) {
     if (!place.startsWith("poke")) place = letterOpen() ? "inbox" : compact.matches ? deviceTools.dataset.view : place;
   } else if (!$("earshot").hidden && PLACES[home] === "earshot") {
     place = compact.matches ? $("earshot-panel").dataset.role : home;
+  } else if (!$("start").hidden && home === "start") {
+    place = "start";
   }
   const slot = place && document.querySelector(`[data-talk="${place}"]`);
   if (slot && talk.element.parentElement !== slot) {
@@ -757,7 +789,7 @@ function placeTalk(at = null) {
     talk.jump();
   }
   const begun = talk.lines().length > 0 || writable(peer);
-  talk.element.hidden = !begun && !(listening() && talk.element.parentElement.dataset.talk !== "listen");
+  talk.element.hidden = !begun && !(listening() && talk.element.parentElement?.dataset.talk !== "listen");
   if (place) {
     $("send-form").hidden = place === "send";
     $("send-new").hidden = place !== "send";
@@ -814,7 +846,7 @@ function heardLine({ who, text, how, at, party = null, post = null }) {
   if (party) poke.answered(party.key);
   if (!party && !writable(peer)) talk.say("There is no address to answer in this message.");
   // The QR code has done its work. It opens again with a click, for one more device.
-  if (talk.lines().length === 1) $("recv-way").open = false;
+  if (talk.lines().length === 1) $("recv-way").open = $("start-card-way").open = false;
   placeTalk();
   arrive("talk", { tab: PLACES[home], title: `New message from ${who}`, words: text, action: "Open",
     element: talk.element, end: talk.form.hidden ? line : [line, talk.form], go: openTalk });
@@ -929,27 +961,19 @@ function startCountdown(expireAt) {
   countdown = setInterval(tick, 1000);
 }
 
-async function drawQr(w) {
+// Drawn in this tab, like every QR code on the page, so the address goes nowhere before it is shown.
+function drawQr(w) {
   const image = $("recv-qr");
   const note = $("recv-qr-note");
-  image.hidden = true;
-  setWaiting(note, "Making a QR code...");
   try {
-    const response = await fetch(QR_ENDPOINT, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ payload: `${PAGE}#another-device&to=${w}` }),
-    });
-    const answer = await response.json();
-    if (!response.ok || typeof answer.qrcode_image !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(answer.qrcode_image)) {
-      throw new Error("no image");
-    }
-    if (!mine || mine.inbox.w !== w) return;
-    image.src = "data:image/png;base64," + answer.qrcode_image;
+    const canvas = document.createElement("canvas");
+    drawCode(canvas, `${PAGE}#another-device&to=${w}`, 8);
+    image.src = canvas.toDataURL("image/png");
     image.hidden = false;
     note.textContent = "Scan it with a phone. This page opens there with the address filled in.";
   } catch {
-    if (mine && mine.inbox.w === w) note.textContent = "The QR code could not be made just now. Copy the address instead.";
+    image.hidden = true;
+    note.textContent = "The QR code could not be drawn here. Copy the address instead.";
   }
 }
 
@@ -1684,15 +1708,16 @@ async function playerInbox(out, until = Math.floor(Date.now() / 1000) + CARD_SEC
   return Math.floor(mine.inbox.expireAt);
 }
 
-// The card has played, so the box waits here for whoever heard it. Someone from before is not written to by mistake.
-function awaitListener() {
+// The card has played or is shown, so the box waits there for whoever heard or scanned it. Someone from before is not
+// written to by mistake.
+function awaitListener(at = "play") {
   mine.given.add("anyone");
-  if (talk.lines().length) talk.note("You played a card.");
+  if (talk.lines().length) talk.note(at === "start" ? "You showed your contact card." : "You played a card.");
   peer = null;
   showPeer();
   talk.say("");
   talk.listening("Waiting for the other device...", mine.inbox.expireAt);
-  placeTalk("play");
+  placeTalk(at);
 }
 
 // Show the parsed fields by default. Never reconstruct the original card from them.
@@ -1966,7 +1991,8 @@ $("earshot-reset").addEventListener("click", () => {
 });
 
 function checkDeviceTime(contact) {
-  if (contact.expires_at <= Date.now() / 1000) throw new Error("Device contact expired. Listen for a new one.");
+  if (contact.expires_at > Date.now() / 1000) return;
+  throw new Error(contact.scanned ? "This contact card has expired. Ask for a new one." : "Device contact expired. Listen for a new one.");
 }
 
 $("device-write").addEventListener("click", exclusive(async () => {
@@ -2493,9 +2519,250 @@ function reviewPoke(link) {
 
 initDesk({ reviewPoke, client: tabClient, exclusive, describe, setText, talkBox, arrive, bring, reviewCard, closeReview, go, nameOf: short });
 
+// ------------------------------------------------------------------ the start --
+//
+// Two buttons first (Admin, 21 December 2026, on Codex's sketch): one device shows its aamio contact card, and the
+// other scans it. The card is the signed CZ01 contact a Cardputer plays, in a link. The scanning side reads it here,
+// the key is compared by eye, and the first message is sealed to that key. The card names the tab's inbox, or one
+// opened for it, and ends with that inbox or after ten minutes. Its QR code is drawn in this tab, and the rest of the
+// page is one click away under More options.
+
+const startOut = $("start-out");
+
+function startStep(step) {
+  for (const [id, on] of [["start-choose", "choose"], ["start-card", "card"], ["start-camera", "camera"], ["start-review", "review"]]) {
+    $(id).hidden = step !== on;
+  }
+  $("start-back").hidden = step === "choose";
+}
+
+// The time left on the card stands in its heading. An expired card is taken away, so nobody scans it, and a
+// conversation it began goes on.
+function cardTick() {
+  if (!shownCard) return;
+  const left = Math.max(0, Math.round(shownCard.expires - Date.now() / 1000));
+  $("start-left").textContent = left > 0 ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")} left` : "";
+  if (left > 0) return;
+  clearInterval(cardClock);
+  shownCard = null;
+  if ($("start-card").hidden) return;
+  startStep(talk.lines().length ? "talk" : "choose");
+  setText(startOut, "Your contact card has expired. Show a new one when you want to go on.");
+}
+
+async function showCard() {
+  home = "start";
+  // A card needs time on the inbox it names. One about to end makes room for a new one, and the conversation stays.
+  if (listening() && mine.inbox.expireAt - Date.now() / 1000 < MIN_CARD_SECONDS) {
+    setWaiting(startOut, "Opening a new inbox for the card...");
+    await startInbox(INBOX_SECONDS, { keep: true });
+  }
+  await playerInbox(startOut, Math.floor(Date.now() / 1000) + INBOX_SECONDS);
+  const fresh = shownCard && shownCard.w === mine.inbox.w && shownCard.expires - Date.now() / 1000 >= MIN_CARD_SECONDS;
+  if (!fresh) {
+    const expires = Math.min(Math.floor(mine.inbox.expireAt), Math.floor(Date.now() / 1000) + 600);
+    const packet = makeDevicePacket(tabClient.keys, mine.inbox.w, expires);
+    shownCard = { packet, expires, w: mine.inbox.w, link: PAGE + contactFragment(packet) };
+    drawCode($("start-qr"), shownCard.link, 8);
+  }
+  $("start-key").textContent = tabClient.keys.public;
+  $("start-url").textContent = shownCard.link;
+  $("start-card-way").open = true;
+  setText(startOut, "");
+  startStep("card");
+  clearInterval(cardClock);
+  cardTick();
+  cardClock = setInterval(cardTick, 1000);
+  awaitListener("start");
+  bring($("start-card"));
+}
+
+// A card from a link or the camera. Nothing is sent and nothing opens until the visitor has compared the key and writes.
+function readContact(fragment) {
+  // The card is read once: reload and Back cannot bring it again.
+  history.replaceState(history.state, "", "#start");
+  selectTab("start", { updateHash: false });
+  scanned = null;
+  $("start-owner").textContent = "";
+  try {
+    scanned = { ...readContactFragment(fragment, verify, tabClient.keys.public), scanned: true };
+  } catch (error) {
+    // A card under review or the camera gives way. A card this tab shows stays on the screen.
+    if ($("start-card").hidden) startStep(talk.lines().length ? "talk" : "choose");
+    setText(startOut, describe(error), "is-bad");
+    bring(startOut);
+    return;
+  }
+  $("start-owner").textContent = scanned.key;
+  startStep("review");
+  setText(startOut, `The card is signed by this key and works until ${clockTime(scanned.expires_at)}. Nothing has been sent.`, "is-ok");
+  bring($("start-review"));
+}
+
+$("start-write").addEventListener("click", exclusive(async () => {
+  if (!scanned) throw new Error("Scan a contact card first.");
+  checkDeviceTime(scanned);
+  const card = scanned;
+  scanned = null;
+  setText(startOut, "");
+  startStep("talk");
+  converse("start", { key: card.key, w: card.address, sealed: true, device: card }, {
+    note: talk.lines().length ? "You scanned a contact card." : "",
+    help: "Your message is sealed to this key. The other device gets an address for your replies." });
+}, (error) => setText(startOut, describe(error), "is-bad")));
+
+function stopScan(said = "") {
+  const run = startCamera;
+  if (!run) return;
+  startCamera = null;
+  clearTimeout(run.timeout);
+  clearTimeout(run.next);
+  run.stream?.getTracks().forEach((track) => track.stop());
+  $("start-video").srcObject = null;
+  if (said) setText(startOut, said);
+}
+
+// What the camera may open: a contact card, an address from Messages, or a Cardputer's poke link. Nothing else.
+function scannedCode(code) {
+  if (code.startsWith(PAGE + CONTACT_FRAGMENT)) return () => readContact(code.slice(PAGE.length));
+  const hash = code.startsWith(PAGE + "#") ? code.slice(PAGE.length) : "";
+  if (/^#another-device&to=[a-z2-7]{20}$/.test(hash)) return () => { location.hash = hash; };
+  if (code.startsWith("https://poke.aamio.at/")) {
+    return () => {
+      try {
+        reviewPoke(code);
+      } catch (error) {
+        startStep("choose");
+        setText(startOut, describe(error), "is-bad");
+      }
+    };
+  }
+  return null;
+}
+
+async function scanCard() {
+  if (startCamera) return;
+  scanned = null;
+  if (!navigator.mediaDevices?.getUserMedia) {
+    setText(startOut, "This browser gives the page no camera. Use the phone's camera app, or open the link from the other device.", "is-bad");
+    return;
+  }
+  const run = {};
+  startCamera = run;
+  const stop = (said) => {
+    stopScan(said);
+    startStep("choose");
+  };
+  startStep("camera");
+  setText(startOut, "Allow the camera, then point it at the contact card on the other screen.");
+  run.timeout = setTimeout(() => stop("The camera stopped after 45 seconds. Press Scan a contact card to try again."), 45000);
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" } } });
+    if (startCamera !== run) {
+      stream.getTracks().forEach((track) => track.stop());
+      return;
+    }
+    run.stream = stream;
+    const video = $("start-video");
+    video.srcObject = stream;
+    await Promise.all([video.play(), import("./aamio/qrcode-jsqr-1.4.0/jsQR.js")]);
+    if (startCamera !== run) return;
+    bring($("start-camera"));
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    const tick = () => {
+      if (startCamera !== run) return;
+      try {
+        if (video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0) {
+          const ratio = Math.min(1, 720 / Math.max(video.videoWidth, video.videoHeight));
+          canvas.width = Math.max(1, Math.floor(video.videoWidth * ratio));
+          canvas.height = Math.max(1, Math.floor(video.videoHeight * ratio));
+          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+          const frame = ctx.getImageData(0, 0, canvas.width, canvas.height);
+          const code = window.jsQR(frame.data, frame.width, frame.height, { inversionAttempts: "dontInvert" })?.data;
+          const open = code && scannedCode(code);
+          if (open) {
+            stopScan();
+            open();
+            return;
+          }
+          if (code) setText(startOut, "That QR code is not an aamio contact card. Point the camera at the card on the other screen.");
+        }
+        run.next = setTimeout(tick, 250);
+      } catch {
+        stop("The camera picture could not be read. Use the phone's camera app, or open the link from the other device.");
+      }
+    };
+    tick();
+  } catch {
+    if (startCamera === run) stop("The camera could not start. Check the permission, or use the phone's camera app.");
+  }
+}
+
+const startFailed = (error) => setText(startOut, "Stopped. " + describe(error), "is-bad");
+$("start-show").addEventListener("click", exclusive(showCard, startFailed));
+$("start-link").addEventListener("click", exclusive(async () => {
+  await showCard();
+  $("start-url").hidden = false;
+  $("start-copy").focus({ preventScroll: true });
+}, startFailed));
+$("start-scan").addEventListener("click", () => { if (!busy) scanCard(); });
+$("start-camera-stop").addEventListener("click", () => {
+  stopScan("Camera stopped.");
+  startStep("choose");
+});
+$("start-sound").addEventListener("click", () => go("earshot"));
+$("start-more").addEventListener("click", () => go("another-device"));
+$("start-back").addEventListener("click", () => {
+  stopScan();
+  scanned = null;
+  setText(startOut, "");
+  startStep("choose");
+  $("start-show").focus({ preventScroll: true });
+});
+$("start-copy").addEventListener("click", async () => {
+  if (!shownCard) return;
+  mine?.given.add("anyone");
+  try {
+    await navigator.clipboard.writeText(shownCard.link);
+    $("start-copy").textContent = "Copied";
+  } catch {
+    $("start-url").hidden = false;
+    $("start-copy").textContent = "Select the link and copy it";
+  }
+  setTimeout(() => ($("start-copy").textContent = "Copy link"), 1500);
+});
+$("start-share").hidden = typeof navigator.share !== "function";
+$("start-share").addEventListener("click", () => {
+  if (!shownCard) return;
+  mine?.given.add("anyone");
+  navigator.share({ url: shownCard.link }).catch(() => {});
+});
+$("start-play").addEventListener("click", exclusive(async () => {
+  if (!shownCard || shownCard.expires - Date.now() / 1000 < 30) throw new Error("Show a new contact card first.");
+  const card = shownCard;
+  setWaiting(startOut, "Turning the card into sound...");
+  const sound = await cardSound(btoa(String.fromCharCode(...card.packet)), $("earshot-band").value, "base64");
+  setWaiting(startOut, "Playing the card. The other device listens under Connect by sound...");
+  await playSound(sound);
+  setText(startOut, "The card has played.", "is-ok");
+}, startFailed));
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && startCamera) {
+    stopScan("Camera stopped.");
+    startStep("choose");
+  }
+});
+window.addEventListener("pagehide", () => stopScan());
+
 function followHash({ scroll }) {
   if (busy) {
     pendingLink = true;
+    return;
+  }
+  // A contact card in a link is read here, and the fragment goes at once.
+  if (/^#cz01=/i.test(location.hash)) {
+    readContact(location.hash);
     return;
   }
   const [name, ...params] = location.hash.slice(1).split("&");
@@ -2524,8 +2791,11 @@ function followHash({ scroll }) {
   }
   const to = params.length === 1 && /^(another-device|messages)$/.test(name)
     ? /^to=([a-z2-7]{20})$/.exec(params[0])?.[1] : null;
-  if (!name) {
-    selectTab("another-device", { replace: true });
+  // A visit without a view in the link starts with the two buttons.
+  if (!name || name === "start") {
+    selectTab("start", { replace: true });
+    if (scroll && name) $("start").scrollIntoView({ block: "start", behavior: "instant" });
+    catchUp();
     return;
   }
   if (![...TABS, ...LAB, "qrcast", "messages", "poke", "desk"].includes(name)) return;

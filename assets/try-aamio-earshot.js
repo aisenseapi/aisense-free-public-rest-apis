@@ -245,6 +245,24 @@ export function readDevicePacket(data, verify, own, now = Math.floor(Date.now() 
   return { key, address, expires_at: until, device: true };
 }
 
+// The same 124 bytes as a contact card in a link, for a QR code or a message. The page reads the fragment and never
+// sends it anywhere. Only the canonical base64url of a whole packet is taken, so one card has exactly one link.
+export const CONTACT_FRAGMENT = "#cz01=";
+export function contactFragment(packet) {
+  if (!(packet instanceof Uint8Array) || packet.length !== 124) throw new Error("A contact card is 124 bytes. Make it again.");
+  return CONTACT_FRAGMENT + textOf(packet);
+}
+export function readContactFragment(fragment, verify, own, now = Math.floor(Date.now() / 1000)) {
+  const match = /^#cz01=([A-Za-z0-9_-]{166})$/.exec(String(fragment));
+  const bytes = match && bytesOf(match[1]);
+  if (!bytes || bytes.length !== 124 || textOf(bytes) !== match[1]) throw new Error("The link does not hold a whole contact card. Ask for the link again.");
+  const until = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(4);
+  if (CZ_MAGIC.every((v, i) => bytes[i] === v) && until <= now) throw new Error("This contact card has expired. Ask for a new one.");
+  const contact = readDevicePacket(bytes, verify, own, now);
+  if (!contact) throw new Error("The link does not hold a contact card. Ask for the link again.");
+  return contact;
+}
+
 // The bytes in the decoder's answer for the Earshot sound: FSK, which the AI SENSE audio endpoints name
 // aisense-audio-v2 and which carries error correction and a checksum. The answer has no integrity field
 // for it, unlike the simpler methods, so the protocol is what is checked.
