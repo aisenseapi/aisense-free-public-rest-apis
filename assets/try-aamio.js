@@ -35,9 +35,9 @@ import {
 import * as aamioFiles from "./try-aamio-files.js?v=20261221a";
 import { makeCard, readCard, usableCard, decodedText, meterValue, toneState, randomScopeKey, wavFromChunks, checkCard, proofBand, pokeFields,
   firstAnswer, PROOF_PREFIX, CARD_SLACK_SECONDS, CONTACT_TEXT, CONTACT_SECONDS } from "./try-aamio-earshot.js?v=20261218f";
-
-import { initDesk } from "./try-aamio-desk.js?v=20261221a";
-import { mountPoke, parsePartner } from "./try-aamio-poke.js?v=20261221a";
+import { makeTalk, partyOf, sameParty, nextPeer, draftId, wordsOf, HEARD_TITLE } from "./try-aamio-talk.js?v=20261221d";
+import { initDesk } from "./try-aamio-desk.js?v=20261221d";
+import { mountPoke, parsePartner } from "./try-aamio-poke.js?v=20261221d";
 
 window.__tryAamioLoaded = true;
 
@@ -71,18 +71,81 @@ function setText(element, text, kind = "") {
   if (kind) element.classList.add(kind);
 }
 
-// ------------------------------------------------------------------ notices --
+// ----------------------------------------------------------------- arrivals --
 //
-// Much here arrives on its own, often out of sight: in another view on a phone, below the fold on a computer,
-// or in another tab of this page. An arrival out of sight gets a notice at the bottom of the screen that takes
-// you there. One notice per kind, counting repeats. It goes when clicked, when closed, or once its place is in view.
+// Much here arrives on its own, and nobody should have to look for it. What comes into the view that is open is brought
+// into sight. In another view, or while the visitor writes elsewhere or has scrolled away, a notice at the bottom of
+// the screen says it in words and leads there: one per kind, with the newest words. It goes when clicked, when closed,
+// or once its place is in sight.
 
 const notices = new Map();
+const pageTitle = document.title;
+const header = document.querySelector(".site-header");
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+let unseen = 0;
 
-function inView(element) {
-  if (!element || !element.getClientRects().length) return false;
+// The part of the screen that can be read: below what stays at the top, above the bottom edge or a phone's keyboard.
+function readable() {
+  const view = window.visualViewport;
+  const views = $("device-switch").getBoundingClientRect();
+  return {
+    top: (header ? header.getBoundingClientRect().bottom : 0) + (getComputedStyle($("device-switch")).position === "sticky" ? views.height : 0),
+    bottom: view ? Math.min(innerHeight, view.offsetTop + view.height) : innerHeight,
+  };
+}
+
+const shown = (element) => Boolean(element && element.getClientRects().length);
+
+// All of it, or its end when it is taller than the screen: the newest words are at the end. Given several, all of them.
+function inSight(element) {
+  if (Array.isArray(element)) return element.every(inSight);
+  if (!shown(element)) return false;
   const box = element.getBoundingClientRect();
-  return box.bottom > 0 && box.top < innerHeight && box.right > 0 && box.left < innerWidth;
+  let { top, bottom } = readable();
+  // A line can be scrolled out of its own conversation.
+  const log = element.closest(".try-talk-log");
+  if (log) {
+    const frame = log.getBoundingClientRect();
+    top = Math.max(top, frame.top);
+    bottom = Math.min(bottom, frame.bottom);
+  }
+  return box.bottom > top && box.bottom <= bottom + 1 && (box.top >= top - 1 || box.height > bottom - top);
+}
+
+// Moves the page just far enough for the element to be read.
+function bring(element) {
+  if (!shown(element)) return;
+  const box = element.getBoundingClientRect();
+  const { top, bottom } = readable();
+  const floor = bottom - 12 - $("try-notices").offsetHeight;
+  let by = 0;
+  if (box.bottom > floor || box.height > floor - top) by = box.bottom - floor;
+  else if (box.top < top + 8) by = box.top - top - 8;
+  if (Math.abs(by) > 1) window.scrollBy({ top: by, behavior: calm.matches ? "instant" : "smooth" });
+}
+
+// Places where something has arrived. Someone who has seen one and scrolled away from it by hand is not pulled back.
+const places = new Map();
+let touchedAt = -1e4;
+let scrolledAt = -1e4;
+let byHand = false;
+const touched = () => { touchedAt = performance.now(); };
+addEventListener("wheel", touched, { passive: true });
+addEventListener("touchmove", touched, { passive: true });
+addEventListener("keydown", (event) => {
+  if (["PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown", " "].includes(event.key) && !writing()) touched();
+});
+addEventListener("scroll", () => {
+  const at = performance.now();
+  // A flick goes on scrolling after the finger has left the screen.
+  byHand = at - touchedAt < 300 || (byHand && at - scrolledAt < 200);
+  scrolledAt = at;
+  sweepNotices();
+}, { passive: true });
+
+function writing() {
+  const at = document.activeElement;
+  return at && at.matches("input[type=text], textarea") && !at.readOnly ? at : null;
 }
 
 function dismiss(kind) {
@@ -92,8 +155,30 @@ function dismiss(kind) {
   notice.box.remove();
 }
 
-function notify(kind, { one, many = one, target, go }) {
-  if (document.visibilityState === "visible" && inView(target)) return;
+// element is the place, and end the parts of it that have to be read, when that is not the whole of it.
+function arrive(kind, { tab, title, words = "", action = "Show", element, end = element, go }) {
+  if (document.visibilityState === "visible") {
+    // Someone who reads older lines has a button to the new one, and is not moved.
+    const latest = element.querySelector(".try-talk-latest:not([hidden])");
+    if (latest && inSight(latest)) {
+      dismiss(kind);
+      return;
+    }
+    if (inSight(end)) {
+      places.set(element, "seen");
+      return;
+    }
+    const field = writing();
+    const away = places.get(element) === "left" || (byHand && performance.now() - scrolledAt < 800);
+    if (shown(element) && !latest && !away && (!field || element.contains(field))) {
+      places.set(element, "seen");
+      bring(element);
+      return;
+    }
+  } else {
+    document.title = `(${++unseen}) ${pageTitle}`;
+  }
+  if (tab && $(tab).hidden) unread(tab, true);
   let notice = notices.get(kind);
   if (!notice) {
     const box = document.createElement("div");
@@ -103,48 +188,64 @@ function notify(kind, { one, many = one, target, go }) {
     open.type = "button";
     open.className = "try-notice-go";
     const label = document.createElement("span");
-    const action = document.createElement("b");
-    action.textContent = "Show";
-    open.append(label, action);
+    const what = document.createElement("b");
+    const said = document.createElement("span");
+    said.className = "try-notice-words";
+    label.append(what, said);
+    const lead = document.createElement("i");
+    open.append(label, lead);
     const close = document.createElement("button");
     close.type = "button";
     close.className = "try-notice-close";
     close.setAttribute("aria-label", "Dismiss this notice");
     close.textContent = "×";
     box.append(open, close);
-    notice = { box, label, count: 0 };
+    notice = { box, what, said, lead, count: 0 };
     open.addEventListener("click", () => {
       if (busy) return;
       dismiss(kind);
+      places.delete(notice.element);
       notice.go();
     });
     close.addEventListener("click", () => dismiss(kind));
     notices.set(kind, notice);
     $("try-notices").append(box);
   }
+  Object.assign(notice, { element, end, go: go || (() => bring(element)) });
   notice.count++;
-  notice.target = target;
-  notice.go = go;
-  notice.label.textContent = notice.count === 1 ? one : many.replace("{n}", String(notice.count));
+  notice.what.textContent = notice.count > 1 ? `${title} (${notice.count})` : title;
+  notice.said.textContent = clip(words, 140);
+  notice.said.hidden = !words;
+  notice.lead.textContent = action;
 }
 
-// A notice goes by itself once its place is in view: after a scroll, a resize, or a change of tab, view or role.
+// A notice goes by itself once its place is in sight: after a scroll, a resize, or a change of tab, view or role.
 function sweepNotices() {
   if (document.visibilityState !== "visible") return;
-  for (const [kind, notice] of notices) if (inView(notice.target)) dismiss(kind);
+  for (const [element, state] of places) {
+    if (inSight(element)) places.set(element, "seen");
+    else if (state === "seen" && byHand && shown(element)) places.set(element, "left");
+  }
+  for (const [kind, notice] of notices) if (inSight(notice.end)) dismiss(kind);
 }
-addEventListener("scroll", sweepNotices, { passive: true });
-addEventListener("resize", sweepNotices);
-document.addEventListener("visibilitychange", sweepNotices);
 
-// Brings a place into view: its tab, its role and, on a phone, its view. A field there gets the focus.
-function reveal({ tab = "another-device", view = null, role = null, element }) {
-  if (view === "earshot" || view === "files") tab = view;
-  if ($("tab-" + tab).getAttribute("aria-selected") !== "true" || tab === "earshot") selectTab(tab);
-  if (role) selectRole(role);
-  if (view === "inbox" || view === "send") showDevice(view);
-  element.scrollIntoView({ block: "center", behavior: "instant" });
-  if (element.matches("textarea, input, button, select")) element.focus({ preventScroll: true });
+// What came while its view was closed is in sight as soon as the view opens. The same goes for a page someone returns to.
+function catchUp() {
+  if (document.visibilityState !== "visible") return;
+  unseen = 0;
+  document.title = pageTitle;
+  for (const [kind, notice] of notices) {
+    if (!shown(notice.element)) continue;
+    dismiss(kind);
+    if (!inSight(notice.end)) bring(notice.element);
+  }
+}
+addEventListener("resize", sweepNotices);
+document.addEventListener("visibilitychange", catchUp);
+
+function unread(tab, on) {
+  const dot = $("tab-" + tab).querySelector(".try-unread");
+  if (dot) dot.hidden = !on;
 }
 
 // A status that is still waiting ends in three dots that pulse, still for a visitor who prefers
@@ -221,30 +322,45 @@ function selectTab(name, { focus = false, updateHash = true, replace = false } =
     $("earshot-panel").hidden = qr;
     $("mode-sound").setAttribute("aria-pressed", String(!qr));
     $("mode-qr").setAttribute("aria-pressed", String(qr));
-    if (!qr && (!compact.matches || $("earshot-panel").dataset.role === "play")) $("device-posts").hidden = true;
   }
   if (tab === "another-device") {
-    showDevice($("device-unread").hidden ? deviceTools.dataset.view || "inbox" : "inbox");
+    showDevice(deviceTools.dataset.view || "inbox");
     if (name === "poke") $("poke-panel").open = true;
   }
+  unread(tab, false);
+  placeTalk();
   if (focus) tabButtons[TABS.indexOf(tab)].focus();
   if (updateHash && location.hash !== "#" + name) {
     history[replace ? "replaceState" : "pushState"](null, "", "#" + name);
   }
-  sweepNotices();
 }
 
 function go(name) {
   selectTab(name, { focus: true });
   $("try-tabs").scrollIntoView({ block: "start", behavior: "instant" });
+  catchUp();
 }
 
+// Leads to one place on the page, from a notice.
+const lead = (name, element) => () => {
+  if (!shown(element)) selectTab(name);
+  bring(element);
+};
+
 for (const button of document.querySelectorAll("[data-route]")) {
-  button.addEventListener("click", () => selectTab(button.dataset.route));
+  button.addEventListener("click", () => {
+    selectTab(button.dataset.route);
+    catchUp();
+  });
 }
 
 tabButtons.forEach((button, index) => {
-  button.addEventListener("click", () => selectTab(TABS[index]));
+  button.addEventListener("click", () => {
+    selectTab(TABS[index]);
+    catchUp();
+    // A conversation that has begun is what the visitor comes back for.
+    if (talk.lines().length && shown(talk.element) && !inSight(talk.element)) bring(talk.element);
+  });
   button.addEventListener("keydown", (event) => {
     const moves = { ArrowRight: 1, ArrowLeft: -1 };
     if (compact.matches) Object.assign(moves, { ArrowDown: 3, ArrowUp: -3 });
@@ -594,72 +710,218 @@ $("trip-run").addEventListener("click", exclusive(async () => {
   sink = null;
 }));
 
-// The same forms and sessions stay mounted on a phone. Switch views only on a
-// tap or a link, never because a message arrived while someone was typing.
+// ------------------------------------------------------- the conversation --
+//
+// The tab has one inbox, so it has one conversation: what came through the inbox or a card's scope, what went, and the
+// field for the next line. The box stands where the visitor last used it. A signed contact and each request at a Live
+// desk have an inbox and rules of their own, and so a box of their own.
+
 const compact = matchMedia("(max-width: 760px)");
 const deviceTools = $("device-tools");
 const deviceButtons = [...$("device-switch").querySelectorAll("[data-view]")];
 const roleButtons = [...$("earshot-panel").querySelectorAll("[data-role]")];
-const header = document.querySelector(".site-header");
 if (header && window.ResizeObserver) {
   new ResizeObserver(() => {
     $("try-tabs").parentElement.style.setProperty("--device-top", Math.ceil(header.getBoundingClientRect().height) + "px");
   }).observe(header);
 }
 
-function showDevice(view) {
-  deviceTools.dataset.view = view;
-  for (const button of deviceButtons) button.setAttribute("aria-pressed", String(button.dataset.view === view));
-  for (const pane of deviceTools.querySelectorAll("[data-pane]")) pane.dataset.active = String(pane.dataset.pane === view);
-  if (view === "inbox" && !$("device-unread").hidden) {
-    // A hidden textarea had no height when the message arrived.
-    $("recv-out").scrollTop = $("recv-out").scrollHeight;
-    $("device-unread").hidden = true;
+const PLACES = { inbox: "another-device", send: "another-device", "poke-in": "another-device", "poke-out": "another-device",
+  play: "earshot", listen: "earshot" };
+const talkBox = (options) => makeTalk({ exclusive, setText, setWaiting, describe, ...options });
+const talk = talkBox({ id: "talk", name: "Conversation", onSend: sendLine });
+let mine = null;
+let countdown = null;
+// Who the field writes to: a key, an address, or both, and card or post when the next line goes through one of them.
+let peer = null;
+let home = "inbox";
+let newLetter = false;
+
+const writable = (to) => Boolean(to && (to.w || to.card));
+
+// The Send form gives way to the conversation, but never while it holds something the visitor wrote there.
+const letterOpen = () => newLetter || !writable(peer) || $("send-to").value.trim() !== "" || $("send-text").value.trim() !== "";
+
+function placeTalk(at = null) {
+  if (at) home = at;
+  let place = null;
+  if (!$("another-device").hidden) {
+    place = PLACES[home] === "another-device" ? home : "inbox";
+    if (!place.startsWith("poke")) place = letterOpen() ? "inbox" : compact.matches ? deviceTools.dataset.view : place;
+  } else if (!$("earshot").hidden && PLACES[home] === "earshot") {
+    place = compact.matches ? $("earshot-panel").dataset.role : home;
+  }
+  const slot = place && document.querySelector(`[data-talk="${place}"]`);
+  if (slot && talk.element.parentElement !== slot) {
+    slot.append(talk.element);
+    talk.jump();
+  }
+  const begun = talk.lines().length > 0 || writable(peer);
+  talk.element.hidden = !begun && !(listening() && talk.element.parentElement.dataset.talk !== "listen");
+  if (place) {
+    $("send-form").hidden = place === "send";
+    $("send-new").hidden = place !== "send";
   }
   sweepNotices();
 }
 
+function showPeer({ draft = "", help = "", same = false } = {}) {
+  talk.write(writable(peer), { draft, help, same, recipientId: draftId(peer),
+    whom: !peer ? "" : peer.card && !peer.w ? "with the card's owner" : peer.key ? `with ${short(peer.key)}` : `with ${peer.w}` });
+  // Only the newest line from someone else offers Answer.
+  const met = [peer];
+  for (const line of talk.lines().reverse()) {
+    if (!line.answer) continue;
+    line.answer.hidden = met.some((party) => sameParty(party, line.party));
+    met.push(line.party);
+  }
+}
+
+// Start with someone, or go on: the box comes to that place, and the field writes to them once they can be reached.
+function converse(at, to, { note = "", opening = null, draft = "", help = "" } = {}) {
+  if (note) talk.note(note);
+  if (opening) talk.add(opening);
+  // Someone who was asked to answer may have done so already, and then their address is known.
+  peer = !to.w && !to.card && sameParty(peer, to) ? { ...to, w: peer.w, sealed: peer.sealed } : to;
+  talk.say("");
+  showPeer({ draft, help });
+  placeTalk(at);
+  bring(talk.element);
+  readyToWrite(talk);
+}
+
+// With a keyboard at hand the field is ready at once. On a phone it would cover half the screen, so it waits for a tap.
+function readyToWrite(box) {
+  if (!compact.matches && !box.form.hidden) box.field.focus({ preventScroll: true });
+}
+
+// A line from someone else goes into the conversation, and the conversation into sight.
+function heardLine({ who, text, how, at, party = null, post = null }) {
+  const line = talk.add({ who, text, how, at, answer: party ? () => {
+    peer = party;
+    showPeer();
+    talk.field.focus();
+  } : null });
+  line.party = party;
+  // Someone who alone has this inbox's address is who writes to it, also from an address or a key not seen before.
+  // Agents often answer from an inbox of their own for the conversation.
+  const alone = peer && !peer.key && mine?.given.size === 1 && mine.given.has(draftId(peer));
+  const chosen = alone && party ? party : nextPeer(peer, party, post);
+  const same = Boolean(peer) && chosen !== peer;
+  if (chosen !== peer) talk.say("");
+  peer = chosen;
+  showPeer({ same });
+  if (party) poke.answered(party.key);
+  if (!party && !writable(peer)) talk.say("There is no address to answer in this message.");
+  // The QR code has done its work. It opens again with a click, for one more device.
+  if (talk.lines().length === 1) $("recv-way").open = false;
+  placeTalk();
+  arrive("talk", { tab: PLACES[home], title: `New message from ${who}`, words: text, action: "Open",
+    element: talk.element, end: talk.form.hidden ? line : [line, talk.form], go: openTalk });
+}
+
+function openTalk() {
+  if (home.startsWith("poke")) $("poke-panel").open = true;
+  if (!shown(talk.element)) selectTab(PLACES[home]);
+  // On a phone, a letter half written keeps the Send view, and the conversation is in the other one.
+  if (!shown(talk.element) && PLACES[home] === "another-device") showDevice("inbox");
+  talk.jump();
+  bring(talk.element);
+  readyToWrite(talk);
+}
+
+// Every way to write in this tab ends here. An inbox opens first when none listens, so there is always a way to answer.
+async function deliver(to, text, wait) {
+  const client = tabClient;
+  const own = client.keys.public;
+  if (to.card && !usableCard(to.card).ok) throw new Error("The card's end passed more than two minutes ago, so it is not used. Listen for a new card.");
+  if (to.check) await to.check();
+  if (!listening()) {
+    wait("Opening an inbox for the answers...");
+    // An answer to a card may come for as long as the card lasts.
+    const left = to.card ? Math.floor((to.card.expires_at ?? 0) - Date.now() / 1000) : 0;
+    await startInbox(Math.min(CARD_SECONDS, Math.max(INBOX_SECONDS, left)), { keep: true });
+  }
+  mine.given.add(draftId(to));
+  const useWasm = $("send-wasm").checked && Boolean(wasmSolver);
+  if (to.card && !to.w) {
+    setWorkSolver(useWasm ? wasmSolver : null);
+    wait("Posting through the card, with the work the board advises...");
+    const { post } = await client.board.post({ kind: "need", title: HEARD_TITLE, text, scope: to.card.address }, { inbox: mine.inbox });
+    return { how: "through the card", to: { ...to, postId: post && typeof post.id === "string" ? post.id : null }, waiting: true };
+  }
+  const gate = await client.gate(to.w);
+  const bits = gate?.require?.pow?.bits ?? gate?.advise?.pow?.bits ?? 0;
+  wait(bits ? `The inbox asks for ${bits} bits of work. Working in ${useWasm ? "WebAssembly" : "JavaScript"}...` : "Sending...");
+  await paint();
+  setWorkSolver(useWasm ? wasmSolver : null);
+  const required = gate?.require?.pow?.bits ?? 0;
+  if (required > 16 && expectedSeconds(required) > PAGE_WORK_SECONDS) {
+    throw new Error(`The inbox requires ${required} bits of work, about ${describeSeconds(expectedSeconds(required))} in ${useWasm ? "WebAssembly" : "JavaScript"} on this device, and this page stops at a minute. Nothing was sent.${useWasm ? "" : " With WebAssembly on, the same work goes about eighteen times faster."}`);
+  }
+  const started = performance.now();
+  // A sealed line says whose key it is from, and a first answer names the post it answers, as the aamio core writes them.
+  const body = { ...(to.sealed ? { from: hashPrefix(own) } : {}), text, ...(to.post ? { post: to.post.id } : {}), reply_to: mine.inbox.w };
+  const sent = await client.send(to.w, body, { encryptTo: to.sealed ? to.key : null });
+  const took = performance.now() - started;
+  const work = bits
+    ? `It asked for ${bits} bits, the work was done in ${useWasm ? "WebAssembly" : "JavaScript"}, and aamio.at counted pow ${sent.met?.pow ?? 0}.`
+    : "It asks for no work.";
+  return { how: to.sealed ? "sealed" : "signed", to: { key: to.key, w: to.w, sealed: to.sealed },
+    said: `Delivered as message ${sent.seq}, signed as ${short(own)}, ${fmt(took)} in all. ${work}` };
+}
+
+async function sendLine(text) {
+  const to = peer;
+  if (!writable(to)) throw new Error("There is no one to write to yet.");
+  const { how, to: next, waiting, said } = await deliver(to, text, talk.wait);
+  // An answer can arrive while the line is on its way, and then it says better than this where the next one goes.
+  if (peer === to) peer = next;
+  talk.add({ mine: true, text, how });
+  showPeer({ same: true });
+  if (waiting && peer === next) talk.wait("Sent. Waiting for an answer...");
+  else talk.say(said || "", "is-ok");
+  placeTalk(shown(talk.element) ? talk.element.parentElement.dataset.talk : null);
+}
+
+// The same forms and sessions stay mounted on a phone. Views change only on a tap or a link, never because a message
+// arrived while someone was writing.
+function showDevice(view) {
+  deviceTools.dataset.view = view;
+  for (const button of deviceButtons) button.setAttribute("aria-pressed", String(button.dataset.view === view));
+  for (const pane of deviceTools.querySelectorAll("[data-pane]")) pane.dataset.active = String(pane.dataset.pane === view);
+  placeTalk();
+}
+
 function switchDevice(view) {
+  if (PLACES[home] === "another-device") home = view;
   showDevice(view);
   if ($("another-device").hidden || location.hash.includes("&to=")) selectTab("another-device");
-  if (view === "inbox" && mine) {
-    $("recv-out").scrollIntoView({ block: "center", behavior: "instant" });
-  } else {
-    deviceTools.scrollIntoView({ block: "start", behavior: "instant" });
-  }
+  deviceTools.scrollIntoView({ block: "start", behavior: "instant" });
+  if (shown(talk.element) && !inSight(talk.element)) bring(talk.element);
 }
 
 function selectRole(role) {
   $("earshot-panel").dataset.role = role;
   for (const button of roleButtons) button.setAttribute("aria-pressed", String(button.dataset.role === role));
-  if (role === "play") {
-    $("earshot-new").hidden = true;
-    $("device-posts").hidden = true;
-  }
-  sweepNotices();
+  placeTalk(PLACES[home] === "earshot" ? role : null);
 }
 
 for (const button of deviceButtons) button.addEventListener("click", () => switchDevice(button.dataset.view));
 for (const button of roleButtons) button.addEventListener("click", () => selectRole(button.dataset.role));
+compact.addEventListener("change", () => placeTalk());
 showDevice("inbox");
 selectRole("listen");
 
 // ---------------------------------------------------- 3. another device: receive --
-
-let mine = null;
-let countdown = null;
 
 function startCountdown(expireAt) {
   clearInterval(countdown);
   const tick = () => {
     const left = Math.max(0, Math.round(expireAt - Date.now() / 1000));
     $("recv-left").textContent = left > 0 ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")} left` : "expired";
-    $("earshot-player-inbox").textContent = left > 0 ? `View inbox (${$("recv-left").textContent})` : "View expired inbox";
-    if (left === 0) {
-      clearInterval(countdown);
-      // The time is up before the next read says so: the spinner stops with the clock.
-      if (mine && !mine.ended) { mine.ended = true; inboxState("ended"); }
-    }
+    // The time is up before the next read says so: the spinner stops with the clock.
+    if (left === 0) inboxEnded(mine);
   };
   tick();
   countdown = setInterval(tick, 1000);
@@ -689,66 +951,51 @@ async function drawQr(w) {
   }
 }
 
-// One message as lines of the inbox: when, from whom, whether the signature held and how much work came with it,
-// then the text. Everything is set as text: what arrives is from whoever holds the address.
-function messageText(message) {
-  const when = message.at ? new Date(message.at * 1000).toLocaleTimeString() : "now";
-  const pow = `pow ${message.met?.pow ?? 0}`;
-  const who = !message.from ? `an unsigned writer (unsigned, ${pow})`
-    : message.verified ? `${short(message.from)} (verified, ${pow})`
-    : `${short(message.from)} (signature not verified, ${pow})`;
-  return `${when}, from ${who}\n${clip(textOf(message), 280)}`;
+// How a message came, beside its time and its writer: sealed, or whether the signature held, and how much work came
+// with it. A sealed message opens only when its signature holds.
+function howOf(message) {
+  const signed = !message.from ? null : message.verified ? "verified" : "signature not verified";
+  return [message.encrypted ? "sealed" : signed, `pow ${message.met?.pow ?? 0}`].filter(Boolean).join(" · ");
 }
 
-// The inbox listens until it ends: the spinner says so, in the middle while nothing has come, in the corner after.
-function inboxState(state) {
-  const box = $("recv-inbox");
-  box.dataset.state = state;
-  box.dataset.empty = String($("recv-out").value === "");
-  if (state === "ended" && $("recv-out").value === "") $("recv-out").placeholder = "The inbox has ended.";
-  updateReplyControls();
+// The spinner stops when the inbox ends. What has been said stays, and the next line opens a new inbox.
+function inboxEnded(session, why = "") {
+  if (!session || mine !== session || session.ended) return;
+  session.ended = true;
+  clearInterval(countdown);
+  $("recv-left").textContent = why ? "offline" : "expired";
+  const text = why ? "Stopped listening. " + why : "The inbox has expired.";
+  talk.still(text);
+  if (talk.lines().length) talk.note(text + (writable(peer) ? " Your next message opens a new one." : ""));
+  else setText($("recv-state"), text + " Open a new one to go on.", why ? "is-bad" : "");
+  // A box nobody wrote in has nothing left to show.
+  placeTalk();
 }
 
 async function listenTo(session) {
-  const area = $("recv-out");
-  let count = 0;
   try {
     for await (const message of session.client.listen(session.inbox, { wait: 25, signal: session.stop.signal })) {
       if (mine !== session) return;
-      const pokeReply = poke.receive(message, session.inbox);
-      area.value = area.value ? `${area.value}\n----------\n${messageText(message)}` : messageText(message);
-      area.scrollTop = area.scrollHeight;
-      if ($("another-device").hidden || (compact.matches && deviceTools.dataset.view !== "inbox")) $("device-unread").hidden = false;
-      notify("inbox", { one: "A new message in your inbox", many: "{n} new messages in your inbox", target: area,
-        go: () => reveal({ view: "inbox", element: area }) });
-      // Only the latest message supplies a reply address. Never change a draft on arrival.
-      const address = message.json?.reply_to;
-      session.replyTo = !pokeReply && !message.encrypted && typeof address === "string" && ADDRESS.test(address) ? address : null;
-      $("recv-reply").hidden = !session.replyTo;
-      count++;
-      inboxState("listening");
-      setText($("recv-state"), `${count} ${count === 1 ? "message has" : "messages have"} arrived. The newest is at the bottom.`);
+      const party = partyOf(message);
+      heardLine({ who: message.from ? short(message.from) : party ? `unsigned, ${short(party.w)}` : "unsigned",
+        text: message.error ? `(${message.error})` : textOf(message), how: howOf(message), at: message.at, party, post: message.json?.post });
     }
   } catch (error) {
-    if (session.stop.signal.aborted || mine !== session) return;
-    const expired = error instanceof AamioError && error.status === 410;
-    session.ended = true;
-    clearInterval(countdown);
-    $("recv-left").textContent = expired ? "expired" : "offline";
-    $("earshot-player-inbox").textContent = expired ? "View expired inbox" : "View offline inbox";
-    inboxState("ended");
-    setText($("recv-state"), expired ? "The inbox has expired. Open a new one to go on." : "Stopped listening. " + describe(error), expired ? "" : "is-bad");
+    if (session.stop.signal.aborted) return;
+    inboxEnded(session, error instanceof AamioError && error.status === 410 ? "" : describe(error));
   }
 }
 
 // An inbox that still listens is not thrown away on one click: a new one closes it, and what is written to it after
 // that is lost (Admin, 13 December 2026: "da mister man den gamle og det blir surr").
-const listening = () => Boolean(mine && !mine.ended && Date.now() / 1000 < mine.inbox.expireAt);
+function listening() {
+  return Boolean(mine && !mine.ended && Date.now() / 1000 < mine.inbox.expireAt);
+}
 
-// Play already owns the exclusive lock. Both buttons use the same unwrapped inbox operation. Open a new inbox gives
-// ten minutes; Play a card asks for as long as its card.
+// Every way to open the inbox ends here, inside the exclusive lock its button already holds. Open an inbox gives ten
+// minutes and starts a new conversation. Play a card and the first line to someone keep the conversation there is.
 const INBOX_SECONDS = 600;
-async function startInbox(seconds = INBOX_SECONDS) {
+async function startInbox(seconds = INBOX_SECONDS, { keep = false } = {}) {
   const client = tabClient;
   const inbox = await openInbox(seconds, { signedOnly: false, gate: { advise: { pow: { bits: 16 } } } });
   $("recv-confirm").hidden = true;
@@ -758,23 +1005,33 @@ async function startInbox(seconds = INBOX_SECONDS) {
     mine = null;
   }
   clearInterval(countdown);
-  $("recv-out").value = "";
-  $("recv-out").placeholder = "Waiting for messages...";
-  $("recv-reply").hidden = true;
-  mine = { client, inbox, stop: new AbortController(), ended: false, replyTo: null };
-  $("device-unread").hidden = true;
+  if (!keep) {
+    peer = null;
+    talk.clear();
+    dismiss("talk");
+  }
+  // An inbox opened for one person's answer is known to that person only, until its address goes elsewhere too.
+  mine = { client, inbox, stop: new AbortController(), ended: false, given: new Set(keep ? [] : ["anyone"]) };
   $("recv-w").textContent = inbox.w;
+  $("recv-key").textContent = short(client.keys.public);
   $("recv-box").hidden = false;
-  inboxState("listening");
+  $("recv-way").open = !keep;
   $("recv-open").textContent = "Open a new inbox";
-  setText($("recv-state"), `Waiting for messages. Anyone with the address can write, and 16 bits of work are asked for but not required. This tab signs with the key ${short(client.keys.public)}`);
+  $("recv-open").className = "try-small-button";
+  setText($("recv-state"), "");
+  talk.listening("Waiting for messages...", inbox.expireAt);
   startCountdown(inbox.expireAt);
   renderCode();
   drawQr(inbox.w);
   listenTo(mine);
+  showPeer();
+  placeTalk();
 }
 
-const openNew = exclusive(startInbox, (error) => {
+const openNew = exclusive(async () => {
+  home = "inbox";
+  await startInbox();
+}, (error) => {
   setText($("recv-state"), "Could not open a new inbox. " + describe(error), "is-bad");
 });
 
@@ -787,7 +1044,9 @@ $("recv-open").addEventListener("click", () => {
 $("recv-confirm-yes").addEventListener("click", () => openNew());
 $("recv-confirm-no").addEventListener("click", () => { $("recv-confirm").hidden = true; $("recv-open").focus(); });
 
+$("recv-way").addEventListener("toggle", () => { if ($("recv-way").open) mine?.given.add("anyone"); });
 $("recv-copy").addEventListener("click", async () => {
+  mine?.given.add("anyone");
   try {
     await navigator.clipboard.writeText($("recv-w").textContent);
     $("recv-copy").textContent = "Copied";
@@ -798,19 +1057,9 @@ $("recv-copy").addEventListener("click", async () => {
 });
 
 // ------------------------------------------------------ 3. another device: send --
-
-function prepareReply(address) {
-  $("send-to").value = address;
-  setText($("send-out"), "Check the reply address and your message before pressing Send.");
-  if ($("another-device").hidden) selectTab("another-device");
-  if (compact.matches) switchDevice("send");
-  else $("send-to").scrollIntoView({ block: "center" });
-  $("send-text").focus({ preventScroll: true });
-}
-
-$("recv-reply").addEventListener("click", () => {
-  if (mine?.replyTo) prepareReply(mine.replyTo);
-});
+//
+// The form takes an address and the first line. Once that is delivered, the conversation takes the form's place, and
+// the answer comes where the visitor is looking.
 
 for (const id of ["send-to", "send-text"]) {
   $(id).addEventListener("input", () => {
@@ -820,8 +1069,8 @@ for (const id of ["send-to", "send-text"]) {
 
 $("send-go").addEventListener("click", exclusive(async () => {
   const out = $("send-out");
-  const to = $("send-to").value.trim().toLowerCase();
-  if (!ADDRESS.test(to)) {
+  const w = $("send-to").value.trim().toLowerCase();
+  if (!ADDRESS.test(w)) {
     setText(out, "A write address is 20 characters of a to z and 2 to 7.", "is-bad");
     $("send-to").focus();
     return;
@@ -833,30 +1082,25 @@ $("send-go").addEventListener("click", exclusive(async () => {
     $("send-text").focus();
     return;
   }
-  // The tab's key signs every answer, so it matches the card's key also after the inbox ends.
-  // Only a listening inbox is offered as reply_to, below.
-  const client = tabClient;
-  const useWasm = $("send-wasm").checked && Boolean(wasmSolver);
-  const gate = await client.gate(to);
-  const bits = gate?.require?.pow?.bits ?? gate?.advise?.pow?.bits ?? 0;
-  setWaiting(out, bits ? `The inbox asks for ${bits} bits of work. Working in ${useWasm ? "WebAssembly" : "JavaScript"}...` : "Sending...");
-  await paint();
-  setWorkSolver(useWasm ? wasmSolver : null);
-  const required = gate?.require?.pow?.bits ?? 0;
-  if (required > 16 && expectedSeconds(required) > PAGE_WORK_SECONDS) {
-    setText(out, `The inbox requires ${required} bits of work, about ${describeSeconds(expectedSeconds(required))} in ${useWasm ? "WebAssembly" : "JavaScript"} on this device, and this page stops at a minute. Nothing was sent.${useWasm ? "" : " With WebAssembly on, the same work goes about eighteen times faster."}`, "is-bad");
-    return;
-  }
-  const started = performance.now();
-  const body = { text };
-  if (listening()) body.reply_to = mine.inbox.w;
-  const sent = await client.send(to, body);
-  const took = performance.now() - started;
-  const work = bits
-    ? `It asked for ${bits} bits, the work was done in ${useWasm ? "WebAssembly" : "JavaScript"}, and aamio.at counted pow ${sent.met?.pow ?? 0}.`
-    : "It asks for no work.";
-  setText(out, `Delivered as message ${sent.seq}, signed as ${short(client.keys.public)}, ${fmt(took)} in all. ${work}${body.reply_to ? " It carries your inbox as reply_to." : ""}`, "is-ok");
+  const { how, to, said } = await deliver({ key: null, w, sealed: false }, text, (words) => setWaiting(out, words));
+  if (talk.lines().length && !sameParty(peer, to)) talk.note(`To ${w}`);
+  if (!sameParty(peer, to)) peer = to;
+  $("send-to").value = $("send-text").value = "";
+  newLetter = false;
+  setText(out, "");
+  talk.add({ mine: true, text, how });
+  talk.say(said, "is-ok");
+  showPeer();
+  placeTalk("send");
+  bring(talk.element);
 }, (error) => setText($("send-out"), "Stopped. " + describe(error), "is-bad")));
+
+$("send-new").addEventListener("click", () => {
+  newLetter = true;
+  $("send-form").dataset.linked = "false";
+  placeTalk();
+  $("send-to").focus();
+});
 
 // ------------------------------------------------- 3. another device: a file --
 //
@@ -1038,7 +1282,7 @@ async function sendFile(signal) {
     return;
   }
   setText(out, `Saved by your partner: ${offer.name}, SHA-256 ${offer.sha256}`, "is-ok");
-  notify("receipt", { one: "Your partner saved the file", target: out, go: () => reveal({ view: "files", element: out }) });
+  arrive("receipt", { tab: "files", title: "Your partner saved the file", words: offer.name, element: out, go: lead("files", out) });
 }
 
 function reviewFile(offer, partner, signal, receiving) {
@@ -1064,7 +1308,7 @@ function reviewFile(offer, partner, signal, receiving) {
       clearTimeout(timer);
       signal.removeEventListener("abort", abort);
       box.hidden = true;
-      $("device-offer").hidden = true;
+      unread("files", false);
       dismiss("offer");
       yes.onclick = null;
       no.onclick = null;
@@ -1073,13 +1317,13 @@ function reviewFile(offer, partner, signal, receiving) {
     };
     box.hidden = false;
     if (receiving) {
-      $("device-offer").hidden = false;
-      notify("offer", { one: "A file is offered to you", target: box, go: () => reveal({ view: "files", element: box }) });
-    }
+      arrive("offer", { tab: "files", title: "A file is offered to you", words: `${offer.name}, ${offer.size.toLocaleString("en")} bytes`,
+        element: box, go: lead("files", box) });
+    } else bring(box);
     yes.onclick = () => done(true);
     no.onclick = () => done(false);
     signal.addEventListener("abort", abort, { once: true });
-    if (!receiving || inView(box)) no.focus();
+    if (!receiving || inSight(box)) no.focus({ preventScroll: true });
   });
 }
 
@@ -1165,7 +1409,7 @@ function fileRunner(out, stopButton, flow) {
       const said = stop.signal.aborted ? "Stopped. Check with your partner before retrying."
         : error instanceof FileStop || error instanceof aamioFiles.Invalid ? error.message : "Stopped. " + describe(error);
       setText(out, said, "is-bad");
-      if (!stop.signal.aborted) notify("files", { one: "The file exchange stopped", target: out, go: () => reveal({ view: "files", element: out }) });
+      if (!stop.signal.aborted) arrive("files", { tab: "files", title: "The file exchange stopped", words: said, element: out, go: lead("files", out) });
     } finally {
       fileRun = null;
       for (const control of controls) control.disabled = false;
@@ -1302,6 +1546,8 @@ const clockTime = (seconds) => new Date(seconds * 1000).toLocaleTimeString("en-G
 // so listening runs to 40 seconds and waits 2.5 seconds of quiet before it stops, past the gap before the proof.
 const LISTEN_SECONDS = 40;
 const QUIET_SECONDS = 2.5;
+// The words offered for the first line to whoever played the card.
+const HEARD_WORDS = "Hello, I heard your card.";
 let played = null;
 let heard = null;
 
@@ -1362,38 +1608,29 @@ async function playSound(sound) {
   }
 }
 
-function watchingText(state) {
-  const until = clockTime(state.expires);
-  return state.seen
-    ? `${state.seen} ${state.seen === 1 ? "post has" : "posts have"} arrived in the scope. Watching for more until ${until}...`
-    : `The card has played. Watching the scope for posts until ${until}...`;
+// What has been done takes less room, so the conversation has it: the card's controls until it has played, the way to
+// play it again until someone answers, and after that one line above the conversation.
+function playerStep(step) {
+  $("earshot-player").dataset.step = step;
+  $("earshot-player-tools").open = step !== "talking";
+}
+
+const watchingText = (state) => state.seen ? "" : `The card has played. Waiting for the other device until ${clockTime(state.expires)}...`;
+
+function showWatching(state) {
+  const text = watchingText(state);
+  if (text) setWaiting($("earshot-play-out"), text);
+  else setText($("earshot-play-out"), "");
 }
 
 function showPost(state, post) {
   if (played !== state || !post || typeof post.text !== "string") return;
-  const item = document.createElement("li");
-  const line = document.createElement("p");
-  const who = typeof post.key === "string" && isKey(post.key) ? short(post.key) : "A writer";
-  line.textContent = `${who}: ${typeof post.title === "string" && post.title ? post.title + ". " : ""}${post.text}`;
-  item.append(line);
-  if (typeof post.w === "string" && ADDRESS.test(post.w)) {
-    const answer = document.createElement("button");
-    answer.type = "button";
-    answer.className = "try-small-button";
-    answer.textContent = "Answer";
-    answer.addEventListener("click", () => prepareReply(post.w));
-    item.append(answer);
-  }
-  $("earshot-posts").append(item);
-  $("earshot-posts").hidden = false;
-  if ($("earshot").hidden || $("earshot-panel").hidden || (compact.matches && $("earshot-panel").dataset.role !== "play")) $("device-posts").hidden = false;
-  if (compact.matches) {
-    if ($("earshot-panel").dataset.role !== "play") $("earshot-new").hidden = false;
-  }
+  const key = isKey(post.key) ? post.key : null;
   state.seen++;
-  setWaiting($("earshot-play-out"), watchingText(state));
-  notify("posts", { one: "A new post in your card's scope", many: "{n} new posts in your card's scope", target: $("earshot-posts"),
-    go: () => reveal({ view: "earshot", role: "play", element: $("earshot-posts") }) });
+  playerStep("talking");
+  showWatching(state);
+  // The first answer to a post is sealed to the key that signed it.
+  heardLine({ who: key ? short(key) : "unsigned", text: wordsOf(post), how: "through your card", party: key && ADDRESS.test(post.w) ? { key, w: post.w, sealed: true, post } : null });
 }
 
 async function watchScope(state) {
@@ -1401,7 +1638,8 @@ async function watchScope(state) {
   state.watching = true;
   $("earshot-again").hidden = false;
   $("earshot-stop").hidden = false;
-  setWaiting(out, watchingText(state));
+  if (!state.seen) playerStep("waiting");
+  showWatching(state);
   let after = state.after || 0;
   try {
     while (!state.stop.signal.aborted && Date.now() / 1000 < state.expires) {
@@ -1411,18 +1649,21 @@ async function watchScope(state) {
       for (const post of Array.isArray(page.posts) ? page.posts : []) showPost(state, post);
       if (Number.isInteger(page.next) && page.next > after) after = state.after = page.next;
     }
-    if (played === state) setText(out, state.stop.signal.aborted ? "Stopped watching the scope." : "The card has expired. Play a new one to go on.");
+    if (played === state) setText(out, state.stop.signal.aborted ? "Stopped watching the card's scope." : "The card has expired. Play a new one to go on.");
   } catch (error) {
     if (played === state) {
-      if (state.stop.signal.aborted) setText(out, "Stopped watching the scope.");
-      else setText(out, "Stopped watching the scope. " + describe(error), "is-bad");
+      if (state.stop.signal.aborted) setText(out, "Stopped watching the card's scope.");
+      else setText(out, "Stopped watching the card's scope. " + describe(error), "is-bad");
     }
   } finally {
     state.watching = false;
     if (played === state) {
       $("earshot-stop").hidden = true;
       // After an error Play again plays the card and watches again; after Stop or the end it has nothing to do.
-      if (state.stop.signal.aborted || Date.now() / 1000 >= state.expires) $("earshot-again").hidden = true;
+      if (state.stop.signal.aborted || Date.now() / 1000 >= state.expires) {
+        $("earshot-again").hidden = true;
+        playerStep("ready");
+      }
     }
   }
 }
@@ -1433,13 +1674,23 @@ async function playerInbox(out, until = Math.floor(Date.now() / 1000) + CARD_SEC
   if (!listening()) {
     setWaiting(out, "Opening an inbox for replies...");
     try {
-      await startInbox(Math.max(60, Math.ceil(until - Date.now() / 1000)));
+      await startInbox(Math.max(60, Math.ceil(until - Date.now() / 1000)), { keep: true });
     } catch (error) {
       throw new Error("Could not open an inbox for replies. " + describe(error));
     }
   }
-  $("earshot-player-inbox").hidden = false;
   return Math.floor(mine.inbox.expireAt);
+}
+
+// The card has played, so the box waits here for whoever heard it. Someone from before is not written to by mistake.
+function awaitListener() {
+  mine.given.add("anyone");
+  if (talk.lines().length) talk.note("You played a card.");
+  peer = null;
+  showPeer();
+  talk.say("");
+  talk.listening("Waiting for the other device...", mine.inbox.expireAt);
+  placeTalk("play");
 }
 
 // Show the parsed fields by default. Never reconstruct the original card from them.
@@ -1510,10 +1761,9 @@ $("earshot-play").addEventListener("click", exclusive(async () => {
   showSentCard(made.card, readCard(made.card).card);
   $("earshot-sent-details").hidden = false;
   $("earshot-sent-details").open = false;
-  $("earshot-posts").replaceChildren();
-  $("earshot-posts").hidden = true;
   setWaiting(out, "Playing the card...");
   await playSound(sound);
+  awaitListener();
   watchScope(state);
 }, (error) => setText($("earshot-play-out"), "Stopped. " + describe(error), "is-bad")));
 
@@ -1521,6 +1771,7 @@ function canReplay(state) {
   if (!state || played !== state || state.stop.signal.aborted) return false;
   if (Date.now() / 1000 >= state.expires) {
     $("earshot-again").hidden = true;
+    playerStep("ready");
     setText($("earshot-play-out"), "The card has expired. Play a new one to go on.");
     return false;
   }
@@ -1543,7 +1794,8 @@ $("earshot-again").addEventListener("click", exclusive(async () => {
   setWaiting($("earshot-play-out"), "Playing the card again...");
   await playSound(state.sound);
   if (!canReplay(state)) return;
-  if (state.watching) setWaiting($("earshot-play-out"), watchingText(state));
+  if (!state.seen) talk.listening("Waiting for the other device...", mine.inbox.expireAt);
+  if (state.watching) showWatching(state);
   else watchScope(state);
 }, (error) => setText($("earshot-play-out"), "Stopped. " + describe(error), "is-bad")));
 
@@ -1552,7 +1804,8 @@ $("earshot-stop").addEventListener("click", () => {
   played.stop.abort();
   $("earshot-stop").hidden = true;
   $("earshot-again").hidden = true;
-  setText($("earshot-play-out"), "Stopped watching the scope.");
+  playerStep("ready");
+  setText($("earshot-play-out"), "Stopped watching the card's scope.");
 });
 
 // The microphone through the capture worklet of the audio pages: it stops by itself a moment after
@@ -1655,50 +1908,6 @@ function heardSummary(card) {
   return parts.join(" ");
 }
 
-// Opening an inbox is a separate, explicit action. Reuse Receive's session
-// without replacing a live inbox or posting anything on the visitor's behalf.
-function updateReplyControls() {
-  const ready = listening();
-  // A signed card is knocked on the way the aamio core does it, with an inbox of the contact's own.
-  const signed = Boolean(heard && heard.verified);
-  // The aamio core knocks only on a signed card before its end: the two minutes of slack are for hearing it.
-  $("earshot-contact").hidden = !signed || heard.ended;
-  $("earshot-open").hidden = signed || ready;
-  $("earshot-post").hidden = signed || !ready;
-  $("earshot-inbox").hidden = signed || !mine;
-  $("earshot-text-label").textContent = signed ? "Words with the contact request" : "Message into the scope";
-  $("earshot-inbox-hint").textContent = signed && heard.ended
-    ? "This signed card has ended. Ask its owner for a new one."
-    : signed
-    ? "Make contact knocks the way aamio does: a contact request in the card's scope, with an inbox of its own for an hour. Only answers signed by the card's key are shown."
-    : ready ? "This post includes your inbox address for replies."
-    : "Open a ten-minute inbox for replies. You decide when to post.";
-}
-
-$("earshot-open").addEventListener("click", async () => {
-  if (busy || !heard || listening()) return;
-  const out = $("earshot-post-out");
-  if (!usableCard(heard).ok) {
-    setText(out, "The card has expired. Listen for a new one.", "is-bad");
-    return;
-  }
-  setWaiting(out, "Opening an inbox...");
-  await openNew();
-  updateReplyControls();
-  if (listening()) setText(out, "");
-  else setText(out, $("recv-state").textContent, "is-bad");
-});
-
-function viewInbox() {
-  if ($("another-device").hidden) selectTab("another-device");
-  if (compact.matches) switchDevice("inbox");
-  else $("recv-out").scrollIntoView({ block: "center", behavior: "instant" });
-  $("recv-out").focus({ preventScroll: true });
-}
-
-$("earshot-inbox").addEventListener("click", viewInbox);
-$("earshot-player-inbox").addEventListener("click", viewInbox);
-
 function listenStep(step) {
   $("earshot-heading").textContent = step === "received" ? "Card received" : "Listen for a card";
   $("earshot-setup").hidden = step !== "ready";
@@ -1709,6 +1918,14 @@ function listenStep(step) {
 
 $("earshot-reset").addEventListener("click", () => {
   heard = null;
+  // The words for a card nobody answered go with the card. A conversation that has begun stays.
+  if (peer?.card && !peer.postId) {
+    peer = null;
+    if (talk.field.value === HEARD_WORDS) talk.field.value = "";
+    showPeer();
+    placeTalk();
+  }
+  closeReview("sound");
   listenStep("ready");
   setText($("earshot-listen-out"), "");
   $("earshot-listen").focus({ preventScroll: true });
@@ -1718,8 +1935,8 @@ $("earshot-listen").addEventListener("click", exclusive(async () => {
   const out = $("earshot-listen-out");
   heard = null;
   selectRole("listen");
+  closeReview("sound");
   listenStep("recording");
-  setText($("earshot-post-out"), "");
   const wav = await recordCard(out);
   if (wav === null) {
     listenStep("ready");
@@ -1766,55 +1983,73 @@ $("earshot-listen").addEventListener("click", exclusive(async () => {
   if (status === "invalid_proof") throw new Error("The proof heard with the card does not fit it: the card was changed on the way, or the proof is another card's. The card is not used.");
   if (status !== "verified" && status !== "unverified") throw new Error("What was heard is not a card this page can use.");
   heard = { ...read.card, verified: status === "verified", ended: read.card.expires_at * 1000 <= Date.now(), proofUnknown };
-  if (heard.verified && $("earshot-text").value === $("earshot-text").defaultValue) $("earshot-text").value = CONTACT_TEXT;
   showHeardCard(text, heard);
   $("earshot-received-details").open = false;
   $("earshot-summary").textContent = heardSummary(heard);
-  updateReplyControls();
   listenStep("received");
-  notify("card", { one: "A card was heard", target: $("earshot-heard"), go: () => reveal({ view: "earshot", role: "listen", element: $("earshot-heard") }) });
   const grace = heard.expires_at * 1000 <= Date.now() ? "Within the two-minute grace period. " : "";
   if (heard.verified && heard.ended) setText(out, "Signed, but the card's end has passed, so this tab does not knock: the aamio core would refuse it as well. Ask for a new card.");
   else if (heard.verified) setText(out, grace + "Signed: the proof fits the card. Make contact to knock the way aamio does.", "is-ok");
   else if (heard.proofUnknown) setText(out, grace + "The band above, where a signed card plays its proof, could not be read just now, so the proof is unknown and the card is treated as unverified.");
   else setText(out, grace + "A card on its own is unverified.");
+  // The field comes with the card. A signed card is knocked on the way the aamio core does it, with an inbox of the
+  // contact's own, and only before its end: the two minutes of slack are for hearing it.
+  if (!heard.verified) {
+    converse("listen", { key: heard.key && isKey(heard.key) ? heard.key : null, w: null, sealed: false, card: heard }, {
+      note: talk.lines().length ? "You heard a card." : "", draft: HEARD_WORDS,
+      help: "Your words go through the card to the one who played it, and an inbox opens here for the answers." });
+  } else if (!heard.ended) reviewCard(heard, "sound");
+  arrive("card", { tab: "earshot", title: "A card was heard", words: heard.verified ? "It is signed." : "", action: "Open",
+    element: $("earshot-receiver"), go: leadToReceiver });
 }, (error) => {
   listenStep("ready");
-  setText($("earshot-listen-out"), "Stopped. " + describe(error), "is-bad");
-  notify("card", { one: "Listening ended without a card", target: $("earshot-listen-out"),
-    go: () => reveal({ view: "earshot", role: "listen", element: $("earshot-listen-out") }) });
+  const said = "Stopped. " + describe(error);
+  setText($("earshot-listen-out"), said, "is-bad");
+  arrive("card", { tab: "earshot", title: "Listening ended without a card", words: said, element: $("earshot-listen-out"), go: leadToReceiver });
 }));
 
-$("earshot-post").addEventListener("click", exclusive(async () => {
-  const out = $("earshot-post-out");
-  if (!heard) throw new Error("Listen for a card first.");
-  if (!usableCard(heard).ok) throw new Error("The card's end passed more than two minutes ago, so it is not used. Listen for a new card.");
-  if (!listening()) {
-    updateReplyControls();
-    throw new Error("Open an inbox for replies first.");
-  }
-  const text = $("earshot-text").value.trim();
-  if (!text) throw new Error("Write a message first.");
-  setWorkSolver(wasmSolver || null);
-  setWaiting(out, "Posting into the scope, with the work the board advises...");
-  const { post } = await mine.client.board.post({ kind: "need", title: "Heard your card", text, scope: heard.address }, { inbox: mine.inbox });
-  setText(out, `Posted into the scope${post && typeof post.id === "string" ? " as " + post.id : ""}. Choose View inbox to read replies.`, "is-ok");
-}, (error) => setText($("earshot-post-out"), "Stopped. " + describe(error), "is-bad")));
+function leadToReceiver() {
+  if (!shown($("earshot-receiver"))) selectTab("earshot");
+  selectRole("listen");
+  bring($("earshot-receiver"));
+}
 
 // First contact, the hearing side (aamio-js src/node-contact.js and aamio-python runtime.py poke_send): a signed
 // card is knocked on with a contact request in its scope, and an inbox of the contact's own is opened for the hour the
 // service gives a thread. Only messages sealed to this tab and signed by the card's key are taken; the first names the
 // request and says where to write back. No partner is made: the tab's key ends with the tab.
+//
+// The box stands where the card was read, by sound or by QR. The same field takes the words of the request and, after
+// the first answer, everything that follows.
+const contactBox = talkBox({ id: "contact", name: "Contact", onSend: (text) => (door ? knock(text) : writeBack(text)) });
 let contact = null;
+let door = null; // a signed card under review, until the visitor makes contact
 
-function contactLine(who, text) {
-  const item = document.createElement("li");
-  const line = document.createElement("p");
-  line.textContent = `${who}: ${text}`;
-  item.append(line);
-  const log = $("earshot-contact-log");
-  if (log.childElementCount >= 20) log.firstElementChild.remove();
-  log.append(item);
+const contactName = (key) => `with ${short(key)}`;
+
+function reviewCard(card, at) {
+  document.querySelector(`[data-contact="${at}"]`).append(contactBox.element);
+  contactBox.element.hidden = false;
+  contactBox.jump();
+  // Someone this tab is already in contact with needs no second request.
+  if (contact?.key === card.key) return;
+  if (!contact) contactBox.clear();
+  door = card;
+  contactBox.write(true, { whom: contactName(card.key), recipientId: card.key, draft: CONTACT_TEXT, send: "Make contact",
+    help: "Your words go out as a contact request through the card, and an inbox opens here for an hour. Only answers signed by the card's key are shown." });
+  readyToWrite(contactBox);
+}
+
+// Takes back a review nothing came of. True when a contact is still open there.
+function closeReview(at) {
+  if (contactBox.element.parentElement?.dataset.contact !== at) return false;
+  door = null;
+  if (contact) {
+    contactBox.write(Boolean(contact.replyTo), { whom: contactName(contact.key), recipientId: contact.key });
+    return true;
+  }
+  contactBox.element.hidden = true;
+  return false;
 }
 
 function endContact(message) {
@@ -1823,14 +2058,13 @@ function endContact(message) {
   contact = null;
   state.stop.abort();
   state.client.close(state.inbox).catch(() => {});
-  $("earshot-contact-send").hidden = true;
-  $("earshot-contact-end").hidden = true;
-  setText($("earshot-contact-out"), message);
+  contactBox.still();
+  contactBox.write(false, { whom: contactName(state.key), recipientId: state.key });
+  contactBox.ending("");
+  contactBox.say(message);
 }
 
 async function watchContact(state) {
-  const out = $("earshot-contact-out");
-  const until = new Date(state.until).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
   try {
     while (contact === state && !state.stop.signal.aborted && Date.now() < state.until) {
       const wait = Math.max(1, Math.min(25, Math.floor((state.until - Date.now()) / 1000)));
@@ -1858,11 +2092,17 @@ async function watchContact(state) {
         if (!body || typeof body !== "object") continue;
         if (!state.replyTo && !firstAnswer(body, state.postId, state.prefix)) continue;
         if (typeof body.reply_to === "string" && ADDRESS.test(body.reply_to)) state.replyTo = body.reply_to;
-        contactLine("They", typeof body.text === "string" && body.text.trim() ? body.text : "(a message without words)");
-        notify("contact", { one: "The card's owner wrote to you", many: "{n} messages from the card's owner", target: $("earshot-contact-log"),
-          go: () => reveal({ view: "earshot", role: "listen", element: $("earshot-contact-box") }) });
-        $("earshot-contact-send").hidden = false;
-        setText(out, `The agent answered, signed by its card's key. Write back until ${until}.`, "is-ok");
+        const text = typeof body.text === "string" && body.text.trim() ? body.text : "(a message without words)";
+        const line = contactBox.add({ who: short(state.key), text, how: "sealed, signed by the card's key", at: message.at });
+        contactBox.say("");
+        if (!door) contactBox.write(true, { whom: contactName(state.key), recipientId: state.key });
+        arrive("contact", { tab: "earshot", title: "The card's owner wrote to you", words: text, action: "Open",
+          element: contactBox.element, end: [line, contactBox.form], go: () => {
+            if (!shown(contactBox.element)) selectTab(contactBox.element.parentElement.dataset.contact === "qr" ? "qrcast" : "earshot");
+            if (!shown(contactBox.element)) selectRole("listen");
+            contactBox.jump();
+            bring(contactBox.element);
+          } });
       }
     }
     if (contact === state) endContact(state.stop.signal.aborted ? "The contact has ended." : "The contact's hour is over, and its inbox is closed.");
@@ -1871,26 +2111,25 @@ async function watchContact(state) {
   }
 }
 
-$("earshot-contact").addEventListener("click", exclusive(async () => {
-  const out = $("earshot-post-out");
-  if (!heard || !heard.verified) throw new Error("Listen for a signed card first.");
-  if (heard.expires_at === null || Date.now() / 1000 >= heard.expires_at) {
-    throw new Error("The card's end has passed, so this tab does not knock: the aamio core would refuse it as well. Listen for a new card.");
+async function knock(text) {
+  const selected = door;
+  if (!selected?.verified) throw new Error("Read a signed card first.");
+  if (selected.expires_at === null || Date.now() / 1000 >= selected.expires_at) {
+    throw new Error("The card's end has passed, so this tab does not knock: the aamio core would refuse it as well. Ask for a new card.");
   }
-  const selected = heard;
-  const fields = pokeFields(selected, hashPrefix(selected.key), $("earshot-text").value);
+  const fields = pokeFields(selected, hashPrefix(selected.key), text);
   const client = tabClient;
   setWorkSolver(wasmSolver || null);
-  setWaiting(out, "Opening an inbox for the contact's hour...");
+  contactBox.wait("Opening an inbox for the contact's hour...");
   // The board takes a contact request only with an inbox that any signed key may write to, and answers 409 to one that
-  // names a key. The reader below shows only verified, sealed answers from the card's own key.
+  // names a key. The reader above shows only verified, sealed answers from the card's own key.
   const inbox = await client.open({ ttl: CONTACT_SECONDS, allow: ["*"] });
   let post;
   try {
     if (inbox.allowAnswered !== undefined) throw new Error("The inbox did not open with the rules it was asked for.");
     const left = selected.expires_at - Math.ceil(Date.now() / 1000);
-    if (heard !== selected || left < 60) throw new Error("Use the same signed card with at least a minute left. Nothing was posted.");
-    setWaiting(out, "Knocking on the door, with the work the board advises...");
+    if (door !== selected || left < 60) throw new Error("Use the same signed card with at least a minute left. Nothing was posted.");
+    contactBox.wait("Sending the request, with the work the board advises...");
     ({ post } = await client.board.post({ ...fields, ttl: Math.min(1800, left) }, { inbox }));
     if (!post || typeof post.id !== "string" || !ADDRESS.test(post.id)) {
       throw new Error("The board did not confirm the contact request, so no contact was opened.");
@@ -1903,33 +2142,27 @@ $("earshot-contact").addEventListener("click", exclusive(async () => {
   const state = { client, inbox, key: selected.key, prefix: hashPrefix(selected.key), own: hashPrefix(client.keys.public), postId: post.id,
     replyTo: null, after: 0, until: inbox.expireAt * 1000, stop: new AbortController() };
   contact = state;
-  $("earshot-contact-log").replaceChildren();
-  contactLine("You", fields.text);
-  $("earshot-contact-box").hidden = false;
-  $("earshot-contact-send").hidden = true;
-  $("earshot-contact-end").hidden = false;
-  setText(out, `Knocked as ${post.id}.`, "is-ok");
-  setWaiting($("earshot-contact-out"), `Waiting for an answer signed by the key that starts ${state.key.slice(0, 8)}...`);
+  door = null;
+  contactBox.clear();
+  contactBox.write(false, { whom: contactName(state.key), recipientId: state.key });
+  contactBox.listening("", inbox.expireAt);
+  contactBox.ending("End", () => endContact("The contact has ended, and its inbox is closed."), "End the contact");
+  contactBox.add({ mine: true, text: fields.text, how: "contact request" });
+  contactBox.wait("Sent. Waiting for an answer signed by the card's key...");
   watchContact(state);
-}, (error) => setText($("earshot-post-out"), "Stopped. " + describe(error), "is-bad")));
+}
 
-$("earshot-contact-send").addEventListener("click", exclusive(async () => {
-  const out = $("earshot-contact-out");
+async function writeBack(text) {
   const state = contact;
   if (!state || state.stop.signal.aborted || Date.now() >= state.until) throw new Error("There is no open contact.");
-  if (!state.replyTo) throw new Error("Wait for the agent's first answer, which says where to write back.");
-  const text = $("earshot-contact-text").value.trim();
-  if (!text) throw new Error("Write a message first.");
+  if (!state.replyTo) throw new Error("Wait for the first answer, which says where to write back.");
   setWorkSolver(wasmSolver || null);
-  setWaiting(out, "Sending, sealed to the agent's key...");
+  contactBox.wait("Sending, sealed to the card's key...");
   await state.client.send(state.replyTo, JSON.stringify({ from: state.own, reply_to: state.inbox.w, text }), { encryptTo: state.key });
   if (contact !== state) return;
-  contactLine("You", text);
-  if ($("earshot-contact-text").value.trim() === text) $("earshot-contact-text").value = "";
-  setText(out, "Sent, sealed to the agent's key and signed by this tab's.", "is-ok");
-}, (error) => setText($("earshot-contact-out"), "Stopped. " + describe(error), "is-bad")));
-
-$("earshot-contact-end").addEventListener("click", () => endContact("The contact has ended, and its inbox is closed."));
+  contactBox.add({ mine: true, text, how: "sealed" });
+  contactBox.say("");
+}
 
 // ------------------------------------------------------------ ask a model --
 //
@@ -2116,13 +2349,13 @@ async function askModel(signal) {
     const spec = ollamaOf(reply);
     answer.textContent = reply.text;
     answer.hidden = false;
-    notify("ask", { one: spec.kind === "answer" ? "The model answered" : "The model could not answer", target: answer,
-      go: () => reveal({ tab: "ask-a-model", element: answer }) });
     if (spec.kind === "answer") {
       setText(out, `The model answered, sealed to this tab's key and signed by the key with prefix ${prefix}.`, "is-ok");
     } else {
       setText(out, `The model could not answer${typeof spec.code === "string" ? ` (${spec.code})` : ""}. Its own words are below. Nothing is sent again by itself.`, "is-bad");
     }
+    arrive("ask", { tab: "ask-a-model", title: spec.kind === "answer" ? "The model answered" : "The model could not answer", words: reply.text,
+      element: answer, go: lead("ask-a-model", answer) });
   } finally {
     stopClock();
     if (postId) client.board.withdraw(postId).catch(() => {});
@@ -2143,8 +2376,8 @@ $("ask-send").addEventListener("click", async () => {
   } catch (error) {
     setText($("ask-out"), error instanceof AskStop ? error.message : "Stopped. " + describe(error), "is-bad");
     // A stop by its own button needs no notice. Any other end without an answer may come out of sight.
-    if (!stop.signal.aborted) notify("ask", { one: "Ask a model stopped without an answer", target: $("ask-out"),
-      go: () => reveal({ tab: "ask-a-model", element: $("ask-out") }) });
+    if (!stop.signal.aborted) arrive("ask", { tab: "ask-a-model", title: "Ask a model stopped without an answer", words: $("ask-out").textContent,
+      element: $("ask-out"), go: lead("ask-a-model", $("ask-out")) });
   } finally {
     askRun = null;
     controls.forEach((control) => { control.disabled = false; });
@@ -2154,28 +2387,15 @@ $("ask-send").addEventListener("click", async () => {
 $("ask-stop").addEventListener("click", () => askRun?.abort());
 
 // ------------------------------------------------------------------ start --
-//
-// QRcast and sound share the same signed contact flow. A verified QR
-// only opens the review. Only Make contact may write to the scope.
-function openContact(card, text) {
-  if (!card?.verified || !usableCard(card).ok || card.expires_at * 1000 <= Date.now()) {
-    throw new Error("Ask for a fresh signed card.");
-  }
-  heard = { ...card, ended: false };
-  if ($("earshot-text").value === $("earshot-text").defaultValue) $("earshot-text").value = CONTACT_TEXT;
-  showHeardCard(text, heard);
-  $("earshot-received-details").open = false;
-  $("earshot-summary").textContent = heardSummary(heard);
-  setText($("earshot-post-out"), "");
-  setText($("earshot-listen-out"), "Signed QR card. Review it before making contact.", "is-ok");
-  updateReplyControls();
-  listenStep("received");
-  reveal({ view: "earshot", role: "listen", element: $("earshot-text") });
-}
 
-const poke = mountPoke({ $, client: tabClient, listening, inbox: () => mine?.inbox, startInbox, exclusive,
-  setText, setWaiting, describe, solver: () => wasmSolver, bindCopy });
-initDesk({ client: tabClient, exclusive, describe, setText, notify, openContact, go });
+const poke = mountPoke({ $, client: tabClient, listening, startInbox, exclusive,
+  // A poke puts the address on the public board.
+  inbox: () => {
+    mine?.given.add("anyone");
+    return mine?.inbox;
+  },
+  setText, setWaiting, describe, solver: () => wasmSolver, bindCopy, converse, arrive, lead, nameOf: short });
+initDesk({ client: tabClient, exclusive, describe, setText, talkBox, arrive, bring, reviewCard, closeReview, go, nameOf: short });
 
 function followHash({ scroll }) {
   if (busy) {
@@ -2192,11 +2412,15 @@ function followHash({ scroll }) {
   if (![...TABS, ...LAB, "qrcast", "messages", "poke", "desk"].includes(name)) return;
   selectTab(name, { updateHash: false });
   if (to) {
-    showDevice("send");
     $("send-to").value = to;
-    setText($("send-out"), "The address came from the link. Press Send to write to it.");
+    $("send-form").dataset.linked = "true";
+    showDevice("send");
+    setText($("send-out"), "The address came from the link. Write a message and press Send.");
   }
   if (scroll) $(name === "poke" ? "poke-panel" : "try-tabs").scrollIntoView({ block: "start", behavior: "instant" });
+  // Whoever scanned a QR code came to write.
+  if (to && !inSight($("send-go"))) bring($("send-form"));
+  catchUp();
 }
 
 // On arrival, and when a link on the page or the back button changes the
@@ -2208,6 +2432,7 @@ if (initialHash && [...TABS, ...LAB, "qrcast", "messages", "desk"].includes(init
   const alignTabs = () => requestAnimationFrame(() => {
     if (location.hash === initialHash && !busy && document.activeElement === document.body) {
       $("try-tabs").scrollIntoView({ block: "start", behavior: "instant" });
+      if ($("send-form").dataset.linked === "true" && !inSight($("send-go"))) bring($("send-form"));
     }
   });
   if (document.readyState === "complete") alignTabs();

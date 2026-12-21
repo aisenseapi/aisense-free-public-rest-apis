@@ -4,12 +4,13 @@
 import { hashPrefix, isKey, scopeAddress, verify } from "aamio";
 import { makeCard, readCard, checkCard, PROOF_PREFIX, randomScopeKey } from "./try-aamio-earshot.js?v=20261218f";
 import { encode } from "./aamio/qrcode-qrcast-0.5.0/symbol.js";
+import { wordsOf } from "./try-aamio-talk.js?v=20261221d";
 
 const ADDRESS = /^[a-z2-7]{20}$/;
 const LIMIT = 8;
 const CONVERSATIONS = 3;
 const now = () => Math.floor(Date.now() / 1000);
-const until = (seconds) => new Date(seconds * 1000).toLocaleTimeString();
+const until = (seconds) => new Date(seconds * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 const validAddress = (value) => typeof value === "string" && value.length === 20 && ADDRESS.test(value);
 
 export function deskCard(keys, address, expires) {
@@ -58,7 +59,7 @@ function draw(canvas, text) {
   }));
 }
 
-export function initDesk({ client, exclusive, describe, setText, notify, openContact, go }) {
+export function initDesk({ client, exclusive, describe, setText, talkBox, arrive, bring, reviewCard, closeReview, go, nameOf }) {
   const $ = (id) => document.getElementById(id);
   const deskOut = $("desk-out");
   const qrOut = $("qr-out");
@@ -76,10 +77,6 @@ export function initDesk({ client, exclusive, describe, setText, notify, openCon
   let camera = null;
   let expiryTimer;
   const active = (s) => desk === s && s.expires > now();
-  const announce = (one, target) => notify("desk", { one, many: "{n} desk updates", target, go: () => {
-    go("live-desk");
-    target.scrollIntoView({ block: "center" });
-  } });
 
   function closeDesk(reason = "Desk closed. This tab has stopped listening.") {
     if (!desk) return;
@@ -89,41 +86,44 @@ export function initDesk({ client, exclusive, describe, setText, notify, openCon
     clearTimeout(s.timer);
     for (const inbox of s.inboxes) client.close(inbox).catch(() => {});
     list.replaceChildren();
+    $("desk").dataset.open = "false";
     $("desk-open").hidden = false;
-    $("desk-show").hidden = $("desk-stop").hidden = $("qr-pair").hidden = true;
+    $("desk-stop").hidden = $("qr-pair").hidden = $("desk-visitors").hidden = true;
     $("qr-card-text").value = $("qr-proof-text").value = "";
     $("qr-card").width = $("qr-proof").width = 0;
-    $("qr-show").hidden = false;
     setText(deskOut, reason);
-    setText($("qr-host-out"), reason);
   }
 
   function status(s) {
-    const text = "Desk open until " + until(s.expires) + ". " + s.seen.size + " of " + LIMIT + " requests received.";
-    setText(deskOut, text + (s.seen.size === LIMIT ? " Reopen for a new card and more requests." : " Listening for knocks."), "is-ok");
-    setText($("qr-host-out"), text + " Read them at Live desk.");
+    setText(deskOut, "Desk open until " + until(s.expires) + ". " + s.seen.size + " of " + LIMIT + " requests received."
+      + (s.seen.size === LIMIT ? " Reopen for a new card and more requests." : " Listening for knocks."), "is-ok");
+    $("desk-none").hidden = list.childElementCount > 0;
   }
 
+  // The codes and the requests stand side by side in one view, so the host never has to choose between them.
   function startDesk() {
-    if (desk) return;
-    const scopeKey = randomScopeKey();
-    const own = client.keys.public;
-    const address = scopeAddress(scopeKey);
-    const expires = now() + 600;
-    const pair = deskCard(client.keys, address, expires);
-    draw($("qr-card"), pair.card);
-    draw($("qr-proof"), pair.proof);
-    $("qr-card-text").value = pair.card;
-    $("qr-proof-text").value = pair.proof;
-    $("qr-key").textContent = own;
-    $("desk-open").hidden = $("qr-show").hidden = true;
-    $("desk-show").hidden = $("desk-stop").hidden = $("qr-pair").hidden = false;
-    const s = { scopeKey, address, expires, own, prefix: hashPrefix(own),
-      seen: new Set(), inboxes: new Set(), stop: new AbortController() };
-    desk = s;
-    s.timer = setTimeout(() => { if (desk === s) closeDesk("Ten minutes are up. Open a new desk to continue."); }, expires * 1000 - Date.now());
-    status(s);
-    watch(s);
+    if (!desk) {
+      const scopeKey = randomScopeKey();
+      const own = client.keys.public;
+      const address = scopeAddress(scopeKey);
+      const expires = now() + 600;
+      const pair = deskCard(client.keys, address, expires);
+      draw($("qr-card"), pair.card);
+      draw($("qr-proof"), pair.proof);
+      $("qr-card-text").value = pair.card;
+      $("qr-proof-text").value = pair.proof;
+      $("qr-key").textContent = own;
+      $("desk").dataset.open = "true";
+      $("desk-open").hidden = true;
+      $("desk-stop").hidden = $("qr-pair").hidden = $("desk-visitors").hidden = false;
+      const s = { scopeKey, address, expires, own, prefix: hashPrefix(own),
+        seen: new Set(), inboxes: new Set(), stop: new AbortController() };
+      desk = s;
+      s.timer = setTimeout(() => { if (desk === s) closeDesk("Ten minutes are up. Open a new desk to continue."); }, expires * 1000 - Date.now());
+      status(s);
+      watch(s);
+    }
+    bring($("qr-codes"));
   }
 
   async function watch(s) {
@@ -151,33 +151,27 @@ export function initDesk({ client, exclusive, describe, setText, notify, openCon
     }
   }
 
+  // Each visitor has a box of their own: the words they knocked with, the answers, and the field to write in.
   function request(s, post) {
-    const details = node("details", "", "try-card");
     const number = s.seen.size;
-    const who = hashPrefix(post.key);
-    const summary = node("summary", "Request " + number + " · " + who + " · Inspect");
-    const log = node("ol", "");
-    const line = (text) => {
-      if (log.childElementCount >= 20) log.firstElementChild.remove();
-      log.append(node("li", text));
-      log.scrollTop = log.scrollHeight;
+    const who = nameOf(post.key);
+    const card = node("div", "", "try-request");
+    const talk = talkBox({ id: "request-" + number, name: "Visitor " + number, placeholder: "Your reply", onSend: reply });
+    const check = node("details", "");
+    check.append(node("summary", "Check who this is"), node("p", "Unknown sender. Compare this key with your visitor."),
+      node("code", post.key, "try-address try-key"));
+    card.append(talk.element, check);
+    list.append(card);
+    talk.element.hidden = false;
+    talk.write(true, { whom: who });
+    talk.ending("Dismiss", finish);
+    talk.say("Request expires at " + until(post.expire_at) + ".");
+    const lead = () => { go("live-desk"); talk.jump(); bring(talk.element); };
+    const came = (text, how, title) => {
+      const line = talk.add({ who, text, how });
+      arrive("desk", { tab: "live-desk", title, words: text, action: "Open", element: talk.element, end: [line, talk.form], go: lead });
     };
-    const field = node("textarea", "", "try-inbox-text");
-    field.setAttribute("aria-label", "Reply to request " + number);
-    field.placeholder = "Your reply to " + who;
-    field.maxLength = 500;
-    const controls = node("div", "", "try-controls");
-    const send = node("button", "Send sealed reply", "button button-primary");
-    const end = node("button", "Dismiss", "try-small-button");
-    send.type = end.type = "button";
-    send.dataset.exclusive = "";
-    const out = node("p", "Request expires at " + until(post.expire_at) + ".", "try-note");
-    out.setAttribute("role", "status");
-    controls.append(send, end);
-    details.append(summary, node("p", "Unknown sender · Check this key with your visitor."), node("code", post.key, "try-address"),
-      node("p", post.title.slice(0, 160)), node("p", post.text.slice(0, 2000)), log, field, controls, out);
-    list.append(details);
-    announce("A visitor knocked at your desk", details);
+    came(wordsOf(post), "knocked", "Visitor " + number + " knocked at your desk");
 
     let recipient = post.w;
     let inbox = null;
@@ -189,10 +183,10 @@ export function initDesk({ client, exclusive, describe, setText, notify, openCon
       stop.abort();
       if (inbox && s.inboxes.delete(inbox)) client.close(inbox).catch(() => {});
       s.stop.signal.removeEventListener("abort", finish);
-      details.remove();
+      card.remove();
+      if (active(s)) status(s);
     }
     s.stop.signal.addEventListener("abort", finish, { once: true });
-    end.addEventListener("click", finish);
 
     async function listen() {
       const gone = () => { throw new Error("The conversation inbox ended or was replaced."); };
@@ -202,24 +196,24 @@ export function initDesk({ client, exclusive, describe, setText, notify, openCon
           const text = readReply(message, post.key);
           if (text === null) continue;
           if (validAddress(message.json.reply_to)) recipient = message.json.reply_to;
-          line("Visitor · " + text);
-          announce("A visitor replied", log);
+          talk.say("");
+          came(text, "sealed", "Visitor " + number + " wrote");
         }
       } catch (error) {
         if (current()) {
-          send.hidden = true;
-          setText(out, "Conversation interrupted. " + describe(error), "is-bad");
+          talk.write(false, { whom: who });
+          talk.still();
+          talk.say("Conversation interrupted. " + describe(error), "is-bad");
         }
       }
     }
 
-    send.addEventListener("click", exclusive(async () => {
-      const text = field.value.trim();
-      if (!current() || !text) throw new Error("Enter a reply while the desk is open.");
+    async function reply(text) {
+      if (!current()) throw new Error("The desk is closed.");
       if (!inbox) {
         if (s.inboxes.size >= CONVERSATIONS) throw new Error("End a conversation to answer another request.");
         if (now() >= post.expire_at) throw new Error("This request has expired.");
-        setText(out, "Opening an inbox for this visitor…");
+        talk.wait("Opening an inbox for this visitor...");
         const opened = await client.open({ ttl: 600, allow: [post.key] });
         if (!current() || now() >= post.expire_at || opened.allowAnswered !== undefined) {
           client.close(opened).catch(() => {});
@@ -235,37 +229,49 @@ export function initDesk({ client, exclusive, describe, setText, notify, openCon
           throw error;
         }
         if (!current()) return;
-        end.textContent = "End conversation";
-        summary.textContent = "Conversation " + number + " · " + who;
+        talk.ending("End", finish, "End the conversation");
+        talk.listening("", s.expires);
         listen();
       } else {
         await client.send(recipient, { from: s.prefix, text, reply_to: inbox.w }, { encryptTo: post.key });
       }
       if (!current()) return;
-      if (field.value.trim() === text) field.value = "";
-      line("You · " + text);
-      setText(out, "Sent. Listening until the desk closes.", "is-ok");
-    }, (error) => setText(out, describe(error), "is-bad")));
+      talk.add({ mine: true, text, how: "sealed" });
+      talk.say("Sent. Listening until the desk closes.", "is-ok");
+    }
   }
 
+  // ------------------------------------------------------- reading the codes --
+
+  // Once a card is read, the way to read one gives its room to the contact.
+  function step(read) {
+    $("qr-start").hidden = $("qr-paste").hidden = read;
+    $("qr-again").hidden = $("qr-compare").hidden = !read;
+  }
+
+  // A contact that is open stays where it began, also when its codes are taken away.
   function resetCheck() {
     clearTimeout(expiryTimer);
-    $("qr-contact").hidden = $("qr-owner").hidden = true;
+    step(false);
     $("qr-owner").textContent = "";
+    $("qr-review").hidden = !closeReview("qr");
     setText(qrOut, "");
   }
 
-  function check(contact = false) {
+  // Nothing is sent when a card is read. The words and Make contact come up right under it.
+  function check() {
     resetCheck();
     try {
       const text = input.value.trim();
       const card = verifyDeskCard(text, proof.value.trim(), now(), client.keys.public);
-      setText(qrOut, "Signature verified. Card valid until " + until(card.expires_at) + ". Check the signer’s public key.", "is-ok");
+      setText(qrOut, "Card received and its signature verified. Valid until " + until(card.expires_at) + ".", "is-ok");
       $("qr-owner").textContent = card.key;
-      $("qr-contact").hidden = $("qr-owner").hidden = false;
-      if (contact) openContact(card, text);
+      $("qr-review").hidden = false;
+      step(true);
+      reviewCard(card, "qr");
+      bring($("qr-read"));
       const delay = Math.min(2147483000, Math.max(1, card.expires_at * 1000 - Date.now()));
-      expiryTimer = setTimeout(() => check(), delay);
+      expiryTimer = setTimeout(check, delay);
     } catch (error) {
       setText(qrOut, describe(error), "is-bad");
     }
@@ -284,11 +290,18 @@ export function initDesk({ client, exclusive, describe, setText, notify, openCon
     setText(qrOut, message);
   }
 
+  // Without a camera the two fields are the way in, so they open by themselves.
+  function paste(message) {
+    if (camera) stopCamera(message);
+    else setText(qrOut, message);
+    $("qr-paste").open = true;
+  }
+
   async function scan() {
     if (camera) return;
     resetCheck();
     if (!navigator.mediaDevices?.getUserMedia) {
-      setText(qrOut, "Camera access is unavailable. Paste both codes instead.");
+      paste("Camera access is unavailable. Paste both codes instead.");
       return;
     }
     const run = {};
@@ -309,6 +322,8 @@ export function initDesk({ client, exclusive, describe, setText, notify, openCon
       video.hidden = false;
       await Promise.all([video.play(), import("./aamio/qrcode-jsqr-1.4.0/jsQR.js")]);
       if (camera !== run) return;
+      // What to aim at next stands right under the picture, and both are in sight while the camera runs.
+      bring($("qr-scan"));
       const canvas = document.createElement("canvas");
       const ctx = canvas.getContext("2d", { willReadFrequently: true });
       input.value = proof.value = "";
@@ -338,30 +353,33 @@ export function initDesk({ client, exclusive, describe, setText, notify, openCon
           }
           run.next = setTimeout(tick, 250);
         } catch {
-          stopCamera("Could not read this frame. Paste the two codes instead.");
+          paste("Could not read this frame. Paste the two codes instead.");
         }
       }
       tick();
     } catch {
-      if (camera === run) stopCamera("Could not start the camera. Check permission or paste both codes.");
+      if (camera === run) paste("Could not start the camera. Check permission or paste both codes.");
     }
   }
 
-  for (const id of ["desk-open", "qr-show"]) {
-    $(id).addEventListener("click", () => {
-      try { startDesk(); }
-      catch (error) { setText(id === "desk-open" ? deskOut : $("qr-host-out"), describe(error), "is-bad"); }
-    });
+  function openDesk() {
+    try { startDesk(); }
+    catch (error) { setText(deskOut, describe(error), "is-bad"); }
   }
+  $("desk-open").addEventListener("click", openDesk);
+  $("qr-show").addEventListener("click", () => { go("live-desk"); openDesk(); });
   $("desk-stop").addEventListener("click", () => closeDesk());
-  $("desk-show").addEventListener("click", () => go("qrcast"));
-  $("qr-desk").addEventListener("click", () => go("live-desk"));
   $("desk-visit").addEventListener("click", () => { go("qrcast"); $("qr-camera").focus(); });
   $("qr-camera").addEventListener("click", scan);
   $("qr-cancel").addEventListener("click", () => stopCamera());
   for (const field of [input, proof]) field.addEventListener("input", resetCheck);
-  $("qr-check").addEventListener("click", () => check());
-  $("qr-contact").addEventListener("click", () => check(true));
+  $("qr-check").addEventListener("click", check);
+  $("qr-again").addEventListener("click", () => {
+    input.value = proof.value = "";
+    resetCheck();
+    bring($("qr-start"));
+    $("qr-camera").focus({ preventScroll: true });
+  });
   const panel = $("qrcast");
   const changed = new MutationObserver(() => { if (panel.closest("[hidden]")) stopCamera(); });
   for (const part of [panel, panel.closest(".try-panel")]) {
