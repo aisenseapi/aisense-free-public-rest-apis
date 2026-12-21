@@ -335,6 +335,78 @@ const scenarios = {
     return [a, b];
   },
 
+  // Showing the card again keeps whom the field writes to. Someone new who scans it writes in and never takes the
+  // field, the draft stays, and what was written for one never reaches the other (Codex's review, 21 December 2026).
+  async startAgain(browser) {
+    const aamio = world();
+    const { a, link } = await cardShown(browser, aamio, 'computer');
+    const fragment = link.slice(link.indexOf('#'));
+    const b = await device(browser, aamio, 'phone', fragment);
+    await b.click('#start-write');
+    await says(b, 'Hei fra B');
+    await reads(a, 'Hei fra B');
+    const toB = await a.textContent('#talk-with');
+    await a.fill('#talk-text', 'Bare til B');
+    await a.click('#start-back');
+    await a.click('#start-show');
+    await a.waitForSelector('#start-card:visible');
+    assert.equal(await a.textContent('#talk-with'), toB, 'the field still writes to B');
+    assert.equal(await a.inputValue('#talk-text'), 'Bare til B', 'and keeps the draft');
+    const c = await device(browser, aamio, 'small', fragment);
+    await c.click('#start-write');
+    await says(c, 'Jeg er C');
+    await a.waitForFunction(() => document.querySelector('#talk-log').textContent.includes('Jeg er C'));
+    assert.equal(await a.textContent('#talk-with'), toB, 'a new writer does not take the field');
+    assert.equal(await a.inputValue('#talk-text'), 'Bare til B');
+    await a.press('#talk-text', 'Enter');
+    await reads(b, 'Bare til B');
+    assert.ok(!(await c.textContent('#talk-log')).includes('Bare til B'), 'C never gets what was written for B');
+    return [a, b, c];
+  },
+
+  // A card that comes by link while the camera looks for one stops the camera.
+  async startScanLink(browser) {
+    const aamio = world();
+    const { a, link, key } = await cardShown(browser, aamio, 'computer');
+    const b = await device(browser, aamio, 'phone', '');
+    await filming(b, 'https://example.com/not-a-card');
+    await b.click('#start-scan');
+    await b.waitForFunction(() => /not an aamio contact card/.test(document.getElementById('start-out').textContent));
+    assert.equal(await b.evaluate(() => window.track.readyState), 'live');
+    await b.evaluate((value) => { location.hash = value; }, link.slice(link.indexOf('#')));
+    await b.waitForSelector('#start-review:visible');
+    assert.equal(await b.evaluate(() => window.track.readyState), 'ended', 'the camera stops when a card comes by link');
+    assert.ok(await b.isHidden('#start-camera'));
+    assert.equal(await b.textContent('#start-owner'), key);
+    return [a, b];
+  },
+
+  // With less than two minutes left on the inbox, a new card asks first, and the inbox closes only after yes.
+  async startLate(browser) {
+    const aamio = world();
+    const { a, link } = await cardShown(browser, aamio, 'computer');
+    const first = [...aamio.inboxes.keys()][0];
+    await a.evaluate(() => { const real = Date.now; Date.now = () => real() + 490000; });
+    await a.click('#start-back');
+    await a.click('#start-show');
+    await a.waitForSelector('#start-confirm:visible');
+    await inView(a, ['#start-confirm-yes', '#start-confirm-no']);
+    assert.deepEqual(aamio.log, ['open'], 'nothing opens before the visitor answers');
+    await a.click('#start-confirm-no');
+    assert.ok(await a.isHidden('#start-confirm'));
+    await a.click('#start-show');
+    await a.waitForSelector('#start-confirm:visible');
+    await pause(300);
+    assert.ok(aamio.inboxes.has(first), 'the inbox is kept until yes');
+    await a.click('#start-confirm-yes');
+    await a.waitForSelector('#start-card:visible');
+    for (let i = 0; i < 60 && aamio.inboxes.has(first); i++) await pause(50);
+    assert.ok(!aamio.inboxes.has(first), 'the old inbox closed after yes');
+    assert.deepEqual(aamio.log, ['open', 'open']);
+    assert.notEqual(await a.textContent('#start-url'), link, 'a new card for the new inbox');
+    return [a];
+  },
+
   // A signed CZ01 contact by sound: the key is checked first, the words go sealed, and an old contact is refused.
   async cardputer(browser) {
     const aamio = world();
