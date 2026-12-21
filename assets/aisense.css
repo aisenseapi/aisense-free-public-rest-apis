@@ -1084,6 +1084,10 @@ td code { white-space: nowrap; }
  * takes 15px more, measured at 1280px in Segoe UI. The panel takes over at 1100px,
  * leaving room for wider fonts, and on any device without a hovering pointer,
  * so the bar never wraps onto a second row where a menu would open over it.
+ *
+ * 21 December 2026: with six arrows (Shortcuts and Custom APIs got menus) the bar
+ * needs 1146px with the usual gaps. From 1101 to 1199px the gaps narrow, so it
+ * keeps one row down to 1101px with a scroll bar.
  * ------------------------------------------------------------------------- */
 .site-menu-toggle,
 .site-menu-button { display: none; }
@@ -1246,6 +1250,12 @@ td code { white-space: nowrap; }
     border-top: 1px solid var(--border);
   }
   .nav-panel-foot a { color: var(--blue); font-weight: 600; }
+}
+
+/* The narrowest desktop widths: less room between the items, so the bar stays on one row. */
+@media (min-width: 1101px) and (max-width: 1199px) and (hover: hover), (min-width: 1101px) and (max-width: 1199px) and (pointer: fine) {
+  .site-header .inner { gap: 16px; }
+  .site-nav { gap: 14px; }
 }
 
 @media (max-width: 1100px), (hover: none) and (pointer: coarse) {
