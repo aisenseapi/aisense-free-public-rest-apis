@@ -133,6 +133,7 @@ async function shortcutsWord(page, device) {
 async function keyboard(page, device) {
   await page.goto(origin + '/free-public-apis');
   await page.evaluate(() => { window.kept = true; });
+  await page.mouse.move(5, 795); // The pointer waits outside the menu while the keyboard works.
   await page.focus('#nav-sub-shortcuts');
   await page.keyboard.press('Space');
   await page.waitForFunction(() => getComputedStyle(document.querySelector('#nav-sub-shortcuts ~ .nav-panel')).visibility === 'visible');
@@ -140,6 +141,11 @@ async function keyboard(page, device) {
   assert.equal(await page.evaluate(() => document.activeElement.getAttribute('href')), '/free-public-apis#images', `${device.name}: Tab reaches Image tools`);
   await page.keyboard.press('Enter');
   await page.waitForFunction(arrived, { hash: '#images', panel: false }, { timeout: 5000 }).catch(() => { throw new Error(`${device.name}: Enter on Image tools does not land on the images`); });
+  // The first hover after the keyboard opens the same menu.
+  const word = await page.evaluate(() => { const box = document.querySelector('.site-menu-links .nav-top-word').getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 }; });
+  await page.mouse.move(word.x, word.y);
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.site-menu-links .nav-item:has(> .nav-top-word) > .nav-panel')).visibility === 'visible', null, { timeout: 3000 })
+    .catch(() => { throw new Error(`${device.name}: after the keyboard, the first hover over Shortcuts does not open it`); });
 }
 
 (async () => {
