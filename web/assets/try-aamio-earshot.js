@@ -204,15 +204,64 @@ export function usableCard(card, now = Date.now() / 1000) {
   return card.expires_at + CARD_SLACK_SECONDS <= now ? { refused: "past_its_end" } : { ok: true };
 }
 
-// The text in the decoder's answer for the Earshot sound: FSK, which the AI SENSE audio endpoints name
+// Cardputer ADV and Zero use an inbox, not a board scope. The CZ01 packet is the one the device itself reads and plays:
+// 124 bytes with the public write address, the public key, the expiry and a signature, and nothing else goes on air.
+const CZ_DOMAIN = "aamio:cz-contact/1\0";
+const CZ_MAGIC = [67, 90, 48, 49];
+export function makeDevicePacket(keys, address, until, now = Math.floor(Date.now() / 1000)) {
+  if (typeof address !== "string" || !ADDRESS.test(address) || !Number.isSafeInteger(now) || now < 0
+    || !Number.isSafeInteger(until) || until <= now || until > 0xffffffff || until > now + 600
+    || !canonicalKey(keys?.public)) throw new Error("Check the inbox and clock before playing a device contact.");
+  const data = new Uint8Array(124);
+  data.set(CZ_MAGIC);
+  new DataView(data.buffer).setUint32(4, until);
+  data.set(new TextEncoder().encode(address), 8);
+  data.set(bytesOf(keys.public), 28);
+  const signature = bytesOf(keys.sign(CZ_DOMAIN + textOf(data.subarray(0, 60))));
+  if (!signature || signature.length !== 64) throw new Error("Cannot sign this contact.");
+  data.set(signature, 60);
+  return data;
+}
+
+// Return null only for other formats. A failed CZ01 can never fall back to an unsigned card.
+export function readDevicePacket(data, verify, own, now = Math.floor(Date.now() / 1000)) {
+  if (!(data instanceof Uint8Array) || !CZ_MAGIC.every((v, i) => data[i] === v)) return null;
+  if (data.length !== 124) throw new Error("Incomplete CZ01 contact. Play it again.");
+  const until = new DataView(data.buffer, data.byteOffset, data.byteLength).getUint32(4);
+  const address = String.fromCharCode(...data.subarray(8, 28));
+  const rawKey = data.subarray(28, 60);
+  const key = textOf(rawKey);
+  const signature = data.subarray(60);
+  const masked = Uint8Array.from(rawKey);
+  masked[31] &= 0x7f;
+  if (!ADDRESS.test(address) || !below(masked, P_LE) || smallOrder(rawKey)
+    || !below(signature.subarray(32), L_LE) || smallOrder(signature.subarray(0, 32))
+    || verify(key, CZ_DOMAIN + textOf(data.subarray(0, 60)), textOf(signature)) !== true) {
+    throw new Error("The device contact signature or address is invalid.");
+  }
+  if (key === own) throw new Error("This is your own contact. Use a different device.");
+  if (!Number.isSafeInteger(now) || now < 0 || until > now + 720) throw new Error("Check the clocks on both devices.");
+  if (until <= now) throw new Error("This device contact has expired. Play a new one.");
+  return { key, address, expires_at: until, device: true };
+}
+
+// The bytes in the decoder's answer for the Earshot sound: FSK, which the AI SENSE audio endpoints name
 // aisense-audio-v2 and which carries error correction and a checksum. The answer has no integrity field
 // for it, unlike the simpler methods, so the protocol is what is checked.
-export function decodedText(result) {
+export function decodedBytes(result) {
   if (!result || result.protocol !== "aisense-audio-v2" || typeof result.data_base64 !== "string" || !Number.isInteger(result.byte_length)) {
     throw new Error("The decoder did not return bytes from the Earshot sound.");
   }
+  if (result.byte_length < 1 || result.byte_length > CARD_MAX_BYTES || result.data_base64.length > 4 * Math.ceil(CARD_MAX_BYTES / 3)) {
+    throw new Error("The Earshot packet size is outside the allowed range.");
+  }
   const bytes = Uint8Array.from(atob(result.data_base64), (character) => character.charCodeAt(0));
   if (bytes.length !== result.byte_length) throw new Error("The decoded byte count does not match.");
+  return bytes;
+}
+
+export function decodedText(result) {
+  const bytes = result instanceof Uint8Array ? result : decodedBytes(result);
   // The decoder returns bytes only when the whole packet passed its CRC, so bytes that are not UTF-8 are a real
   // packet of data from some other sound, never a card: a card is plain ASCII. The answer then has text null.
   try {

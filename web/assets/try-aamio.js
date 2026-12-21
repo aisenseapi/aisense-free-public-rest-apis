@@ -33,10 +33,10 @@ import {
   scopeAddress,
 } from "aamio";
 import * as aamioFiles from "./try-aamio-files.js?v=20261221a";
-import { makeCard, readCard, usableCard, decodedText, meterValue, toneState, randomScopeKey, wavFromChunks, checkCard, proofBand, pokeFields,
-  firstAnswer, PROOF_PREFIX, CARD_SLACK_SECONDS, CONTACT_TEXT, CONTACT_SECONDS } from "./try-aamio-earshot.js?v=20261218f";
+import { makeCard, readCard, usableCard, decodedBytes, decodedText, makeDevicePacket, readDevicePacket, meterValue, toneState, randomScopeKey, wavFromChunks, checkCard, proofBand, pokeFields,
+  firstAnswer, PROOF_PREFIX, CARD_SLACK_SECONDS, CONTACT_TEXT, CONTACT_SECONDS } from "./try-aamio-earshot.js?v=20261221e";
 import { makeTalk, partyOf, sameParty, nextPeer, draftId, wordsOf, HEARD_TITLE } from "./try-aamio-talk.js?v=20261221d";
-import { initDesk } from "./try-aamio-desk.js?v=20261221d";
+import { initDesk } from "./try-aamio-desk.js?v=20261221e";
 import { mountPoke, parsePartner } from "./try-aamio-poke.js?v=20261221d";
 
 window.__tryAamioLoaded = true;
@@ -836,6 +836,7 @@ async function deliver(to, text, wait) {
   const own = client.keys.public;
   if (to.card && !usableCard(to.card).ok) throw new Error("The card's end passed more than two minutes ago, so it is not used. Listen for a new card.");
   if (to.check) await to.check();
+  if (to.device) checkDeviceTime(to.device);
   if (!listening()) {
     wait("Opening an inbox for the answers...");
     // An answer to a card may come for as long as the card lasts.
@@ -862,12 +863,13 @@ async function deliver(to, text, wait) {
   const started = performance.now();
   // A sealed line says whose key it is from, and a first answer names the post it answers, as the aamio core writes them.
   const body = { ...(to.sealed ? { from: hashPrefix(own) } : {}), text, ...(to.post ? { post: to.post.id } : {}), reply_to: mine.inbox.w };
+  if (to.device) checkDeviceTime(to.device);
   const sent = await client.send(to.w, body, { encryptTo: to.sealed ? to.key : null });
   const took = performance.now() - started;
   const work = bits
     ? `It asked for ${bits} bits, the work was done in ${useWasm ? "WebAssembly" : "JavaScript"}, and aamio.at counted pow ${sent.met?.pow ?? 0}.`
     : "It asks for no work.";
-  return { how: to.sealed ? "sealed" : "signed", to: { key: to.key, w: to.w, sealed: to.sealed },
+  return { how: to.sealed ? "sealed" : "signed", to: to.device ? to : { key: to.key, w: to.w, sealed: to.sealed },
     said: `Delivered as message ${sent.seq}, signed as ${short(own)}, ${fmt(took)} in all. ${work}` };
 }
 
@@ -1456,7 +1458,7 @@ function bindCopy(button, source, reveal) {
       button.textContent = "Copy manually";
     }
     clearTimeout(reset);
-    reset = setTimeout(() => (button.textContent = label), 2000);
+    reset = setTimeout(() => (button.textContent = button.dataset.copyLabel || label), 2000);
   });
 }
 bindCopy($("files-copy"), $("files-mine"));
@@ -1585,11 +1587,11 @@ async function audioRequest(path, options) {
   }
 }
 
-async function cardSound(card, band) {
+async function cardSound(card, band, encoding = "utf8") {
   const response = await audioRequest("audio_encode", {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "audio/wav" },
-    body: JSON.stringify({ data: card, input_encoding: "utf8", mode: band }),
+    body: JSON.stringify({ data: card, input_encoding: encoding, mode: band }),
   });
   return response.blob();
 }
@@ -1709,6 +1711,9 @@ function cardDetails(raw) {
   bindCopy(box.querySelector(".try-copy"), raw, () => switchView(true));
 
   return (text, card) => {
+    showRaw.textContent = card.device ? "Poke link" : "Raw";
+    const button = box.querySelector(".try-copy");
+    button.textContent = button.dataset.copyLabel = card.device ? "Copy poke link" : "Copy card";
     // Wrap at field boundaries without adding whitespace to the original URI.
     raw.replaceChildren(...text.split(/(?=[?&])/).map((part) => {
       const split = part.search(/[\/=]/) + 1;
@@ -1721,7 +1726,7 @@ function cardDetails(raw) {
     fields.replaceChildren();
     const expiry = new Date(card.expires_at * 1000).toISOString().slice(0, 19).replace("T", " ") + " UTC";
     for (const [field, value] of [
-      ["name", card.name], ["scope", card.address], ["expires", expiry],
+      ["name", card.name], [card.device ? "inbox" : "scope", card.address], ["expires", expiry],
       ["via", card.via?.join(", ")], ["key", card.key],
     ]) {
       if (!value) continue;
@@ -1737,6 +1742,33 @@ function cardDetails(raw) {
 }
 const showSentCard = cardDetails($("earshot-card"));
 const showHeardCard = cardDetails($("earshot-heard-card"));
+
+// A CZ01 goes straight to an inbox. It never creates a board scope or a public post.
+$("earshot-device-play").addEventListener("click", exclusive(async () => {
+  const out = $("earshot-play-out");
+  selectRole("play");
+  const end = await playerInbox(out, Math.floor(Date.now() / 1000) + 600);
+  const thread = mine.inbox;
+  const expires = Math.min(end, Math.floor(Date.now() / 1000) + 600);
+  if (expires - Date.now() / 1000 < MIN_CARD_SECONDS) throw new Error("Open a new inbox before playing a device contact.");
+  const packet = makeDevicePacket(tabClient.keys, thread.w, expires);
+  setWaiting(out, "Preparing the signed device contact...");
+  mine.given.add("anyone");
+  const sound = await cardSound(btoa(String.fromCharCode(...packet)), $("earshot-band").value, "base64");
+  if (!listening() || mine.inbox !== thread) throw new Error("The inbox has ended. Play a fresh contact.");
+  if (expires <= Date.now() / 1000) throw new Error("The device contact has expired. Play a fresh one.");
+  if (played) played.stop.abort();
+  played = null;
+  $("earshot-again").hidden = $("earshot-stop").hidden = true;
+  playerStep("ready");
+  showSentCard($("poke-link").textContent, { name: "CZ01", device: true, address: thread.w, key: tabClient.keys.public, expires_at: expires });
+  $("earshot-sent-details").hidden = false;
+  $("earshot-sent-details").open = true;
+  setWaiting(out, "Playing the signed contact...");
+  awaitListener();
+  await playSound(sound);
+  setText(out, "CZ01 played. Compare keys on both devices. The contact expires at " + clockTime(expires) + ".", "is-ok");
+}, (error) => setText($("earshot-play-out"), "Stopped. " + describe(error), "is-bad")));
 
 $("earshot-play").addEventListener("click", exclusive(async () => {
   const out = $("earshot-play-out");
@@ -1914,12 +1946,14 @@ function listenStep(step) {
   $("earshot-listen").hidden = step !== "ready";
   $("earshot-meter").hidden = true;
   $("earshot-heard").hidden = step !== "received";
+  $("device-check").hidden = step !== "received" || !heard?.device;
+  if (step !== "received") $("device-owner").textContent = "";
 }
 
 $("earshot-reset").addEventListener("click", () => {
   heard = null;
   // The words for a card nobody answered go with the card. A conversation that has begun stays.
-  if (peer?.card && !peer.postId) {
+  if (peer?.device || (peer?.card && !peer.postId)) {
     peer = null;
     if (talk.field.value === HEARD_WORDS) talk.field.value = "";
     showPeer();
@@ -1930,6 +1964,18 @@ $("earshot-reset").addEventListener("click", () => {
   setText($("earshot-listen-out"), "");
   $("earshot-listen").focus({ preventScroll: true });
 });
+
+function checkDeviceTime(contact) {
+  if (contact.expires_at <= Date.now() / 1000) throw new Error("Device contact expired. Listen for a new one.");
+}
+
+$("device-write").addEventListener("click", exclusive(async () => {
+  if (!heard?.device) throw new Error("Listen for a device contact first.");
+  checkDeviceTime(heard);
+  $("device-check").hidden = true;
+  converse("listen", { key: heard.key, w: heard.address, sealed: true, device: heard }, {
+    help: "Your message goes sealed to the Cardputer. The device gets an address for replies." });
+}, (error) => setText($("earshot-listen-out"), describe(error), "is-bad")));
 
 $("earshot-listen").addEventListener("click", exclusive(async () => {
   const out = $("earshot-listen-out");
@@ -1947,10 +1993,26 @@ $("earshot-listen").addEventListener("click", exclusive(async () => {
   const decodeHeaders = { "Content-Type": "audio/wav", Accept: "application/json" };
   const response = await audioRequest("audio_decode/auto", { method: "POST", headers: decodeHeaders, body: wav });
   const answer = await response.json();
+  const bytes = decodedBytes(answer);
+  const device = readDevicePacket(bytes, verify, tabClient.keys.public);
+  if (device) {
+    heard = device;
+    const link = "https://poke.aamio.at/" + hashPrefix(device.key) + "#key=" + device.key;
+    showHeardCard(link, device);
+    $("earshot-received-details").open = false;
+    $("earshot-summary").textContent = "CZ01 gives a short-lived inbox. Save the public poke link separately if the device keeps this key and listens for pokes.";
+    $("device-owner").textContent = device.key;
+    listenStep("received");
+    $("earshot-heading").textContent = "Signed device contact";
+    setText(out, "CZ01 signature verified. The contact expires at " + clockTime(device.expires_at) + ".", "is-ok");
+    arrive("card", { tab: "earshot", title: "Signed device contact", words: "Compare the key before writing.", action: "Open",
+      element: $("device-check"), go: leadToReceiver });
+    return;
+  }
   const again = "Play the card again, closer or a little louder.";
   let text;
   try {
-    text = decodedText(answer);
+    text = decodedText(bytes);
   } catch (error) {
     const heardAs = answer && typeof answer.mode === "string" && Number.isInteger(answer.byte_length)
       ? ` It was heard in the ${answer.mode} band as ${answer.byte_length} bytes.` : "";
@@ -2395,7 +2457,41 @@ const poke = mountPoke({ $, client: tabClient, listening, startInbox, exclusive,
     return mine?.inbox;
   },
   setText, setWaiting, describe, solver: () => wasmSolver, bindCopy, converse, arrive, lead, nameOf: short });
-initDesk({ client: tabClient, exclusive, describe, setText, talkBox, arrive, bring, reviewCard, closeReview, go, nameOf: short });
+function manualPoke() {
+  $("poke-consent").checked = false;
+  $("poke-target").value = "";
+  $("poke-key").textContent = "";
+  $("poke-review").hidden = true;
+  $("poke-manual").hidden = false;
+}
+$("poke-change").addEventListener("click", () => {
+  manualPoke();
+  setText($("poke-out"), "");
+  $("poke-target").focus();
+});
+
+function showPokeForm() {
+  const heading = $("poke-compose");
+  heading.focus({ preventScroll: true });
+  heading.scrollIntoView({ block: "start", behavior: "instant" });
+}
+
+// Scanning a single link is not proof of ownership and never authorizes a post.
+function reviewPoke(link) {
+  const who = parsePartner(link);
+  if (!who || who.key === tabClient.keys.public) throw new Error("Check the poke link and public key on the other device.");
+  if ($("poke-form").hidden) throw new Error("Finish the existing poke before reading another link.");
+  $("poke-target").value = link;
+  $("poke-consent").checked = false;
+  $("poke-manual").hidden = true;
+  $("poke-key").textContent = who.key;
+  $("poke-review").hidden = false;
+  go("poke");
+  setText($("poke-out"), "Link for " + who.prefix + ". Nothing has been posted.");
+  showPokeForm();
+}
+
+initDesk({ reviewPoke, client: tabClient, exclusive, describe, setText, talkBox, arrive, bring, reviewCard, closeReview, go, nameOf: short });
 
 function followHash({ scroll }) {
   if (busy) {
@@ -2403,6 +2499,29 @@ function followHash({ scroll }) {
     return;
   }
   const [name, ...params] = location.hash.slice(1).split("&");
+  // A malformed handoff must also clear an earlier recipient and permission.
+  // The bare #poke shortcut keeps its ordinary navigation behavior.
+  if (/^#poke[&?%]/i.test(location.hash)) {
+    // Only a fragment can carry a contact. Consume it here so reload and Back
+    // cannot replay the handoff. Never replace a live invitation.
+    const match = /^#poke&to=([a-f0-9]{8})&key=([A-Za-z0-9_-]{43})$/.exec(location.hash);
+    history.replaceState(history.state, "", "#poke");
+    if ($("poke-form").hidden) {
+      selectTab("poke", { updateHash: false });
+      setText($("poke-out"), "Your current invitation is still active. Finish it before opening another contact.");
+      bring($("poke-out"));
+      return;
+    }
+    manualPoke();
+    try {
+      reviewPoke(match ? `https://poke.aamio.at/${match[1]}#key=${match[2]}` : "");
+    } catch {
+      selectTab("poke", { updateHash: false });
+      setText($("poke-out"), "Check the contact link and full public key. Nothing has been posted.", "is-bad");
+      showPokeForm();
+    }
+    return;
+  }
   const to = params.length === 1 && /^(another-device|messages)$/.test(name)
     ? /^to=([a-z2-7]{20})$/.exec(params[0])?.[1] : null;
   if (!name) {
@@ -2425,7 +2544,7 @@ function followHash({ scroll }) {
 
 // On arrival, and when a link on the page or the back button changes the
 // fragment without loading the page again.
-const initialHash = location.hash;
+const initialHash = /^#poke[&?%]/i.test(location.hash) ? "" : location.hash;
 followHash({ scroll: true });
 // Native fragment scrolling on a cold load can run after the module, and what stands above the tabs can still change its
 // height. The tabs keep their place below the site header until the visitor does something.

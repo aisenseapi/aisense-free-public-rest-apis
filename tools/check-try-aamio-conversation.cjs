@@ -100,7 +100,8 @@ function world() {
     }
     if (url.pathname.endsWith('/qrcode_encode')) return json({ qrcode_image: pixel });
     if (url.pathname.endsWith('/audio_encode')) {
-      card = req.postDataJSON().data;
+      const request = req.postDataJSON();
+      card = request.input_encoding === 'base64' ? Buffer.from(request.data, 'base64') : request.data;
       return route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'audio/wav' }, body: silence });
     }
     if (url.pathname.endsWith('/audio_decode/auto')) {
@@ -110,7 +111,7 @@ function world() {
     if (url.pathname.includes('/audio_decode/')) return json({ error: 'No intact data packet found.' }, 422);
     return route.abort();
   }
-  return { route, inboxes, posts, log, put };
+  return { route, inboxes, posts, log, put, get card() { return card; } };
 }
 
 const SCREENS = { computer: [1280, 800], phone: [390, 660], small: [320, 568] };
@@ -184,6 +185,149 @@ const heard = async (page) => {
 const notice = (page, kind = 'talk') => page.locator(`.try-notice[data-kind=${kind}]`);
 
 const scenarios = {
+  // A signed CZ01 contact by sound: the key is checked first, the words go sealed, and an old contact is refused.
+  async cardputer(browser) {
+    const aamio = world();
+    const [a, b] = await Promise.all([device(browser, aamio, 'computer', '#earshot'), device(browser, aamio, 'small', '#earshot')]);
+    if (await a.isVisible('[data-role=play]')) await a.click('[data-role=play]');
+    await a.click('#earshot-player-tools details summary:has-text("Cardputer")');
+    await a.click('#earshot-device-play');
+    await a.waitForFunction(() => document.getElementById('earshot-play-out').textContent.startsWith('CZ01 played'));
+    assert.equal(aamio.card.length, 124);
+    assert.equal(aamio.card.subarray(0, 4).toString(), 'CZ01');
+    await b.click('#earshot-listen');
+    await pause(700);
+    await b.locator('#earshot-listen-stop').click({ timeout: 1000 }).catch(() => {});
+    await b.waitForSelector('#device-write:visible');
+    assert.ok(await b.textContent('#device-owner') === (await a.textContent('#poke-link')).split('#key=')[1], 'device owner matches');
+    assert.ok(await b.textContent('#earshot-heard-card') === await a.textContent('#poke-link'), 'device contact matches');
+    assert.deepEqual(aamio.log, ['open']);
+    await b.click('#device-write');
+    assert.deepEqual(aamio.log, ['open']);
+    // Leaving a verified contact on screen does not keep it valid.
+    await b.evaluate(() => { const real = Date.now; window.realNow = real; Date.now = () => real() + 720000; });
+    await b.fill('#talk-text', 'Too late');
+    await b.click('#talk-send');
+    await b.waitForFunction(() => document.getElementById('talk-out').textContent.includes('expired'));
+    assert.deepEqual(aamio.log, ['open']);
+    await b.evaluate(() => { Date.now = window.realNow; });
+    await says(b, 'Blåbærsyltetøy!');
+    await reads(a, 'Blåbærsyltetøy!');
+    await says(a, 'ÆØÅ og æøå');
+    await reads(b, 'ÆØÅ og æøå');
+    assert.deepEqual(aamio.log, ['open', 'open', 'sealed', 'sealed']);
+    return [a, b];
+  },
+
+  // A poke link pasted in QRcast opens the form for that key, and nothing goes out before the visitor agrees.
+  async deviceLink(browser) {
+    const aamio = world();
+    const [a, b] = await Promise.all([device(browser, aamio, 'computer', '#earshot'), device(browser, aamio, 'phone', '#qrcast')]);
+    const link = await a.textContent('#poke-link');
+    assert.equal(link.length, 78);
+    await b.click('#qr-paste > summary');
+    const wrong = link.replace(/\/([a-f0-9])(?=[a-f0-9]{7}#key=)/, (_, c) => c === '0' ? '/1' : '/0');
+    await b.fill('#qr-input-card', wrong);
+    await b.click('#qr-check');
+    await b.waitForSelector('#qr-out.is-bad');
+    await b.fill('#qr-input-card', link);
+    await b.click('#qr-check');
+    await b.waitForSelector('#poke-form:visible');
+    assert.ok(await b.inputValue('#poke-target') === link, 'the intended contact is selected');
+    assert.equal(await b.isChecked('#poke-consent'), false);
+    assert.deepEqual(aamio.log, []);
+    await b.check('#poke-consent');
+    await b.click('#poke-send');
+    await b.waitForFunction(() => document.getElementById('poke-form').hidden);
+    assert.deepEqual(aamio.log, ['open', 'public post']);
+    assert.deepEqual(aamio.posts[0].tags, ['poke.' + link.split('/').pop().slice(0, 8)]);
+    return [a, b];
+  },
+
+  // The same by camera, and the device answers in the conversation.
+  async deviceCamera(browser) {
+    const aamio = world();
+    const b = await device(browser, aamio, 'small', '#qrcast');
+    // The QR code as a Cardputer ADV draws it for the CZ01 test key. Version 4-L, byte mode.
+    const link = 'https://poke.aamio.at/e37abcd7#key=Md6-VdN8cidosTcTHKpghwgLLgtguUvXhdFFdc-kmLw';
+    const rows = [
+      '111111100001010110111101001111111',
+      '100000101110001101100000101000001',
+      '101110100111100110000111101011101',
+      '101110101111111001011010101011101',
+      '101110100001000111110101001011101',
+      '100000101110011110100110001000001',
+      '111111101010101010101010101111111',
+      '000000000100001010011100100000000',
+      '111110111011111101010000110101010',
+      '011000010111101010101111001000111',
+      '000111110010001110000010011001010',
+      '100001011111100010101111010100100',
+      '000110100100111111000000010111000',
+      '101010010101000011111101101000011',
+      '001110110110111101000000001000010',
+      '001111011100001100011111110100100',
+      '100000101010111001001010010110010',
+      '000011010001001010001001101001011',
+      '100010101110101111101000011111010',
+      '111001001001001010001110011010100',
+      '101111111100101100010010100110010',
+      '100100011100001010010101001101011',
+      '100110101110101100000110011001010',
+      '101111011011001100111111001001100',
+      '100000101110111111001011111111001',
+      '000000001010001010110010100010101',
+      '111111101010111111100101101010110',
+      '100000100010000000001110100011101',
+      '101110101010101000000000111110011',
+      '101110101001011110011010110111000',
+      '101110101110100100001111101001010',
+      '100000101000100100101111000011100',
+      '111111101001111000010111110110010',
+    ];
+    await b.evaluate((code) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = (33 + 8) * 8;
+      const ctx = canvas.getContext('2d');
+      navigator.mediaDevices.getUserMedia = async () => {
+        const stream = canvas.captureStream(5);
+        window.track = stream.getVideoTracks()[0];
+        const timer = setInterval(() => {
+          if (!stream.active) return clearInterval(timer);
+          ctx.fillStyle = 'white';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.fillStyle = 'black';
+          code.forEach((row, y) => [...row].forEach((dot, x) => {
+            if (dot === '1') ctx.fillRect((4 + x) * 8, (4 + y) * 8, 8, 8);
+          }));
+        }, 75);
+        return stream;
+      };
+    }, rows);
+    await b.click('#qr-camera');
+    await b.waitForSelector('#poke-form:visible');
+    assert.equal(await b.evaluate(() => window.track.readyState), 'ended');
+    assert.ok(await b.inputValue('#poke-target') === link, 'the intended contact is selected');
+    assert.equal(await b.isChecked('#poke-consent'), false);
+    assert.deepEqual(aamio.log, []);
+    assert.ok(await b.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await b.check('#poke-consent');
+    await b.click('#poke-send');
+    await b.waitForFunction(() => document.getElementById('poke-form').hidden);
+    // Return the first answer with the ADV's key and message fields, over the in-memory service.
+    await b.evaluate(async (post) => {
+      const { Aamio, Keys, hashPrefix } = await import('aamio');
+      const keys = new Keys(new Uint8Array(32).fill(23));
+      const client = new Aamio({ keys });
+      const thread = await client.open({ ttl: 600 });
+      await client.send(post.w, { text: 'Hei fra ADV!', reply_to: thread.w, from: hashPrefix(keys.public), post: post.id }, { encryptTo: post.key });
+    }, aamio.posts[0]);
+    await reads(b, 'Hei fra ADV!');
+    await says(b, 'Ærlig talt!');
+    assert.deepEqual(aamio.log, ['open', 'public post', 'open', 'sealed', 'sealed']);
+    return [b];
+  },
+
   // One plays, the other listens, and they go on where they are.
   async sound(browser, player = 'phone', listener = 'computer') {
     const aamio = world();
@@ -330,6 +474,114 @@ const scenarios = {
     return [a, b];
   },
 
+  // The link from poke.aamio.at opens Send without opening an inbox or starting a watch.
+  async pokeLink(browser) {
+    const aamio = world();
+    const receiver = await device(browser, aamio, 'computer', '#poke');
+    const link = await receiver.textContent('#poke-link');
+    const [prefix, key] = link.slice('https://poke.aamio.at/'.length).split('#key=');
+    const hash = '#poke&to=' + prefix + '&key=' + key;
+    assert.ok(crypto.createHash('sha256').update(Buffer.from(key, 'base64url')).digest('hex').slice(0, 8) === prefix,
+      'the link prefix matches the decoded key bytes');
+    const leaked = [];
+    let external = 0;
+    const phone = await device(browser, { route: (route) => {
+      const req = route.request();
+      if (new URL(req.url()).origin !== origin) external++;
+      if ([req.url(), JSON.stringify(req.headers()), req.postData()].some((v) => v?.includes(key))) leaked.push(req.method());
+      return aamio.route(route);
+    } }, 'small', hash);
+    const expectForm = async () => {
+      await phone.waitForSelector('#poke-review:visible');
+      assert.ok(await phone.evaluate(() => location.hash === '#poke' && !location.search), 'only the shortcut remains');
+      assert.ok(await phone.inputValue('#poke-target') === link, 'the intended contact is selected');
+      assert.ok(await phone.textContent('#poke-key') === key, 'the full key is shown');
+      assert.equal(await phone.isChecked('#poke-consent'), false);
+      const rects = await phone.evaluate(() => ['poke-key', 'poke-send'].map((id) => {
+        const field = document.getElementById(id);
+        const { left, right, top, bottom } = field.getBoundingClientRect();
+        return { left, right, top, bottom, visible: top >= document.querySelector('.site-header').getBoundingClientRect().bottom &&
+          bottom <= innerHeight && left >= 0 && right <= innerWidth && field.scrollWidth <= field.clientWidth + 1 };
+      }));
+      assert.ok(rects.every((r) => r.visible), 'key and post button visible immediately ' + JSON.stringify(rects));
+    };
+    const visit = async (fragment) => {
+      await phone.evaluate((value) => { location.hash = value; }, fragment);
+      await phone.waitForFunction(() => location.hash === '#poke');
+    };
+    await expectForm();
+    await phone.click('#poke-send');
+    await phone.waitForSelector('#poke-out.is-bad');
+    assert.deepEqual(aamio.log, [], 'no consent, no inbox');
+    const self = (await phone.textContent('#poke-link')).replace('https://poke.aamio.at/', '#poke&to=').replace('#key=', '&key=');
+    const wrong = prefix.slice(0, 7) + (prefix.endsWith('0') ? '1' : '0');
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+    const noncanonical = key.slice(0, -1) + alphabet[alphabet.indexOf(key.at(-1)) + 1];
+    assert.ok(Buffer.from(noncanonical, 'base64url').equals(Buffer.from(key, 'base64url')));
+    for (const bad of [hash.replace(prefix, wrong), hash + '&key=' + key, hash.replace(key, noncanonical),
+      hash.replace('#poke&', '#poke?'), hash.replace('#poke&', '#poke%26'), hash.replace('#poke', '#POKE'),
+      hash.replace(key, '%41' + key.slice(1)), '#poke&to=' + prefix, '#poke&key=' + key, self]) {
+      await phone.check('#poke-consent');
+      await visit(bad);
+      assert.ok(await phone.inputValue('#poke-target') === '', 'invalid or self link clears previous target');
+      assert.ok(await phone.isHidden('#poke-review'));
+      assert.equal(await phone.isChecked('#poke-consent'), false);
+      assert.match(await phone.textContent('#poke-out'), /Nothing has been posted/);
+      await visit(hash);
+      await expectForm();
+    }
+    assert.deepEqual(aamio.log, []);
+    assert.deepEqual(leaked, [], 'full recipient key stays local');
+    assert.equal(external, 0, 'no inbox, watch or external request before consent');
+    await phone.check('#poke-consent');
+    await phone.click('#poke-change');
+    assert.ok(await phone.inputValue('#poke-target') === '', 'change clears the target');
+    assert.ok(await phone.isVisible('#poke-target'));
+    assert.equal(await phone.isChecked('#poke-consent'), false);
+    await visit(hash);
+    await phone.check('#poke-consent');
+    await phone.click('#poke-send');
+    await phone.waitForSelector('#poke-withdraw:visible');
+    await visit(self);
+    assert.ok(await phone.isHidden('#poke-form'));
+    assert.ok(await phone.inputValue('#poke-target') === link, 'the intended contact is selected');
+    assert.deepEqual(aamio.log, ['open', 'public post']);
+    assert.deepEqual(aamio.posts[0].tags, ['poke.' + prefix]);
+    assert.ok(!JSON.stringify(aamio.posts[0]).includes(key));
+    assert.deepEqual(leaked, [], 'the post does not send the full recipient key either');
+    return [receiver, phone];
+  },
+
+  // A contact link must not repoint a private reply, publish an address or copy a conversation draft.
+  async pokeDraft(browser) {
+    const aamio = world();
+    const a = await device(browser, aamio, 'computer', '#another-device');
+    await a.click('#recv-open');
+    await a.waitForSelector('#recv-w:visible');
+    const b = await device(browser, aamio, 'phone', '#another-device&to=' + await a.textContent('#recv-w'));
+    await b.fill('#send-text', 'First line');
+    await b.click('#send-go');
+    await reads(a, 'First line');
+    await a.fill('#talk-text', 'Still for the first person');
+    const recipient = await a.textContent('#talk-with');
+    const before = [...aamio.log];
+    const key = crypto.randomBytes(32);
+    const prefix = crypto.createHash('sha256').update(key).digest('hex').slice(0, 8);
+    const contact = '#poke&to=' + prefix + '&key=' + key.toString('base64url');
+    for (const next of [contact, contact + '&unexpected=1']) {
+      await a.evaluate(value => { location.hash = value; }, next);
+      await a.waitForFunction(() => location.hash === '#poke');
+      assert.equal(await a.isVisible('#poke-review'), next === contact);
+      assert.ok(!await a.isChecked('#poke-consent'));
+      assert.ok(await a.textContent('#talk-with') === recipient);
+      assert.ok(await a.inputValue('#talk-text') === 'Still for the first person');
+      assert.deepEqual(aamio.log, before);
+    }
+    await a.press('#talk-text', 'Enter');
+    await reads(b, 'Still for the first person');
+    return [a, b];
+  },
+
   // Contact by key: the poke shows up by itself, and the answer comes where the poke was sent from.
   async poke(browser) {
     const aamio = world();
@@ -380,7 +632,9 @@ const scenarios = {
     await browser.close();
   }
 })().catch((error) => {
-  console.error(error.cause?.stack || error.stack);
-  console.error(error.message);
+  // A browser navigation error can contain the entire fragment. Keep keys out of test logs.
+  const safe = text => String(text).replace(/[A-Za-z0-9_-]{43,}/g, '[redacted]');
+  console.error(safe(error.cause?.stack || error.stack));
+  console.error(safe(error.message));
   process.exitCode = 1;
 });
