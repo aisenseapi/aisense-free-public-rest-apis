@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { decodedBytes, makeDevicePacket, readDevicePacket } from "../web/assets/try-aamio-earshot.js";
+import { contactFragment, decodedBytes, makeDevicePacket, readContactFragment, readDevicePacket } from "../web/assets/try-aamio-earshot.js";
 
 const web = new URL("../web/", import.meta.url);
 const read = (name) => readFileSync(new URL(name, web), "utf8");
@@ -54,4 +54,24 @@ test("rejects self, truncated, extended, altered and unsigned contacts", () => {
   assert.throws(() => readContact(bytes.slice().fill(0, 60)), /invalid/);
   assert.throws(() => readContact(bytes.slice().fill(0, 28, 60)), /invalid/);
   assert.throws(() => makeDevicePacket(keys, "not a write address", now + 600, now));
+});
+
+test("the same contact as a link: one canonical fragment, read back exactly, nothing else taken", () => {
+  const fragment = contactFragment(bytes);
+  assert.equal(fragment.length, 6 + 166);
+  assert.equal(("https://aisense.no/try-aamio" + fragment).length, 200);
+  assert.deepEqual(readContactFragment(fragment, verify, other.public, now), contact);
+  // Another last character can decode to the same bytes. Only the canonical one is taken.
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  const twin = fragment.slice(0, -1) + alphabet[alphabet.indexOf(fragment.at(-1)) + 1];
+  assert.deepEqual(Buffer.from(twin.slice(6), "base64url"), Buffer.from(fragment.slice(6), "base64url"));
+  for (const bad of [twin, fragment.slice(0, -1), fragment + "A", "#CZ01=" + fragment.slice(6), fragment + "&x=1", " " + fragment, "#cz01=" + "A".repeat(166), ""]) {
+    assert.throws(() => readContactFragment(bad, verify, other.public, now), /contact card/, JSON.stringify(bad.slice(0, 12)));
+  }
+  const changed = bytes.slice();
+  changed[40] ^= 1;
+  assert.throws(() => readContactFragment(contactFragment(changed), verify, other.public, now), /invalid/);
+  assert.throws(() => readContactFragment(fragment, verify, other.public, now + 600), /expired/);
+  assert.throws(() => readContactFragment(fragment, verify, keys.public, now), /own/);
+  assert.throws(() => contactFragment(bytes.slice(0, 123)), /124 bytes/);
 });

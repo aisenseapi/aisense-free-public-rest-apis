@@ -184,7 +184,157 @@ const heard = async (page) => {
 };
 const notice = (page, kind = 'talk') => page.locator(`.try-notice[data-kind=${kind}]`);
 
+// What the page shows is whole on the screen: below the site header, inside the window, and wide enough.
+async function inView(page, selectors) {
+  const rects = () => page.evaluate((ids) => ids.map((id) => {
+    const box = document.querySelector(id)?.getBoundingClientRect();
+    return box && { id, top: Math.round(box.top), bottom: Math.round(box.bottom), left: Math.round(box.left), right: Math.round(box.right) };
+  }), selectors);
+  await page.waitForFunction((ids) => ids.every((id) => {
+    const box = document.querySelector(id)?.getBoundingClientRect();
+    const top = document.querySelector('.site-header').getBoundingClientRect().bottom;
+    return box && box.height > 0 && box.top >= top - 1 && box.bottom <= innerHeight + 1 && box.left >= 0 && box.right <= innerWidth + 1;
+  }), selectors, { timeout: 2500 }).catch(async () => {
+    throw new Error(`${selectors.join(', ')} not on the screen: ${JSON.stringify(await rects())}, window ${JSON.stringify(await page.evaluate(() => [innerWidth, innerHeight]))}`);
+  });
+}
+
+// The QR code on the screen, read back from its pixels as a phone's camera reads it.
+const qrText = (page, selector) => page.evaluate(async (id) => {
+  await import('/assets/aamio/qrcode-jsqr-1.4.0/jsQR.js');
+  const canvas = document.querySelector(id);
+  const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+  return window.jsQR(data.data, data.width, data.height)?.data;
+}, selector);
+
+// A camera that films one QR code with the given text, drawn by the page's own encoder.
+const filming = (page, text) => page.evaluate(async (value) => {
+  const { encode } = await import('/assets/aamio/qrcode-qrcast-0.5.0/symbol.js');
+  const rows = encode(value).rows();
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = rows.length * 6;
+  const ctx = canvas.getContext('2d');
+  navigator.mediaDevices.getUserMedia = async () => {
+    const stream = canvas.captureStream(5);
+    window.track = stream.getVideoTracks()[0];
+    const timer = setInterval(() => {
+      if (!stream.active) return clearInterval(timer);
+      ctx.fillStyle = 'white';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = 'black';
+      rows.forEach((row, y) => row.forEach((dark, x) => { if (dark) ctx.fillRect(x * 6, y * 6, 6, 6); }));
+    }, 75);
+    return stream;
+  };
+}, text);
+
+// One shows the contact card, and the link is what the other device's camera app would open.
+async function cardShown(browser, aamio, screen) {
+  const a = await device(browser, aamio, screen, '');
+  assert.equal(await a.evaluate(() => location.hash), '#start');
+  assert.ok(await a.isHidden('#try-tabs') && await a.isHidden('#another-device'), 'the start stands alone');
+  await inView(a, ['#start-show', '#start-scan']);
+  assert.deepEqual(aamio.log, [], 'a visit opens nothing');
+  await a.click('#start-show');
+  await a.waitForSelector('#start-card:visible');
+  const link = await a.textContent('#start-url');
+  assert.match(link, /^https:\/\/aisense\.no\/try-aamio#cz01=[A-Za-z0-9_-]{166}$/);
+  assert.equal(await qrText(a, '#start-qr'), link, 'the QR code holds exactly the link');
+  await inView(a, ['#start-qr', '#start-key']);
+  assert.deepEqual(aamio.log, ['open']);
+  return { a, link, key: await a.textContent('#start-key') };
+}
+
 const scenarios = {
+  // The start: one shows the contact card, the other opens its link, compares the key and writes. Everything is sealed,
+  // the first message too, and the conversation takes the card's place.
+  async start(browser, shower = 'computer', scanner = 'phone') {
+    const aamio = world();
+    const { a, link, key } = await cardShown(browser, aamio, shower);
+    const b = await device(browser, aamio, scanner, link.slice(link.indexOf('#')));
+    assert.equal(await b.evaluate(() => location.hash), '#start', 'the card is read once and leaves the address bar');
+    assert.equal(await b.textContent('#start-owner'), key, 'the same key on both screens');
+    await inView(b, ['#start-owner', '#start-write']);
+    assert.deepEqual(aamio.log, ['open'], 'reading a card sends nothing and opens nothing');
+    await b.click('#start-write');
+    await inView(b, ['#talk-text', '#talk-send']);
+    await says(b, 'Hei');
+    await reads(a, 'Hei');
+    assert.ok(await a.isHidden('#start-qr'), 'the card gives its room to the conversation');
+    await says(a, 'Hei tilbake');
+    await reads(b, 'Hei tilbake');
+    await says(b, 'Kryptert hele veien?', { key: true });
+    await reads(a, 'Kryptert hele veien?');
+    assert.deepEqual(aamio.log, ['open', 'open', 'sealed', 'sealed', 'sealed'], 'the first message is sealed as well');
+    return [a, b];
+  },
+  // The phone shows its card, and the computer opens the link.
+  startBack: (browser) => scenarios.start(browser, 'small', 'computer'),
+
+  // Scan a contact card: the camera reads the card on the other screen and stops.
+  async startCamera(browser) {
+    const aamio = world();
+    const { a, link, key } = await cardShown(browser, aamio, 'computer');
+    const b = await device(browser, aamio, 'small', '');
+    await filming(b, link);
+    await b.click('#start-scan');
+    await b.waitForSelector('#start-review:visible');
+    assert.equal(await b.evaluate(() => window.track.readyState), 'ended', 'the camera stops once the card is read');
+    assert.equal(await b.textContent('#start-owner'), key);
+    await inView(b, ['#start-owner', '#start-write']);
+    assert.deepEqual(aamio.log, ['open']);
+    await b.click('#start-write');
+    await says(b, 'Skannet!');
+    await reads(a, 'Skannet!');
+    await says(a, 'Fint');
+    await reads(b, 'Fint');
+    assert.deepEqual(aamio.log, ['open', 'open', 'sealed', 'sealed']);
+    return [a, b];
+  },
+
+  // A card that is cut, changed, written another way, out of date or one's own is refused in words, and nothing goes.
+  async startLinks(browser) {
+    const aamio = world();
+    const { a, link } = await cardShown(browser, aamio, 'computer');
+    const fragment = link.slice(link.indexOf('#'));
+    const b = await device(browser, aamio, 'phone', '');
+    const visit = async (page, value) => {
+      await page.evaluate((v) => { location.hash = v; }, value);
+      await page.waitForFunction(() => location.hash === '#start');
+    };
+    const packet = Buffer.from(fragment.slice(6), 'base64url');
+    const changed = Buffer.from(packet);
+    changed[40] ^= 1;
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+    const twin = fragment.slice(0, -1) + alphabet[alphabet.indexOf(fragment.at(-1)) + 1];
+    assert.ok(Buffer.from(twin.slice(6), 'base64url').equals(packet), 'the twin decodes to the same bytes');
+    for (const [bad, said] of [[fragment.slice(0, -1), /whole contact card/], [twin, /whole contact card/], [fragment + 'A', /whole contact card/],
+      ['#cz01=' + changed.toString('base64url'), /invalid/], ['#CZ01=' + fragment.slice(6), /whole contact card/]]) {
+      await visit(b, bad);
+      assert.ok(await b.isHidden('#start-review'));
+      assert.match(await b.textContent('#start-out'), said);
+      await inView(b, ['#start-out']);
+    }
+    // The card's own tab refuses it and goes on showing it.
+    await visit(a, fragment);
+    assert.match(await a.textContent('#start-out'), /own contact/);
+    assert.ok(await a.isVisible('#start-qr'), 'the card stays on the screen');
+    // After its end, and then in time.
+    await b.evaluate(() => { const real = Date.now; window.realNow = real; Date.now = () => real() + 601000; });
+    await visit(b, fragment);
+    assert.match(await b.textContent('#start-out'), /expired/);
+    await b.evaluate(() => { Date.now = window.realNow; });
+    await visit(b, fragment);
+    await b.waitForSelector('#start-review:visible');
+    // A card the visitor waited too long with is refused when they write, and nothing goes.
+    await b.evaluate(() => { const real = Date.now; Date.now = () => real() + 601000; });
+    await b.click('#start-write');
+    await b.waitForFunction(() => /expired/.test(document.getElementById('start-out').textContent));
+    assert.ok(await b.isHidden('#talk-write'), 'there is no field for an expired card');
+    assert.deepEqual(aamio.log, ['open'], 'no link sends anything or opens anything');
+    return [a, b];
+  },
+
   // A signed CZ01 contact by sound: the key is checked first, the words go sealed, and an old contact is refused.
   async cardputer(browser) {
     const aamio = world();
@@ -406,7 +556,7 @@ const scenarios = {
   // A QR code from one to the other: the phone comes with the address, and both can answer.
   async code(browser) {
     const aamio = world();
-    const a = await device(browser, aamio, 'computer', '');
+    const a = await device(browser, aamio, 'computer', '#another-device');
     await a.click('#recv-open');
     await a.waitForSelector('#recv-w:visible');
     const b = await device(browser, aamio, 'phone', '#another-device&to=' + await a.textContent('#recv-w'));
@@ -442,7 +592,7 @@ const scenarios = {
   // The inbox ends in the middle of a conversation. What was said stays, and the next line goes on.
   async ends(browser) {
     const aamio = world();
-    const a = await device(browser, aamio, 'computer', '');
+    const a = await device(browser, aamio, 'computer', '#another-device');
     await a.click('#recv-open');
     await a.waitForSelector('#recv-w:visible');
     const first = await a.textContent('#recv-w');

@@ -234,26 +234,44 @@ async function run(browser, width) {
   });
   page.setDefaultTimeout(5000);
   await page.route('**/*', serve);
-  // With no fragment the page opens Messages, and #proof-of-work still opens Inside aamio.
+  // With no fragment the page starts with two buttons, and the views wait behind More options. #proof-of-work still
+  // opens Inside aamio.
   await page.goto(origin + '/try-aamio');
   const mobile = width <= 760;
+  await page.locator('#start-show').waitFor({ state: 'visible' });
+  await page.waitForURL(origin + '/try-aamio#start');
+  for (const hidden of ['#try-tabs', '#try-restart', '#another-device', '#proof-of-work', '#round-trip', '#ask-a-model']) assert.ok(await page.isHidden(hidden), hidden);
+  await page.waitForLoadState('load');
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.ok(await page.evaluate(() => ['start-show', 'start-scan'].every((id) => {
+    const box = document.getElementById(id).getBoundingClientRect();
+    return box.top >= document.querySelector('.site-header').getBoundingClientRect().bottom && box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth;
+  })), 'both buttons are in sight on arrival');
+  // More options opens Messages. The tabs stay below the site header, and the heading of Messages below them.
+  await page.click('#start-more');
   await page.locator('#another-device #recv-open').waitFor({ state: 'visible' });
+  await page.waitForURL(origin + '/try-aamio#another-device');
   assert.equal(await page.isVisible('#send-to'), !mobile);
   assert.equal(await page.getAttribute('#tab-another-device', 'aria-selected'), 'true');
   assert.notEqual(await page.getAttribute('#tab-another-device', 'tabindex'), '-1', 'the open tab takes focus');
   assert.equal(await page.getAttribute('#tab-inside', 'aria-selected'), 'false');
-  for (const hidden of ['#proof-of-work', '#round-trip', '#ask-a-model']) assert.ok(await page.isHidden(hidden), hidden);
-  await page.waitForURL(origin + '/try-aamio#another-device');
-  // The browser scrolls to the fragment the script wrote, once the page has loaded. The tabs stay below the site
-  // header, and the heading of Messages below them.
-  await page.waitForLoadState('load');
-  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.ok(await page.isHidden('#start'));
   assert.ok(await page.evaluate(() => {
     const tabs = document.querySelector('#try-tabs').getBoundingClientRect();
     const header = document.querySelector('.site-header').getBoundingClientRect();
     const heading = document.querySelector('#another-device h2').getBoundingClientRect();
     return tabs.top >= header.bottom - 1 && heading.top >= tabs.bottom && heading.bottom <= innerHeight;
-  }), 'a visit without a fragment keeps the tabs in sight');
+  }), 'More options keeps the tabs in sight');
+  // Back leads to the start, and so does the small link by the tabs.
+  await page.goBack();
+  await page.waitForSelector('#start-show:visible');
+  assert.ok(await page.isHidden('#try-tabs'));
+  await page.goForward();
+  await page.waitForSelector('#try-restart:visible');
+  await page.click('#try-restart a');
+  await page.waitForSelector('#start-show:visible');
+  await page.click('#start-more');
+  await page.waitForSelector('#try-tabs:visible');
   const tab = await page.locator('#tab-another-device').boundingBox();
   assert.ok(tab && tab.x >= 0 && tab.x + tab.width <= width, 'the open tab is in view');
   const keyBefore = await page.textContent('#files-mine');
@@ -711,7 +729,7 @@ async function run(browser, width) {
 async function arrivals(browser) {
   const sizes = [[1110, 1267], [981, 1119], [1280, 800], [768, 1024], [390, 760]];
   await Promise.all(sizes.map(async ([width, height]) => {
-    for (const hash of ['#earshot', '#live-desk', '#qrcast', '']) {
+    for (const hash of ['#earshot', '#live-desk', '#qrcast', '', '#start']) {
       const page = await browser.newPage({ viewport: { width, height }, serviceWorkers: 'block' });
       await page.route('**/*', async (route) => {
         if (route.request().url().endsWith('.wasm')) await new Promise((resolve) => setTimeout(resolve, 300));
@@ -720,15 +738,17 @@ async function arrivals(browser) {
       await page.goto(origin + '/try-aamio' + hash);
       await page.waitForFunction(() => window.__tryAamioLoaded && document.getElementById('try-status').hidden);
       await page.waitForTimeout(150);
-      const seen = await page.evaluate(() => {
-        const tabs = document.querySelector('#try-tabs').getBoundingClientRect();
+      // A view's tabs, or the start's two buttons when the link names no view.
+      const target = ['', '#start'].includes(hash) ? '.try-start-actions' : '#try-tabs';
+      const seen = await page.evaluate((selector) => {
+        const tabs = document.querySelector(selector).getBoundingClientRect();
         return [Math.round(tabs.top), Math.round(document.querySelector('.site-header').getBoundingClientRect().bottom), Math.round(tabs.bottom), innerHeight];
-      });
-      assert.ok(seen[0] >= seen[1] - 1 && seen[2] <= seen[3], `the tabs are in sight at ${width}x${height}${hash}: ${seen}`);
+      }, target);
+      assert.ok(seen[0] >= seen[1] - 1 && seen[2] <= seen[3], `${target} in sight at ${width}x${height}${hash}: ${seen}`);
       await page.close();
     }
   }));
-  console.log('OK: links into the page keep the tabs in sight at ' + sizes.map((size) => size.join('x')).join(', '));
+  console.log('OK: links into the page keep the tabs or the start in sight at ' + sizes.map((size) => size.join('x')).join(', '));
 }
 
 (async () => {

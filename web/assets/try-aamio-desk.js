@@ -2,7 +2,7 @@
 // The board sees the scope read key in POST /find and the visitor's introduction.
 // Only write addresses and public keys go on cards and in the sealed replies.
 import { hashPrefix, isKey, scopeAddress, verify } from "aamio";
-import { makeCard, readCard, checkCard, PROOF_PREFIX, randomScopeKey } from "./try-aamio-earshot.js?v=20261221e";
+import { makeCard, readCard, checkCard, PROOF_PREFIX, randomScopeKey } from "./try-aamio-earshot.js?v=20261221g";
 import { encode } from "./aamio/qrcode-qrcast-0.5.0/symbol.js";
 import { wordsOf } from "./try-aamio-talk.js?v=20261221d";
 
@@ -46,9 +46,9 @@ export function readReply(message, key) {
   return message.json.text.slice(0, 2000);
 }
 
-function draw(canvas, text) {
+// Every QR code on the page is drawn here in the tab, so what it holds goes nowhere before it is shown.
+export function draw(canvas, text, scale = 8) {
   const rows = encode(text).rows();
-  const scale = 8;
   canvas.width = canvas.height = rows.length * scale;
   const ctx = canvas.getContext("2d");
   ctx.fillStyle = "white";
