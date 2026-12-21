@@ -2599,7 +2599,21 @@ async function showCard({ share = false, renew = false } = {}) {
     $("start-url").hidden = false;
     $("start-copy").focus({ preventScroll: true });
   }
-  bring($("start-card"));
+  bringCard();
+}
+
+// The code and the key are what the other person needs, so both come into sight, the code first. The buttons below
+// them may stay under the edge of a small phone.
+function bringCard() {
+  const boxes = [$("start-qr"), $("start-key")].map((part) => part.getBoundingClientRect());
+  const top = Math.min(...boxes.map((box) => box.top));
+  const bottom = Math.max(...boxes.map((box) => box.bottom));
+  const view = readable();
+  const floor = view.bottom - 12 - $("try-notices").offsetHeight;
+  let by = 0;
+  if (bottom > floor) by = Math.min(bottom - floor, top - view.top - 8);
+  else if (top < view.top + 8) by = top - view.top - 8;
+  if (Math.abs(by) > 1) window.scrollBy({ top: by, behavior: calm.matches ? "instant" : "smooth" });
 }
 
 // A card from a link or the camera. Nothing is sent and nothing opens until the visitor has compared the key and writes.
@@ -2766,15 +2780,31 @@ $("start-share").addEventListener("click", () => {
   mine?.given.add("anyone");
   navigator.share({ url: shownCard.link }).catch(() => {});
 });
-$("start-play").addEventListener("click", exclusive(async () => {
-  if (!shownCard || shownCard.expires - Date.now() / 1000 < 30) throw new Error("Show a new contact card first.");
-  const card = shownCard;
-  setWaiting(startOut, "Turning the card into sound...");
-  const sound = await cardSound(btoa(String.fromCharCode(...card.packet)), $("earshot-band").value, "base64");
-  setWaiting(startOut, "Playing the card. The other device listens under Connect by sound...");
-  await playSound(sound);
-  setText(startOut, "The card has played.", "is-ok");
-}, startFailed));
+// Play as sound opens the three bands right under it (Admin, 21 December 2026: "kan man ikke trykke på den, så
+// velg?"), with Audible as the clear blue choice. A band is a press, and the sound plays at once.
+$("start-play").addEventListener("click", () => {
+  const open = $("start-bands").hidden;
+  $("start-bands").hidden = !open;
+  $("start-play").setAttribute("aria-expanded", String(open));
+  if (open) bring($("start-bands"));
+});
+const bandButtons = [...$("start-bands").querySelectorAll("[data-band]")];
+for (const button of bandButtons) {
+  button.addEventListener("click", exclusive(async () => {
+    if (!shownCard || shownCard.expires - Date.now() / 1000 < 30) throw new Error("Show a new contact card first.");
+    const card = shownCard;
+    const band = button.dataset.band;
+    // The tab plays in one band, so QR & Sound starts from the same one.
+    $("earshot-band").value = band;
+    for (const other of bandButtons) other.setAttribute("aria-pressed", String(other === button));
+    setWaiting(startOut, `Turning the card into sound in the ${button.textContent} band...`);
+    const sound = await cardSound(btoa(String.fromCharCode(...card.packet)), band, "base64");
+    setWaiting(startOut, "Playing the card. The other device listens under Connect by sound...");
+    await playSound(sound);
+    setText(startOut, band === "audible" ? "The card has played."
+      : `The card has played in the ${button.textContent} band. If the other device did not hear it, choose Audible.`, "is-ok");
+  }, startFailed));
+}
 document.addEventListener("visibilitychange", () => {
   if (document.hidden && startCamera) {
     stopScan("Camera stopped.");
