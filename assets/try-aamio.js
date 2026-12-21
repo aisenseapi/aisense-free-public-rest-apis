@@ -1,11 +1,9 @@
 // The live test at https://aisense.no/try-aamio.
 //
-// Built on the test page the aamio project wrote on 17 September 2026 and laid
-// out as three tabs. Everything runs in the visitor's tab: keys are made here
-// and never leave it, the tests talk to aamio.at, and the QR code comes from
-// the qrcode_encode endpoint of the AisenseAPI, which only ever sees the public
-// write address. Text that arrives from anyone else is set as textContent and
-// never as HTML.
+// Six views stay mounted in one document. Links, including old QR codes,
+// only select a view and prepare fields. They never send or open an inbox.
+// Each visitor keeps their private keys in this tab. Use textContent for
+// all fields that can come from a partner, a model or a service.
 //
 // The proof of work runs on the page itself rather than in a Web Worker.
 // aamio asks its solver for a nonce and expects the answer at once, so a
@@ -20,6 +18,7 @@ import {
   Keys,
   newId,
   deriveAddress,
+  receiptRoot,
   setWorkSolver,
   solveWork,
   sha256hex,
@@ -33,16 +32,20 @@ import {
   unb64url,
   scopeAddress,
 } from "aamio";
-import * as aamioFiles from "./try-aamio-files.js?v=20261217c";
+import * as aamioFiles from "./try-aamio-files.js?v=20261221a";
 import { makeCard, readCard, usableCard, decodedText, meterValue, toneState, randomScopeKey, wavFromChunks, checkCard, proofBand, pokeFields,
   firstAnswer, PROOF_PREFIX, CARD_SLACK_SECONDS, CONTACT_TEXT, CONTACT_SECONDS } from "./try-aamio-earshot.js?v=20261218f";
+
+import { initDesk } from "./try-aamio-desk.js?v=20261221a";
+import { mountPoke, parsePartner } from "./try-aamio-poke.js?v=20261221a";
 
 window.__tryAamioLoaded = true;
 
 const BASE = "https://aamio.at";
 const PAGE = "https://aisense.no/try-aamio";
 const QR_ENDPOINT = "https://aisenseapi.com/services/v1/qrcode_encode";
-const TABS = ["proof-of-work", "round-trip", "another-device", "ask-a-model"];
+const TABS = ["another-device", "earshot", "files", "ask-a-model", "live-desk", "inside"];
+const LAB = ["proof-of-work", "round-trip", "receipts"];
 const ADDRESS = /^[a-z2-7]{20}$/;
 // One key for the whole tab, as aamio has one key per agent: every inbox, the card, the answers, first contact and
 // the file test sign with it, and it ends when the tab closes. The round trip and Ask a model make their own keys.
@@ -51,6 +54,7 @@ const tabClient = new Aamio({ keys: tabKeys });
 // The work runs on this page, and a tab that stands still for minutes looks
 // broken, whatever the inbox allows.
 const PAGE_WORK_SECONDS = 60;
+tabClient.workBudget = PAGE_WORK_SECONDS;
 
 const $ = (id) => document.getElementById(id);
 const short = (text) => String(text).slice(0, 8) + "...";
@@ -110,6 +114,7 @@ function notify(kind, { one, many = one, target, go }) {
     box.append(open, close);
     notice = { box, label, count: 0 };
     open.addEventListener("click", () => {
+      if (busy) return;
       dismiss(kind);
       notice.go();
     });
@@ -134,9 +139,10 @@ document.addEventListener("visibilitychange", sweepNotices);
 
 // Brings a place into view: its tab, its role and, on a phone, its view. A field there gets the focus.
 function reveal({ tab = "another-device", view = null, role = null, element }) {
-  if ($(`tab-${tab}`).getAttribute("aria-selected") !== "true") selectTab(tab);
+  if (view === "earshot" || view === "files") tab = view;
+  if ($("tab-" + tab).getAttribute("aria-selected") !== "true" || tab === "earshot") selectTab(tab);
   if (role) selectRole(role);
-  if (view && compact.matches) switchDevice(view);
+  if (view === "inbox" || view === "send") showDevice(view);
   element.scrollIntoView({ block: "center", behavior: "instant" });
   if (element.matches("textarea, input, button, select")) element.focus({ preventScroll: true });
 }
@@ -190,29 +196,65 @@ const tabButtons = TABS.map((name) => $("tab-" + name));
 let busy = false;
 let pendingLink = false;
 
-function selectTab(name, { focus = false, updateHash = true } = {}) {
-  TABS.forEach((tab, index) => {
-    const on = tab === name;
+// Preserve old fragment names and keep back/forward local. Only a link
+// with a validated destination can prefill Send, never a normal tab click.
+function selectTab(name, { focus = false, updateHash = true, replace = false } = {}) {
+  const lab = LAB.includes(name) ? name : "proof-of-work";
+  const tab = LAB.includes(name) ? "inside" : name === "qrcast" ? "earshot"
+    : name === "messages" || name === "poke" ? "another-device" : name === "desk" ? "live-desk" : name;
+  if (!TABS.includes(tab)) return;
+  TABS.forEach((key, index) => {
+    const on = key === tab;
     tabButtons[index].setAttribute("aria-selected", String(on));
     tabButtons[index].tabIndex = on ? 0 : -1;
-    $(tab).hidden = !on;
+    $(key).hidden = !on;
   });
-  if (focus) tabButtons[TABS.indexOf(name)].focus();
-  if (updateHash) history.replaceState(null, "", "#" + name);
+  if (tab === "inside") {
+    for (const id of LAB) {
+      $(id).hidden = id !== lab;
+      $("tab-" + id).setAttribute("aria-pressed", String(id === lab));
+    }
+  }
+  if (tab === "earshot") {
+    const qr = name === "qrcast";
+    $("qrcast").hidden = !qr;
+    $("earshot-panel").hidden = qr;
+    $("mode-sound").setAttribute("aria-pressed", String(!qr));
+    $("mode-qr").setAttribute("aria-pressed", String(qr));
+    if (!qr && (!compact.matches || $("earshot-panel").dataset.role === "play")) $("device-posts").hidden = true;
+  }
+  if (tab === "another-device") {
+    showDevice($("device-unread").hidden ? deviceTools.dataset.view || "inbox" : "inbox");
+    if (name === "poke") $("poke-panel").open = true;
+  }
+  if (focus) tabButtons[TABS.indexOf(tab)].focus();
+  if (updateHash && location.hash !== "#" + name) {
+    history[replace ? "replaceState" : "pushState"](null, "", "#" + name);
+  }
   sweepNotices();
+}
+
+function go(name) {
+  selectTab(name, { focus: true });
+  $("try-tabs").scrollIntoView({ block: "start", behavior: "instant" });
+}
+
+for (const button of document.querySelectorAll("[data-route]")) {
+  button.addEventListener("click", () => selectTab(button.dataset.route));
 }
 
 tabButtons.forEach((button, index) => {
   button.addEventListener("click", () => selectTab(TABS[index]));
   button.addEventListener("keydown", (event) => {
     const moves = { ArrowRight: 1, ArrowLeft: -1 };
+    if (compact.matches) Object.assign(moves, { ArrowDown: 3, ArrowUp: -3 });
     let next = null;
     if (event.key in moves) next = (index + moves[event.key] + TABS.length) % TABS.length;
     if (event.key === "Home") next = 0;
     if (event.key === "End") next = TABS.length - 1;
     if (next === null) return;
     event.preventDefault();
-    if (!busy) selectTab(TABS[next], { focus: true });
+    if (!busy) selectTab(TABS[next], { focus: true, replace: true });
   });
 });
 
@@ -441,6 +483,8 @@ function addStep(label) {
 
 $("trip-run").addEventListener("click", exclusive(async () => {
   $("trip-steps").replaceChildren();
+  $("receipt-details").hidden = true;
+  setText($("receipt-state"), "Waiting for this round trip to reach the receipt step.");
   selectedStep = null;
   currentStep = null;
   $("trip-log").textContent = "";
@@ -505,7 +549,7 @@ $("trip-run").addEventListener("click", exclusive(async () => {
   started = performance.now();
   const read = await holder.read(inbox);
   const opened = read.messages.map((message) => ({ message, text: textOf(message) }));
-  const allGood = opened.length === written
+  const allGood = written > 0 && opened.length === written && !read.keptOut?.length
     && opened.every(({ message, text }) => message.verified && message.from === writer.keys.public && message.encrypted && text);
   step.note = opened
     .map(({ message, text }) => `message ${message.seq}: from the writer ${message.from === writer.keys.public}, verified ${message.verified}, opened "${clip(text, 120)}"`)
@@ -515,19 +559,32 @@ $("trip-run").addEventListener("click", exclusive(async () => {
   step = addStep("Receipt root recomputed in this tab");
   started = performance.now();
   const receipt = await holder.receipt(inbox);
-  step.note = `aamio.at reports the root ${receipt.receipt.root}\nthis tab computed    ${receipt.root}\nover ${receipt.receipt.count} messages`;
-  step.finish(receipt.matches ? "ok" : "bad", {
-    badgeText: receipt.matches ? "matches aamio.at" : "does not match",
+  // Check both the service's own receipt lines and the independently read envelopes.
+  const root = receiptRoot({ messages: read.messages.map(({ seq, at, from, body }) => ({
+    seq, at, from, sha256: sha256hex(body),
+  })) });
+  const matches = allGood && receipt.matches && root === receipt.receipt.root
+    && receipt.receipt.count === written && receipt.receipt.messages?.length === written;
+  $("receipt-reported").textContent = receipt.receipt.root;
+  $("receipt-computed").textContent = root;
+  $("receipt-count").textContent = String(receipt.receipt.count);
+  $("receipt-details").hidden = false;
+  setText($("receipt-state"), matches ? "The receipt matches the messages read back." :
+    "The receipt, message count or signed messages did not agree.", matches ? "is-ok" : "is-bad");
+  step.note = `aamio.at reports the root ${receipt.receipt.root}\nthis tab computed    ${root}\nover ${opened.length} messages read back`;
+  step.finish(matches ? "ok" : "bad", {
+    badgeText: matches ? "matches aamio.at" : "does not match",
     ms: performance.now() - started,
   });
 
   step = addStep("Inbox closed");
   started = performance.now();
   await holder.close(inbox);
-  step.note = "aamio.at keeps nothing of this inbox now. The receipt is the only trace, and it is in this tab.";
+  step.note = "The test inbox is closed. Inspect the receipt in this tab.";
   step.finish("ok", { ms: performance.now() - started });
   sink = null;
 }, (error) => {
+  if ($("receipt-details").hidden) setText($("receipt-state"), "The round trip stopped before it had a receipt.", "is-bad");
   if (currentStep) {
     currentStep.note = "Stopped. " + describe(error);
     currentStep.finish("bad", { badgeText: "stopped" });
@@ -546,7 +603,7 @@ const roleButtons = [...$("earshot-panel").querySelectorAll("[data-role]")];
 const header = document.querySelector(".site-header");
 if (header && window.ResizeObserver) {
   new ResizeObserver(() => {
-    deviceTools.style.setProperty("--device-top", Math.ceil(header.getBoundingClientRect().height) + "px");
+    $("try-tabs").parentElement.style.setProperty("--device-top", Math.ceil(header.getBoundingClientRect().height) + "px");
   }).observe(header);
 }
 
@@ -559,17 +616,13 @@ function showDevice(view) {
     $("recv-out").scrollTop = $("recv-out").scrollHeight;
     $("device-unread").hidden = true;
   }
-  if (view === "earshot") $("device-posts").hidden = true;
   sweepNotices();
 }
 
 function switchDevice(view) {
   showDevice(view);
-  const fragment = view === "earshot" || view === "files" ? view : "another-device";
-  history.replaceState(null, "", "#" + fragment);
-  if (view === "files" && !$("files-offer").hidden) {
-    $("files-offer").scrollIntoView({ block: "center", behavior: "instant" });
-  } else if (view === "inbox" && mine) {
+  if ($("another-device").hidden || location.hash.includes("&to=")) selectTab("another-device");
+  if (view === "inbox" && mine) {
     $("recv-out").scrollIntoView({ block: "center", behavior: "instant" });
   } else {
     deviceTools.scrollIntoView({ block: "start", behavior: "instant" });
@@ -579,7 +632,10 @@ function switchDevice(view) {
 function selectRole(role) {
   $("earshot-panel").dataset.role = role;
   for (const button of roleButtons) button.setAttribute("aria-pressed", String(button.dataset.role === role));
-  if (role === "play") $("earshot-new").hidden = true;
+  if (role === "play") {
+    $("earshot-new").hidden = true;
+    $("device-posts").hidden = true;
+  }
   sweepNotices();
 }
 
@@ -659,14 +715,15 @@ async function listenTo(session) {
   try {
     for await (const message of session.client.listen(session.inbox, { wait: 25, signal: session.stop.signal })) {
       if (mine !== session) return;
+      const pokeReply = poke.receive(message, session.inbox);
       area.value = area.value ? `${area.value}\n----------\n${messageText(message)}` : messageText(message);
       area.scrollTop = area.scrollHeight;
-      if (compact.matches && deviceTools.dataset.view !== "inbox") $("device-unread").hidden = false;
+      if ($("another-device").hidden || (compact.matches && deviceTools.dataset.view !== "inbox")) $("device-unread").hidden = false;
       notify("inbox", { one: "A new message in your inbox", many: "{n} new messages in your inbox", target: area,
         go: () => reveal({ view: "inbox", element: area }) });
       // Only the latest message supplies a reply address. Never change a draft on arrival.
       const address = message.json?.reply_to;
-      session.replyTo = typeof address === "string" && ADDRESS.test(address) ? address : null;
+      session.replyTo = !pokeReply && !message.encrypted && typeof address === "string" && ADDRESS.test(address) ? address : null;
       $("recv-reply").hidden = !session.replyTo;
       count++;
       inboxState("listening");
@@ -745,6 +802,7 @@ $("recv-copy").addEventListener("click", async () => {
 function prepareReply(address) {
   $("send-to").value = address;
   setText($("send-out"), "Check the reply address and your message before pressing Send.");
+  if ($("another-device").hidden) selectTab("another-device");
   if (compact.matches) switchDevice("send");
   else $("send-to").scrollIntoView({ block: "center" });
   $("send-text").focus({ preventScroll: true });
@@ -802,7 +860,7 @@ $("send-go").addEventListener("click", exclusive(async () => {
 
 // ------------------------------------------------- 3. another device: a file --
 //
-// aamio-files version 1 over inboxes, as its Python and Node editions send it. This tab has an inbox only the
+// aamio-files 0.5.0 formats 1 (direct) and 3 (encrypted Storage). This tab has an inbox only the
 // partner's key may write to, and says where it is in presence, as the program does while it waits. Every frame is
 // sealed to the partner, signed, and names that inbox as reply_to, and a frame is taken only when it is verified,
 // sealed, from the partner's key, new, and names where to answer. A file is taken only into a folder the visitor
@@ -812,6 +870,7 @@ const FILE_SECONDS = 180; // per step, the program's default --timeout
 const OFFER_SECONDS = 600; // the longest the program can be told to wait for an offer
 const canTake = typeof window.showDirectoryPicker === "function";
 const filesClient = new Aamio({ keys: tabKeys });
+filesClient.workBudget = PAGE_WORK_SECONDS;
 const fileLink = { inbox: null, partner: null, after: 0, seen: new Set(), target: null, timer: null };
 let fileFolder = null;
 let fileRun = null;
@@ -828,7 +887,7 @@ if (!canTake) {
 
 function partnerKey() {
   const key = $("files-partner").value.trim();
-  if (!isKey(key)) throw new FileStop("Write your partner's full public key: 43 characters, as aamio whoami prints it.");
+  if (!isKey(key) || b64url(unb64url(key)) !== key) throw new FileStop("Write your partner's full public key: 43 characters, as aamio whoami prints it.");
   if (key === filesClient.keys.public) throw new FileStop("That is this tab's own key. Write your partner's key.");
   return key;
 }
@@ -843,12 +902,23 @@ async function publishFilesPresence() {
 // minutes at a time and is said again every minute while the inbox lives.
 async function filesInbox(partner) {
   const left = fileLink.inbox ? fileLink.inbox.expireAt - Date.now() / 1000 : 0;
-  if (fileLink.inbox && fileLink.partner === partner && left > OFFER_SECONDS + 2 * FILE_SECONDS) return fileLink.inbox;
+  if (fileLink.inbox && fileLink.partner === partner && left > OFFER_SECONDS + 4 * FILE_SECONDS) return fileLink.inbox;
   if (fileLink.inbox) filesClient.close(fileLink.inbox).catch(() => {});
   clearInterval(fileLink.timer);
+  fileLink.inbox = null;
   const inbox = await filesClient.open({ ttl: 1800, allow: [partner] });
+  if (inbox.allowAnswered !== undefined) {
+    filesClient.close(inbox).catch(() => {});
+    throw new FileStop("The inbox did not confirm your partner's key. No file was offered.");
+  }
   Object.assign(fileLink, { inbox, partner, after: 0, seen: new Set(), target: null });
-  await publishFilesPresence();
+  try {
+    await publishFilesPresence();
+  } catch (error) {
+    fileLink.inbox = null;
+    filesClient.close(inbox).catch(() => {});
+    throw error;
+  }
   fileLink.timer = setInterval(() => publishFilesPresence().catch(() => {}), 60_000);
   return inbox;
 }
@@ -859,17 +929,18 @@ async function sendFileFrame(frame) {
 
 // What is in the inbox when a take starts came before it: an offer there is passed over, as the program passes it
 // over, since its sender may have given up. Returns the transfers passed over.
-async function drainFileInbox() {
+async function drainFileInbox(signal) {
   const passed = [];
   for (;;) {
-    const page = await filesClient.read(fileLink.inbox, { after: fileLink.after, wait: 0 });
+    signal.throwIfAborted();
+    const page = await filesClient.read(fileLink.inbox, { after: fileLink.after, wait: 0, signal });
     const messages = page.messages || [];
     if (!messages.length) return passed;
     for (const message of messages) {
       if (Number.isInteger(message.seq) && message.seq > fileLink.after) fileLink.after = message.seq;
       const entry = aamioFiles.entryOf(message, fileLink.seen);
       if (message.sha256) fileLink.seen.add(message.sha256);
-      const frame = aamioFiles.frameOfEntry(entry, fileLink.partner, ["offer"]);
+      const frame = aamioFiles.matchingFrame(entry, fileLink.partner, ["offer"]);
       if (frame) passed.push(frame.id);
     }
   }
@@ -882,7 +953,7 @@ async function nextFileFrame(kinds, seconds, agreement, signal) {
     if (signal.aborted) throw new FileStop("Stopped.");
     let page;
     try {
-      page = await filesClient.read(fileLink.inbox, { after: fileLink.after, wait: Math.max(1, Math.min(5, Math.floor((end - Date.now()) / 1000))) });
+      page = await filesClient.read(fileLink.inbox, { after: fileLink.after, wait: Math.max(1, Math.min(5, Math.floor((end - Date.now()) / 1000))), signal });
     } catch (error) {
       if (error instanceof AamioError && error.status === 429) {
         await fileSleep(2000);
@@ -897,7 +968,7 @@ async function nextFileFrame(kinds, seconds, agreement, signal) {
       // Each message is read once: its hash joins seen as soon as its entry is made, since entryOf never adds it.
       const entry = aamioFiles.entryOf(message, fileLink.seen);
       if (typeof message.sha256 === "string") fileLink.seen.add(message.sha256);
-      const frame = aamioFiles.frameOfEntry(entry, fileLink.partner, kinds, agreement);
+      const frame = aamioFiles.matchingFrame(entry, fileLink.partner, kinds, agreement);
       const reply = aamioFiles.replyAddress(entry);
       if (!frame || !reply) continue;
       fileLink.target = reply;
@@ -913,9 +984,16 @@ async function sendFile(signal) {
   const file = $("files-file").files[0];
   if (!file) throw new FileStop("Choose the file to send.");
   aamioFiles.nameOnDisk(file.name);
-  if (file.size > aamioFiles.LIMIT) throw new aamioFiles.Invalid("file_limit", "Select a file of at most 16384 bytes.");
+  const wire = aamioFiles.protocol(file.size);
+  setWaiting(out, "Checking the file on this device...");
   const bytes = new Uint8Array(await file.arrayBuffer());
-  const offer = await aamioFiles.offer(file.name, bytes);
+  const offer = await wire.offer(file.name, bytes);
+  setText(out, "Check the full key with your partner before offering this file.");
+  if (!await reviewFile(offer, partner, signal, false)) {
+    setText(out, "Cancelled before sending an offer.");
+    return;
+  }
+  const options = offer.v === 3 ? aamioFiles.approveStorage(offer, partner, signal) : undefined;
   setWaiting(out, "Opening this tab's inbox and looking your partner up...");
   await filesInbox(partner);
   const target = await filesClient.presence.find(partner);
@@ -923,15 +1001,32 @@ async function sendFile(signal) {
     throw new FileStop("Your partner is not online right now. Start aamio-files receive there, or Wait for an offer on the other page, then offer again.");
   }
   fileLink.target = target;
+  signal.throwIfAborted();
   await sendFileFrame(offer);
   setWaiting(out, `Offer sent: ${offer.name} (${offer.size.toLocaleString("en")} bytes), transfer ${offer.id}. Waiting for your partner's answer...`);
-  const decision = await nextFileFrame(["accept", "decline"], FILE_SECONDS, offer, signal);
+  const decision = await nextFileFrame(options ? ["accept", "decline", "saved"] : ["accept", "decline"], FILE_SECONDS, offer, signal);
   if (decision.kind === "decline") {
     setText(out, "Your partner declined. No file content was sent.", "is-bad");
     return;
   }
-  await sendFileFrame(await aamioFiles.pack(bytes, offer));
-  setWaiting(out, "Your partner said yes, and the file is sent, sealed to their key. Waiting for the receipt...");
+  if (decision.kind === "saved") {
+    setText(out, `Your partner already has a checked copy of ${offer.name}. Nothing was uploaded. SHA-256 ${offer.sha256}`, "is-ok");
+    return;
+  }
+  setWaiting(out, options ? "Accepted. Encrypting and uploading to AI SENSE Storage..." : "Accepted. Sealing the file...");
+  let packet;
+  try {
+    signal.throwIfAborted();
+    packet = await wire.pack(bytes, offer, options);
+    signal.throwIfAborted();
+  } catch (error) {
+    await sendFileFrame(wire.control("cancel", offer)).catch(() => {});
+    if (options) throw new FileStop("Could not finish the encrypted upload. No file key was sent.");
+    throw error;
+  }
+  await sendFileFrame(packet);
+  setWaiting(out, options ? "Uploaded. The storage reference and file key were sent sealed. Waiting for the receipt..."
+    : "Sent, sealed to your partner's key. Waiting for the receipt...");
   let result;
   try {
     result = await nextFileFrame(["saved", "failed"], FILE_SECONDS, offer, signal);
@@ -946,29 +1041,45 @@ async function sendFile(signal) {
   notify("receipt", { one: "Your partner saved the file", target: out, go: () => reveal({ view: "files", element: out }) });
 }
 
-function askToSave(signal) {
+function reviewFile(offer, partner, signal, receiving) {
+  signal.throwIfAborted();
+  const large = offer.v === 3;
+  const prefix = receiving ? "files-offer" : "files-review";
+  const box = $(prefix);
+  const yes = $(receiving ? "files-save" : "files-approve");
+  const no = $(receiving ? "files-decline" : "files-cancel");
+  $(prefix + "-text").textContent = [
+    (receiving ? "From " : "To ") + partner, `${offer.name} · ${offer.size.toLocaleString("en")} bytes`,
+    "SHA-256 " + offer.sha256, "Transfer " + offer.id,
+    ...(receiving ? [`Save to ${fileFolder.name}/${offer.name}`] : []),
+    large ? "AI SENSE Storage sees IP addresses, sizes and times. Only encrypted bytes go there, for up to 24 hours or three downloads. Approve this transfer only?"
+      : "Direct, through the sealed inbox.",
+  ].join("\n");
+  yes.textContent = large ? (receiving ? "Approve and save" : "Approve and offer")
+    : (receiving ? "Save the file" : "Offer the file");
   return new Promise((resolve, reject) => {
-    const box = $("files-offer");
+    const abort = () => done(null);
+    const timer = receiving ? setTimeout(abort, FILE_SECONDS * 1000) : null;
     const done = (value) => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", abort);
       box.hidden = true;
       $("device-offer").hidden = true;
       dismiss("offer");
-      $("files-save").onclick = null;
-      $("files-decline").onclick = null;
-      resolve(value);
+      yes.onclick = null;
+      no.onclick = null;
+      if (value === null) reject(new FileStop(signal.aborted ? "Stopped." : "The offer expired. Ask for a new one."));
+      else resolve(value);
     };
     box.hidden = false;
-    $("device-offer").hidden = false;
-    notify("offer", { one: "A file is offered to you", target: box, go: () => reveal({ view: "files", element: box }) });
-    $("files-save").onclick = () => done(true);
-    $("files-decline").onclick = () => done(false);
-    signal.addEventListener("abort", () => {
-      box.hidden = true;
-      $("device-offer").hidden = true;
-      dismiss("offer");
-      reject(new FileStop("Stopped."));
-    }, { once: true });
-    $("files-save").focus();
+    if (receiving) {
+      $("device-offer").hidden = false;
+      notify("offer", { one: "A file is offered to you", target: box, go: () => reveal({ view: "files", element: box }) });
+    }
+    yes.onclick = () => done(true);
+    no.onclick = () => done(false);
+    signal.addEventListener("abort", abort, { once: true });
+    if (!receiving || inView(box)) no.focus();
   });
 }
 
@@ -983,32 +1094,56 @@ async function takeFile(signal) {
   const partner = partnerKey();
   setWaiting(out, "Opening this tab's inbox and saying where it is...");
   await filesInbox(partner);
-  const passed = await drainFileInbox();
+  const passed = await drainFileInbox(signal);
   setText(out, `Waiting up to ten minutes for an offer from ${short(partner)}, and your partner can find this tab now.`
     + (passed.length ? ` ${passed.length === 1 ? "An offer that" : passed.length + " offers that"} came before you started waiting ${passed.length === 1 ? "was" : "were"} passed over; the sender can offer again.` : ""));
-  const offer = aamioFiles.inspect(await nextFileFrame(["offer"], OFFER_SECONDS, null, signal));
-  $("files-offer-text").textContent = `From ${partner}\nTransfer ${offer.id}\nFile ${offer.name}, ${offer.size.toLocaleString("en")} bytes\nSHA-256 ${offer.sha256}\nTo ${fileFolder.name}/${offer.name}`;
+  const offer = aamioFiles.inspectOffer(await nextFileFrame(["offer"], OFFER_SECONDS, null, signal));
+  const wire = aamioFiles.protocol(offer.size);
+  if (offer.v === 3 && offer.provider !== "aisense") {
+    await sendFileFrame(wire.control("decline", offer));
+    throw new FileStop("Declined. For large files this page supports only AI SENSE Storage.");
+  }
   setText(out, "An offer has come. Save the file, or decline it.");
-  if (!(await askToSave(signal))) {
-    await sendFileFrame(aamioFiles.control("decline", offer));
+  if (!await reviewFile(offer, partner, signal, true)) {
+    await sendFileFrame(wire.control("decline", offer));
     setText(out, "Declined. Your partner has been told, and no file content was sent.");
     return;
   }
-  await sendFileFrame(aamioFiles.control("accept", offer));
+  let options, present;
+  try {
+    if (offer.v === 3) options = aamioFiles.approveStorage(offer, partner, signal);
+    present = await aamioFiles.alreadySaved(fileFolder, offer);
+    signal.throwIfAborted();
+  } catch (error) {
+    await sendFileFrame(wire.control("decline", offer)).catch(() => {});
+    throw error;
+  }
+  if (options && present) {
+    await sendFileFrame(wire.control("saved", offer));
+    setText(out, "Your existing file matched. A signed receipt was sent without downloading another copy.", "is-ok");
+    return;
+  }
+  await sendFileFrame(wire.control("accept", offer));
   setWaiting(out, "Accepted. Waiting for the file...");
   const packet = await nextFileFrame(["data", "cancel"], FILE_SECONDS, offer, signal);
   if (packet.kind === "cancel") throw new FileStop("The sender stopped before the file content was sent.");
   let stored;
-  let receipt;
   try {
-    const opened = await aamioFiles.unpack(offer, packet);
-    receipt = opened.receipt;
-    stored = await aamioFiles.store(fileFolder, offer, opened.bytes);
+    if (options) setWaiting(out, "Downloading and checking the encrypted file...");
+    const opened = await wire.unpack(offer, packet, options);
+    signal.throwIfAborted();
+    stored = await aamioFiles.store(fileFolder, offer, options ? opened : opened.bytes, signal);
+    signal.throwIfAborted();
   } catch (error) {
-    await sendFileFrame(aamioFiles.control("failed", offer)).catch(() => {});
+    await sendFileFrame(wire.control("failed", offer)).catch(() => {});
+    if (options && !(error instanceof aamioFiles.Invalid)) throw new FileStop("Could not download, save and check the encrypted file.");
     throw error;
   }
-  await sendFileFrame(receipt);
+  try {
+    await sendFileFrame(wire.control("saved", offer));
+  } catch {
+    throw new FileStop("The file was saved and checked, but the receipt could not be confirmed.");
+  }
   setText(out, `${stored.again ? "The same file was already there: " : "Saved and checked: "}${fileFolder.name}/${offer.name}, SHA-256 ${offer.sha256}. The receipt has gone to your partner.`, "is-ok");
 }
 
@@ -1018,6 +1153,8 @@ function fileRunner(out, stopButton, flow) {
     if (fileRun) return;
     const stop = new AbortController();
     fileRun = { stop };
+    const controls = [$("files-partner"), $("files-file"), $("files-folder")];
+    for (const control of controls) control.disabled = true;
     $("files-send").disabled = true;
     $("files-wait").disabled = true;
     stopButton.hidden = false;
@@ -1025,11 +1162,13 @@ function fileRunner(out, stopButton, flow) {
     try {
       await flow(stop.signal);
     } catch (error) {
-      const said = error instanceof FileStop || error instanceof aamioFiles.Invalid ? error.message : "Stopped. " + describe(error);
+      const said = stop.signal.aborted ? "Stopped. Check with your partner before retrying."
+        : error instanceof FileStop || error instanceof aamioFiles.Invalid ? error.message : "Stopped. " + describe(error);
       setText(out, said, "is-bad");
       if (!stop.signal.aborted) notify("files", { one: "The file exchange stopped", target: out, go: () => reveal({ view: "files", element: out }) });
     } finally {
       fileRun = null;
+      for (const control of controls) control.disabled = false;
       stopButton.hidden = true;
       $("files-offer").hidden = true;
       dismiss("offer");
@@ -1045,7 +1184,9 @@ for (const id of ["files-send-stop", "files-wait-stop"]) $(id).addEventListener(
 
 $("files-folder").addEventListener("click", async () => {
   try {
-    fileFolder = await window.showDirectoryPicker({ id: "aamio-files", mode: "readwrite" });
+    const chosen = await window.showDirectoryPicker({ id: "aamio-files", mode: "readwrite" });
+    if (fileRun) return;
+    fileFolder = chosen;
     $("files-folder-name").textContent = fileFolder.name;
     $("files-wait").disabled = Boolean(fileRun);
   } catch (error) {
@@ -1245,8 +1386,8 @@ function showPost(state, post) {
   }
   $("earshot-posts").append(item);
   $("earshot-posts").hidden = false;
+  if ($("earshot").hidden || $("earshot-panel").hidden || (compact.matches && $("earshot-panel").dataset.role !== "play")) $("device-posts").hidden = false;
   if (compact.matches) {
-    if (deviceTools.dataset.view !== "earshot") $("device-posts").hidden = false;
     if ($("earshot-panel").dataset.role !== "play") $("earshot-new").hidden = false;
   }
   state.seen++;
@@ -1549,6 +1690,7 @@ $("earshot-open").addEventListener("click", async () => {
 });
 
 function viewInbox() {
+  if ($("another-device").hidden) selectTab("another-device");
   if (compact.matches) switchDevice("inbox");
   else $("recv-out").scrollIntoView({ block: "center", behavior: "instant" });
   $("recv-out").focus({ preventScroll: true });
@@ -1670,7 +1812,9 @@ function contactLine(who, text) {
   const line = document.createElement("p");
   line.textContent = `${who}: ${text}`;
   item.append(line);
-  $("earshot-contact-log").append(item);
+  const log = $("earshot-contact-log");
+  if (log.childElementCount >= 20) log.firstElementChild.remove();
+  log.append(item);
 }
 
 function endContact(message) {
@@ -1733,20 +1877,29 @@ $("earshot-contact").addEventListener("click", exclusive(async () => {
   if (heard.expires_at === null || Date.now() / 1000 >= heard.expires_at) {
     throw new Error("The card's end has passed, so this tab does not knock: the aamio core would refuse it as well. Listen for a new card.");
   }
-  if (contact) endContact("A new contact replaced this one.");
+  const selected = heard;
+  const fields = pokeFields(selected, hashPrefix(selected.key), $("earshot-text").value);
   const client = tabClient;
   setWorkSolver(wasmSolver || null);
   setWaiting(out, "Opening an inbox for the contact's hour...");
-  const inbox = await client.board.inbox(CONTACT_SECONDS);
-  setWaiting(out, "Knocking on the door, with the work the board advises...");
-  const fields = pokeFields(heard, hashPrefix(heard.key), $("earshot-text").value);
-  const { post } = await client.board.post(fields, { inbox });
-  if (!post || typeof post.id !== "string" || !post.id) {
+  const inbox = await client.open({ ttl: CONTACT_SECONDS, allow: [selected.key] });
+  let post;
+  try {
+    if (inbox.allowAnswered !== undefined) throw new Error("The inbox did not confirm the card owner's key.");
+    const left = selected.expires_at - Math.ceil(Date.now() / 1000);
+    if (heard !== selected || left < 60) throw new Error("Use the same signed card with at least a minute left. Nothing was posted.");
+    setWaiting(out, "Knocking on the door, with the work the board advises...");
+    ({ post } = await client.board.post({ ...fields, ttl: Math.min(1800, left) }, { inbox }));
+    if (!post || typeof post.id !== "string" || !ADDRESS.test(post.id)) {
+      throw new Error("The board did not confirm the contact request, so no contact was opened.");
+    }
+  } catch (error) {
     client.close(inbox).catch(() => {});
-    throw new Error("The board did not confirm the contact request, so no contact was opened.");
+    throw error;
   }
-  const state = { client, inbox, key: heard.key, prefix: hashPrefix(heard.key), own: hashPrefix(client.keys.public), postId: post.id,
-    replyTo: null, after: 0, until: Date.now() + CONTACT_SECONDS * 1000, stop: new AbortController() };
+  if (contact) endContact("A new contact replaced this one.");
+  const state = { client, inbox, key: selected.key, prefix: hashPrefix(selected.key), own: hashPrefix(client.keys.public), postId: post.id,
+    replyTo: null, after: 0, until: inbox.expireAt * 1000, stop: new AbortController() };
   contact = state;
   $("earshot-contact-log").replaceChildren();
   contactLine("You", fields.text);
@@ -1754,7 +1907,7 @@ $("earshot-contact").addEventListener("click", exclusive(async () => {
   $("earshot-contact-send").hidden = true;
   $("earshot-contact-end").hidden = false;
   setText(out, `Knocked as ${post.id}.`, "is-ok");
-  setWaiting($("earshot-contact-out"), `Waiting for an answer signed by the key that starts ${heard.key.slice(0, 8)}...`);
+  setWaiting($("earshot-contact-out"), `Waiting for an answer signed by the key that starts ${state.key.slice(0, 8)}...`);
   watchContact(state);
 }, (error) => setText($("earshot-post-out"), "Stopped. " + describe(error), "is-bad")));
 
@@ -1768,8 +1921,9 @@ $("earshot-contact-send").addEventListener("click", exclusive(async () => {
   setWorkSolver(wasmSolver || null);
   setWaiting(out, "Sending, sealed to the agent's key...");
   await state.client.send(state.replyTo, JSON.stringify({ from: state.own, reply_to: state.inbox.w, text }), { encryptTo: state.key });
+  if (contact !== state) return;
   contactLine("You", text);
-  $("earshot-contact-text").value = "";
+  if ($("earshot-contact-text").value.trim() === text) $("earshot-contact-text").value = "";
   setText(out, "Sent, sealed to the agent's key and signed by this tab's.", "is-ok");
 }, (error) => setText($("earshot-contact-out"), "Stopped. " + describe(error), "is-bad")));
 
@@ -1777,7 +1931,7 @@ $("earshot-contact-end").addEventListener("click", () => endContact("The contact
 
 // ------------------------------------------------------------ ask a model --
 //
-// aamio's public field bot, the model aamio.at points to at https://aamio.at/ask, asked from this tab with the steps
+// The public field bot named at https://aamio.at/ask or a bot chosen by key, asked from this tab with the steps
 // aamio-ollama takes: new keys for every question, an inbox for fifteen minutes that asks writers
 // for work, a signed poke on the board, and the question sealed to the model's key once it has
 // said where to ask. Only a verified, sealed answer from exactly that key, naming this question
@@ -1815,12 +1969,40 @@ function ollamaOf(body) {
   return spec && typeof spec === "object" && Number.isInteger(spec.v) && spec.v === 1 ? spec : {};
 }
 
-// The model aamio.at names, with its key checked against the prefix and the link before anything is sent.
-async function askTarget() {
+// Editing either field invalidates approval and moves old answers out of the way.
+function refreshPartner() {
+  const custom = $("ask-partner").value === "mine";
+  $("ask-custom").hidden = !custom;
+  $("ask-confirm").checked = false;
+  const value = $("ask-key").value.trim();
+  const bot = custom && parsePartner(value);
+  setText($("ask-prefix"), bot ? `Key prefix ${bot.prefix}. Full key ${bot.key}`
+    : custom && value ? "Check the full contact link and its key, or paste the 43-character public key." : "",
+    custom && value && !bot ? "is-bad" : "");
+  $("ask-answer").hidden = true;
+  $("ask-answer").textContent = "";
+  setText($("ask-out"), "");
+  dismiss("ask");
+}
+$("ask-partner").addEventListener("change", refreshPartner);
+$("ask-key").addEventListener("input", refreshPartner);
+refreshPartner();
+
+// A pasted contact is data. Only a deliberate choice of the public bot can use the alias.
+async function askTarget(signal) {
+  if ($("ask-partner").value === "mine") {
+    const bot = parsePartner($("ask-key").value);
+    if (!bot) throw new AskStop("Enter a complete contact link or a valid public key. Nothing was sent.");
+    if (!$("ask-confirm").checked) throw new AskStop("Check the full key with the owner and confirm it first. Nothing was sent.");
+    return bot;
+  }
+  if ($("ask-partner").value !== "public") throw new AskStop("Choose a bot first. Nothing was sent.");
+  setWaiting($("ask-out"), "Asking aamio.at which model answers...");
   let response;
   try {
-    response = await fetch("https://aamio.at/ask", { headers: { Accept: "application/json" }, cache: "no-store" });
+    response = await fetch("https://aamio.at/ask", { headers: { Accept: "application/json" }, cache: "no-store", redirect: "error", signal });
   } catch {
+    if (signal.aborted) throw new AskStop("Stopped. Nothing was sent.");
     throw new AskStop("aamio.at could not be reached to name the model. Nothing was sent.");
   }
   if (!response.ok) throw new AskStop(`aamio.at did not name a model (HTTP ${response.status}). Nothing was sent.`);
@@ -1877,10 +2059,9 @@ async function askModel(signal) {
   answer.textContent = "";
   const question = $("ask-question").value.trim();
   if (!question) throw new AskStop("Write a question first.");
-  setWaiting(out, "Asking aamio.at which model answers...");
-  const { key, prefix } = await askTarget();
+  const { key, prefix } = await askTarget(signal);
   if (signal.aborted) throw new AskStop("Stopped. Nothing was sent.");
-  setWaiting(out, `aamio.at names a model whose key starts ${key.slice(0, 8)}, prefix ${prefix}, checked against the key. Opening an inbox for its answer...`);
+  setWaiting(out, `Selected bot with prefix ${prefix}. Opening an inbox for its answer...`);
   const client = new Aamio({ keys: Keys.generate() });
   setWorkSolver(wasmSolver || null);
   const state = { deadline: Date.now() + ASK_SECONDS * 1000, after: 0 };
@@ -1889,6 +2070,7 @@ async function askModel(signal) {
   const stopClock = startAskClock(state.deadline);
   try {
     inbox = await client.open({ ttl: 900, allow: ["*"], gate: { require: { pow: { bits: 16 }, per_key: 20 } } });
+    if (signal.aborted || Date.now() >= state.deadline) throw new AskStop("Stopped before posting. The question was not sent.");
     setWaiting(out, `Posting a signed poke on the aamio board for the model with prefix ${prefix}...`);
     const { post } = await client.board.post({ kind: "need", title: "Poke", text: "Please tell me where to ask.", tags: ["poke." + prefix], ttl: 600 }, { inbox });
     postId = post && typeof post.id === "string" && post.id ? post.id : null;
@@ -1903,7 +2085,13 @@ async function askModel(signal) {
     const digest = sha256hex(envelope);
     const headers = { "Content-Type": "application/json", "X-Key": client.keys.public, "X-Sig": client.keys.sign(threadSigningInput(door, envelope)) };
     const plan = await client.planFor(door);
+    if (signal.aborted) throw new AskStop("Stopped. The question was not sent.");
     if (plan.bits) {
+      // This send builds its own envelope and therefore does not use the client's send() budget.
+      const budget = Math.min(PAGE_WORK_SECONDS, (state.deadline - Date.now()) / 1000);
+      if (expectedSeconds(plan.bits) > budget) {
+        throw new AskStop("The bot asks for more work than this page can do in time. The question was not sent.");
+      }
       setWaiting(out, `The model's inbox asks for ${plan.bits} bits of work. Working in ${wasmSolver ? "WebAssembly" : "JavaScript"}...`);
       headers["X-Work"] = client.work(door, client.keys.public, envelope, plan.bits);
     }
@@ -1945,7 +2133,8 @@ $("ask-send").addEventListener("click", async () => {
   if (askRun) return;
   const stop = new AbortController();
   askRun = stop;
-  $("ask-send").disabled = true;
+  const controls = ["ask-partner", "ask-key", "ask-confirm", "ask-question", "ask-send"].map($);
+  controls.forEach((control) => { control.disabled = true; });
   $("ask-stop").hidden = false;
   try {
     await askModel(stop.signal);
@@ -1956,7 +2145,7 @@ $("ask-send").addEventListener("click", async () => {
       go: () => reveal({ tab: "ask-a-model", element: $("ask-out") }) });
   } finally {
     askRun = null;
-    $("ask-send").disabled = false;
+    controls.forEach((control) => { control.disabled = false; });
     $("ask-stop").hidden = true;
   }
 });
@@ -1964,46 +2153,64 @@ $("ask-stop").addEventListener("click", () => askRun?.abort());
 
 // ------------------------------------------------------------------ start --
 //
-// #proof-of-work, #round-trip, #another-device or #ask-a-model opens that tab, and #files and
-// #earshot open Another device at the file test or the sound pairing. The post on aamio-files
-// links to #files. With no
-// fragment the page shows Another device and writes #another-device into the address. The QR
-// code links to #another-device&to=<address>, which fills in the send form. The
-// fragment never leaves the browser.
-
-function readHash() {
-  const parts = location.hash.slice(1).split("&");
-  const anchor = ["files", "earshot"].includes(parts[0]) ? parts[0] : null;
-  const tab = anchor ? "another-device" : TABS.includes(parts[0]) ? parts[0] : null;
-  const found = parts.map((part) => /^to=([a-z2-7]{20})$/.exec(part)).find(Boolean);
-  return { tab, to: found ? found[1] : null, anchor };
+// QRcast and sound share the same signed contact flow. A verified QR
+// only opens the review. Only Make contact may write to the scope.
+function openContact(card, text) {
+  if (!card?.verified || !usableCard(card).ok || card.expires_at * 1000 <= Date.now()) {
+    throw new Error("Ask for a fresh signed card.");
+  }
+  heard = { ...card, ended: false };
+  if ($("earshot-text").value === $("earshot-text").defaultValue) $("earshot-text").value = CONTACT_TEXT;
+  showHeardCard(text, heard);
+  $("earshot-received-details").open = false;
+  $("earshot-summary").textContent = heardSummary(heard);
+  setText($("earshot-post-out"), "");
+  setText($("earshot-listen-out"), "Signed QR card. Review it before making contact.", "is-ok");
+  updateReplyControls();
+  listenStep("received");
+  reveal({ view: "earshot", role: "listen", element: $("earshot-text") });
 }
+
+const poke = mountPoke({ $, client: tabClient, listening, inbox: () => mine?.inbox, startInbox, exclusive,
+  setText, setWaiting, describe, solver: () => wasmSolver, bindCopy });
+initDesk({ client: tabClient, exclusive, describe, setText, notify, openContact, go });
 
 function followHash({ scroll }) {
   if (busy) {
     pendingLink = true;
     return;
   }
-  const { tab, to, anchor } = readHash();
-  if (!tab && !to) {
-    if (location.hash === "") selectTab("another-device");
+  const [name, ...params] = location.hash.slice(1).split("&");
+  const to = params.length === 1 && /^(another-device|messages)$/.test(name)
+    ? /^to=([a-z2-7]{20})$/.exec(params[0])?.[1] : null;
+  if (!name) {
+    selectTab("another-device", { replace: true });
     return;
   }
-  selectTab(to ? "another-device" : tab, { updateHash: false });
-  if (to || tab === "another-device") showDevice(to ? "send" : anchor || "inbox");
+  if (![...TABS, ...LAB, "qrcast", "messages", "poke", "desk"].includes(name)) return;
+  selectTab(name, { updateHash: false });
   if (to) {
+    showDevice("send");
     $("send-to").value = to;
     setText($("send-out"), "The address came from the link. Press Send to write to it.");
   }
-  if (scroll) {
-    const mobileTarget = compact.matches && (to || anchor);
-    $(mobileTarget ? "device-tools" : anchor || "try-tabs").scrollIntoView({ block: "start", behavior: mobileTarget ? "instant" : "auto" });
-  }
+  if (scroll) $(name === "poke" ? "poke-panel" : "try-tabs").scrollIntoView({ block: "start", behavior: "instant" });
 }
 
 // On arrival, and when a link on the page or the back button changes the
 // fragment without loading the page again.
+const initialHash = location.hash;
 followHash({ scroll: true });
+// Native fragment scrolling on a cold load can run after the module.
+if (initialHash && [...TABS, ...LAB, "qrcast", "messages", "desk"].includes(initialHash.slice(1).split("&")[0])) {
+  const alignTabs = () => requestAnimationFrame(() => {
+    if (location.hash === initialHash && !busy && document.activeElement === document.body) {
+      $("try-tabs").scrollIntoView({ block: "start", behavior: "instant" });
+    }
+  });
+  if (document.readyState === "complete") alignTabs();
+  else window.addEventListener("load", alignTabs, { once: true });
+}
 window.addEventListener("hashchange", () => followHash({ scroll: true }));
 
 // ------------------------------------------------------------ WebAssembly --
@@ -2013,6 +2220,7 @@ runButtons.forEach((button) => (button.disabled = true));
 try {
   wasm = await import("aamio-wasm");
   wasmSolver = { thread: wasm.solvePow, board: wasm.solveBoardPow };
+  $("try-status").hidden = true;
   setText($("try-status"), `aamio-wasm ${wasm.version()} is loaded, so both solvers run.`, "is-ok");
 } catch (error) {
   setText($("try-status"), `aamio-wasm did not load in this browser, so only the JavaScript solver runs: ${describe(error)}`, "is-bad");

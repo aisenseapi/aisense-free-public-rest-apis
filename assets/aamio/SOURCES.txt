@@ -1,8 +1,8 @@
 Modules served for https://aisense.no/try-aamio
 
-Copied unchanged from npm. aamio 0.8.15 on 18 December 2026, aamio-files
-0.4.6 on 17 December 2026, the other two on 18 September 2026. Nothing on the
-page loads code from any other host.
+Upstream code except for the QRcast browser adapter. aamio 0.8.15 on 18 December 2026,
+aamio-files 0.5.0 on 21 December 2026, 0.4.6 on 17 December 2026, aamio-wasm and
+tweetnacl on 18 September 2026. QRcast and jsQR on 21 December 2026. Nothing on the page loads code from any other host.
 
 aamio 0.8.15, MIT, Copyright (c) 2026 AI SENSE AS
   source   https://registry.npmjs.org/aamio/-/aamio-0.8.15.tgz
@@ -19,7 +19,24 @@ aamio-wasm 0.1.1, MIT, Copyright (c) 2026 AI SENSE AS
   aamio-wasm-0.1.1/web/aamio_wasm_bg.wasm   package/web/aamio_wasm_bg.wasm
     sha256 894c2dd05a20e8fe2ff58e381f37143cc51920cc9136aadf66d7e479d3b75303
 
-aamio-files 0.4.6, MIT No Attribution, Copyright 2026 AI SENSE AS
+aamio-files 0.5.0, MIT No Attribution, Copyright 2026 AI SENSE AS
+  source   https://github.com/aisenseapi/aamio-js/tree/e6e2c8455a2494f634c31606f0916d9ef9b6eff6/addons/files
+           Browser APIs for formats 1 and 3. The import map resolves
+           tweetnacl to the local module listed below.
+  aamio-files-0.5.0/core.js                 addons/files/src/core.js
+    sha256 967fc31f86e277ea83cb493c0c5cbf635b9e46a699e8373cc0d6acdd4c1f2492
+  aamio-files-0.5.0/json.js                 addons/files/src/json.js
+    sha256 5a63f0df336905a771a29b902e30ea2f805146d48ca60e472588b671063c861b
+  aamio-files-0.5.0/accept-rules.js         addons/files/src/accept-rules.js
+    sha256 c08c00baec1817cfde7a0a1a79dd104fe5ae96601e57e3b797f1f27d55b72a25
+  aamio-files-0.5.0/storage.js              addons/files/src/storage.js
+    sha256 1d042471ba9442f4975a767708119fa8f0de4705b4e5cb84d90ea3114ac4225d
+  aamio-files-0.5.0/storage-http.js         addons/files/src/storage-http.js
+    sha256 593855544c60d6e39a63230584ca51fb4ad9f43e5a7fa0d1e0e511f9e17fd3de
+  aamio-files-0.5.0/LICENSE                 addons/files/LICENSE
+    sha256 3e9ac03485f7bf95a943137ec0e630558b0191b1be3e2d5c5199fbcc21c9b6d5
+
+aamio-files 0.4.6, MIT No Attribution, Copyright 2026 AI SENSE AS (previous page)
   source   https://registry.npmjs.org/aamio-files/-/aamio-files-0.4.6.tgz
            the browser core, aamio-files/core: format 1 without a file system
   aamio-files-0.4.6/core.js                 package/src/core.js
@@ -35,5 +52,20 @@ tweetnacl 1.0.3, public domain (Unlicense)
            since the package itself ships no ES module
   tweetnacl-1.0.3/tweetnacl.js
     sha256 551d1d6e7183ee5fcf7a11f72bb73a981c1aae408f56cc735b08833d68ab167d
+
+QRcast browser adapter, MIT, AI SENSE AS
+  source   https://github.com/aisenseapi/aamio-js/blob/e6e2c8455a2494f634c31606f0916d9ef9b6eff6/addons/qrcast/src/symbol.js
+           Removed Node imports and drawing. Uses TextEncoder, Uint8Array and RangeError.
+  qrcode-qrcast-0.5.0/symbol.js
+    sha256 f1174c2da38104bea3605ce2c24aee933abb3a4882b773561ceb223b7a5cf8af
+  qrcode-qrcast-0.5.0/LICENSE
+    sha256 d571e9f51e4fc3d113266434b5133f04eecfae165f27814b4213109ed773dea3
+
+jsQR 1.4.0, Apache 2.0
+  source   https://registry.npmjs.org/jsqr/-/jsqr-1.4.0.tgz
+  qrcode-jsqr-1.4.0/jsQR.js                 package/dist/jsQR.js
+    sha256 bc40c8a15196236b2314db0856f72ca0b49980cd5413b8c852a7349f5fee0859
+  qrcode-jsqr-1.4.0/LICENSE                 final blank line removed
+    sha256 b40930bbcf80744c86c46a12bc9da056641d722716c378f5659b9e555ef833e1
 
 Each directory holds the license file from its package.
