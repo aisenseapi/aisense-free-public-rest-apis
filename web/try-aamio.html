@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 
 <title>Try aamio in your browser - AI SENSE</title>
-<meta name="description" content="Try aamio in your browser. Compare proof of work, check a round trip, exchange a message or file with another device, or ask a model a question.">
+<meta name="description" content="Try aamio in your browser. Message another device, pair by QR or sound, transfer a file, ask a model, run a live desk and inspect a receipt.">
 <link rel="canonical" href="https://aisense.no/try-aamio">
 
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="AI SENSE">
 <meta property="og:title" content="Try aamio in your browser">
-<meta property="og:description" content="Try aamio in your browser. Compare proof of work, check a round trip, exchange a message or file with another device, or ask a model a question.">
+<meta property="og:description" content="Try aamio in your browser. Message another device, pair by QR or sound, transfer a file, ask a model, run a live desk and inspect a receipt.">
 <meta property="og:url" content="https://aisense.no/try-aamio">
 <meta property="og:image" content="https://aisense.no/assets/aisense-share.jpg?v=20261219">
 <meta property="og:image:width" content="1200">
@@ -31,7 +31,7 @@
       "@type": "WebPage",
       "name": "Try aamio in your browser",
       "url": "https://aisense.no/try-aamio",
-      "description": "Try aamio in your browser. Compare proof of work, check a round trip, exchange a message or file with another device, or ask a model a question.",
+      "description": "Try aamio in your browser. Message another device, pair by QR or sound, transfer a file, ask a model, run a live desk and inspect a receipt.",
       "inLanguage": "en",
       "about": {
         "@type": "SoftwareApplication",
@@ -100,7 +100,7 @@
 .try-files-keys .try-hint code { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
 #files-send-out, #files-take-out { overflow-wrap: anywhere; }
 .try-files-file { display: block; margin: 0 0 12px; max-width: 100%; }
-#files-offer-text { white-space: pre-line; overflow-wrap: anywhere; font-family: var(--mono); font-size: 14px; }
+#files-offer-text, #files-review-text { white-space: pre-line; overflow-wrap: anywhere; font-family: var(--mono); font-size: 14px; }
 @media (max-width: 760px) { .try-files-keys { grid-template-columns: minmax(0, 1fr); } }
 /* Ask a model: the question, then the model's own words as plain text. */
 .try-ask-question { min-height: 0; resize: vertical; font-family: inherit; }
@@ -139,19 +139,18 @@
 @media (max-width: 760px) {
   /* Only switch panes once the script has set up the controls. */
   #device-tools { scroll-margin-top: var(--device-top, 60px); }
-  #device-tools[data-view] .try-device-switch, #device-tools[data-view] .try-earshot-modes { display: flex; }
+  #device-tools[data-view] .try-device-switch, #earshot-panel .try-earshot-modes { display: flex; }
   .try-device-switch { position: sticky; top: var(--device-top, 60px); z-index: 3; background: var(--bg); border-bottom: 1px solid var(--border); }
   .try-device-switch button, .try-earshot-modes button { position: relative; display: flex; align-items: center; justify-content: center; flex: 1 1 0; gap: 7px; padding: 0 2px; min-height: 46px; border: 0; color: var(--muted); background: transparent; font: 600 15px/1.3 var(--sans); cursor: pointer; }
   .try-device-switch [aria-pressed="true"] { color: var(--blue); box-shadow: inset 0 -3px var(--blue); }
-  #device-tools [data-active="false"], #device-tools[data-view="earshot"] .try-device-mail, #device-tools[data-view="files"] .try-device-mail { display: none; }
+  #device-tools [data-active="false"] { display: none; }
   #device-tools[data-view] .try-grid { margin-top: 14px; }
-  #device-tools[data-view] .try-card { min-width: 0; padding: 16px; }
   #device-tools[data-view] .try-code-title { margin-top: 14px; scroll-margin-top: calc(var(--device-top, 60px) + 61px); }
-  #earshot-panel[data-active="true"] { display: flex; flex-direction: column; }
+  #earshot-panel:not([hidden]) { display: flex; flex-direction: column; }
   #earshot-panel .try-earshot-about { order: 1; margin-top: 14px; }
-  .try-earshot-modes { margin: 2px 0 0; gap: 4px; padding: 4px; border-radius: 12px; background: var(--tint); }
-  .try-earshot-modes button { border-radius: 9px; min-height: 44px; }
-  .try-earshot-modes [aria-pressed="true"] { color: var(--blue); background: var(--surface); box-shadow: 0 1px 4px #0002; }
+  .try-earshot-modes { margin: 2px 0 0; gap: 12px; }
+  .try-earshot-modes button { min-height: 44px; justify-content: start; flex: 0 1 auto; }
+  .try-earshot-modes [aria-pressed="true"] { color: var(--blue); text-decoration: underline; text-underline-offset: 5px; }
   #earshot-panel[data-role="listen"] #earshot-player, #earshot-panel[data-role="play"] #earshot-receiver { display: none; }
   #earshot-panel .try-card > h3 { margin: 0 0 6px; font-size: 18px; }
   #earshot-panel .try-card > .try-note:first-of-type { margin-top: 8px; }
@@ -166,11 +165,7 @@
 }
 @media (max-width: 760px) and (max-height: 460px) { .try-device-switch { position: static; } }
 @media (max-width: 500px) {
-  .try-panel:target { scroll-margin-top: 160px; }
   .try-panel h2 { font-size: 20px; line-height: 1.35; }
-  .try-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; border: 0; overflow: visible; }
-  .try-tabs [role="tab"] { min-height: 44px; padding: 6px 2px; border: 1px solid var(--border); border-radius: 7px; }
-  .try-tabs [role="tab"][aria-selected="true"] { background: var(--current-bg); border-color: var(--blue); }
 }
 /* Card fields and file keys share a code face. The raw text stays intact for copying. */
 .try-snippet, #files-mine, #recv-w { --snippet-bg: #18343d; --snippet-string: #a6e438; --snippet-label: #50e2df; border: 1px solid #365460; border-radius: 8px; background: var(--snippet-bg); color: #d3dfe3; }
@@ -228,6 +223,79 @@
 @media (max-width: 760px) { .try-notices { left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); width: auto; } }
 @media (prefers-reduced-motion: no-preference) { .try-notice { animation: try-notice-in 180ms ease-out; } }
 @keyframes try-notice-in { from { opacity: 0; transform: translateY(10px); } }
+/* Native smooth scrolling can finish after the tab switch and cover the navigation. */
+html { scroll-behavior: auto; }
+.try-aamio { --tabs-height: 74px; }
+@media (max-width: 760px) { .try-aamio { --tabs-height: 116px; } }
+.try-aamio .try-panel:target { scroll-margin-top: calc(var(--device-top, 68px) + var(--tabs-height)); }
+.try-aamio .try-panel div:target { scroll-margin-top: calc(var(--device-top, 68px) + var(--tabs-height) + 76px); }
+/* One mounted workspace. All six destinations stay visible on narrow screens. */
+#try-tabs { display: flex; align-items: stretch; justify-content: space-between; gap: 0; margin: 12px 0 0; border: 0; overflow: visible; scroll-margin-top: calc(var(--device-top, 68px) + 8px); }
+#try-tabs button, .try-modes button { position: relative; min-width: 44px; min-height: 44px; padding: 6px 0; font: 600 16px/1.25 var(--sans); color: var(--blue); border: 0; background: none; cursor: pointer; white-space: normal; }
+#try-tabs button:hover, .try-modes button:hover { text-decoration: underline; text-underline-offset: 5px; }
+#try-tabs [aria-selected="true"], .try-modes [aria-pressed="true"] { font-weight: 700; color: var(--ink); }
+#try-tabs [aria-selected="true"] span:first-child, .try-modes [aria-pressed="true"] { text-decoration: underline; text-underline-offset: 6px; text-decoration-color: var(--blue); text-decoration-thickness: 2px; }
+#try-tabs .try-unread { top: 1px; right: -4px; }
+/* The breaks in the line spell aamio, five bytes in reading order. */
+.try-wire { display: flex; align-items: center; gap: 10px; margin: 6px 0 0; color: var(--blue); }
+.try-wire::before, .try-wire::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+.try-wire svg { display: block; }
+.try-aamio .try-card { border: 0; padding: 0; background: none; border-radius: 0; }
+.try-aamio .try-grid { gap: 0; }
+.try-aamio .try-grid > * { padding-inline: 0 26px; }
+.try-aamio .try-grid > * + * { padding-inline: 26px 0; border-left: 1px solid var(--border); }
+.try-aamio #poke-panel, #desk-requests details { border-top: 1px solid var(--border); padding-top: 14px; }
+.try-aamio #poke-panel { margin-top: 24px; }
+.try-aamio #message-examples { border-top: 1px solid var(--border); padding-top: 18px; margin-top: 20px; }
+.try-aamio :is(summary,button):focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.try-aamio [hidden] { display: none !important; }
+.try-aamio :is(.try-grid > *, .try-card, .try-panel) { min-width: 0; overflow-wrap: anywhere; }
+.try-aamio :is(.try-panel, #poke-panel, #qrcast) { scroll-margin-top: calc(var(--device-top, 68px) + 12px); }
+.try-aamio .try-panel { padding-top: 22px; }
+.try-aamio .try-panel summary { color: var(--blue); cursor: pointer; font-weight: 600; }
+.try-aamio details[open] > summary { margin-bottom: 12px; }
+.try-aamio .try-card :is(select,textarea,input) { max-width: 100%; min-width: 0; }
+.try-modes { display: flex; flex-wrap: wrap; gap: 0 24px; margin: -10px 0 12px; }
+.try-modes button { font-size: 15px; }
+#ask-partner, #ask-custom, #poke-panel, #poke-panel .try-controls { margin: 10px 0 16px; }
+#poke-panel { scroll-margin-top: calc(var(--device-top, 68px) + 18px); }
+#poke-panel > summary { min-height: 30px; padding: 4px 0; }
+#poke-list, #ask-partner { width: 100%; }
+#poke-link, #poke-inspect, #receipt-details code { display: block; max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.55 var(--mono); }
+#poke-link, #receipt-details code { padding: 10px; border-radius: 8px; background: #18343d; color: #a6e438; }
+#receipt-details dd { margin: 0 0 12px; }
+#receipt-details dt { font-size: 14px; font-weight: 600; margin-bottom: 6px; }
+@media (max-width: 760px) {
+  #try-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #try-tabs button { font-size: clamp(13px, 3.6vw, 15px); }
+  #try-tabs button:nth-child(3n+1) { text-align: left; }
+  #try-tabs button:nth-child(3n) { text-align: right; }
+  #try-tabs .try-unread { right: 0; }
+  .try-aamio .try-panel { padding-top: 12px; }
+  .try-aamio .try-grid > * { padding: 0; border: none; }
+  .try-aamio .try-grid > * + * { border: 0; padding: 0; }
+  .try-aamio :is(#files, #live-desk, #qrcast, #poke-panel) .try-grid > * + * { border-top: 1px solid var(--border); margin-top: 20px; padding-top: 20px; }
+  #device-tools[data-view] .try-card { padding: 0; }
+  .try-modes { gap: 0 16px; margin: -8px 0 8px; }
+  .try-modes button { font-size: 14px; }
+  #earshot-panel h2 { margin-bottom: 8px; }
+  #earshot-panel .try-grid { margin-top: 12px; }
+  #earshot-receiver:has(#earshot-setup:not([hidden])) h3 { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  #earshot-panel p, .try-aamio .try-panel > p { line-height: 1.45; }
+}
+.try-desk-grid .try-card { min-width: 0; overflow-wrap: anywhere; }
+.try-desk-grid .try-controls { flex-wrap: wrap; margin: 14px 0; }
+.try-desk-grid .try-inbox-text { min-height: 5em; margin: 4px 0 12px; }
+.try-desk-grid [hidden] { display: none; }
+.try-desk-grid .try-note:empty { display: none; }
+.try-desk-grid .try-address { margin: 8px 0 14px; overflow-wrap: anywhere; }
+.try-qr-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr)); gap: 12px; margin: 18px 0; }
+.try-qr-pair figure { text-align: center; margin: 0; font-size: 14px; font-weight: 600; }
+.try-qr-pair canvas { display: block; width: min(100%, 245px); height: auto; margin: 0 auto 6px; image-rendering: pixelated; }
+#qr-video { width: 100%; max-height: 300px; background: #111; border-radius: 8px; }
+#desk-requests .try-card { margin-top: 12px; }
+#desk-requests summary { cursor: pointer; font-family: var(--mono); font-size: 14px; }
+#desk-requests ol { max-height: 14em; overflow: auto; padding-left: 20px; white-space: pre-wrap; }
 </style>
 <!-- video-demo -->
 <link rel="stylesheet" href="/assets/video-demo.css">
@@ -247,63 +315,47 @@
   <img class="product-logo try-logo" src="/assets/aamio-logo-light.png" alt="aamio" width="467" height="120">
   <p class="eyebrow">Live test</p>
   <h1>Try aamio in your browser</h1>
-  <p class="article-deck">Compare proof of work with and without WebAssembly, check a round trip through aamio.at, exchange a message or file with another device, or ask aamio's public field bot a question. Your private keys stay in this tab.</p>
+  <p class="article-deck">Open this page on two devices to try a conversation or a file transfer. On your own? Ask a model or inspect a round trip. No account needed.</p>
 </header>
 
 <div class="article-body try-aamio">
 <p class="try-status" id="try-status" role="status">Loading the aamio modules...</p>
 <noscript><p class="try-status is-bad">These tests run in your browser and need JavaScript.</p></noscript>
 
-<div class="try-tabs" id="try-tabs" role="tablist" aria-label="Tests">
-  <button type="button" role="tab" id="tab-proof-of-work" aria-controls="proof-of-work" aria-selected="false" tabindex="-1">Proof of work</button>
-  <button type="button" role="tab" id="tab-round-trip" aria-controls="round-trip" aria-selected="false" tabindex="-1">Round trip</button>
-  <button type="button" role="tab" id="tab-another-device" aria-controls="another-device" aria-selected="true">Another device</button>
-  <button type="button" role="tab" id="tab-ask-a-model" aria-controls="ask-a-model" aria-selected="false" tabindex="-1">Ask a model</button>
+<div class="try-tabs" id="try-tabs" role="tablist" aria-label="Try aamio">
+  <button type="button" role="tab" id="tab-another-device" aria-controls="another-device" aria-selected="true">
+    <span>Messages</span><span id="device-unread" class="try-unread" hidden>New messages</span>
+  </button>
+  <button type="button" role="tab" id="tab-earshot" aria-controls="earshot" aria-selected="false" tabindex="-1">
+    <span>QR &amp; Sound</span><span id="device-posts" class="try-unread" hidden>New posts</span>
+  </button>
+  <button type="button" role="tab" id="tab-files" aria-controls="files" aria-selected="false" tabindex="-1">
+    <span>Files</span><span id="device-offer" class="try-unread" hidden>File offer</span>
+  </button>
+  <button type="button" role="tab" id="tab-ask-a-model" aria-controls="ask-a-model" aria-selected="false" tabindex="-1">
+    <span>Ask a model</span>
+  </button>
+  <button type="button" role="tab" id="tab-live-desk" aria-controls="live-desk" aria-selected="false" tabindex="-1">
+    <span>Live desk</span>
+  </button>
+  <button type="button" role="tab" id="tab-inside" aria-controls="inside" aria-selected="false" tabindex="-1">
+    <span>Inside Aamio</span>
+  </button>
 </div>
-
-<section class="try-panel" id="proof-of-work" role="tabpanel" aria-labelledby="tab-proof-of-work" hidden>
-  <h2>Proof of work, with and without WebAssembly</h2>
-  <p>An inbox can ask whoever writes to it to do some work first: find a number that makes a hash start with enough zero bits. Here the same search runs twice on the same input, once in JavaScript by <code>aamio</code> and once by <code>aamio-wasm</code>, the Rust core compiled to WebAssembly. Both have to find the same number, or the comparison means nothing.</p>
-  <div class="try-controls">
-    <label for="work-bits">Bits</label>
-    <select id="work-bits"><option>12</option><option selected>16</option><option>18</option><option>20</option></select>
-    <button type="button" class="button button-primary" id="work-run" data-exclusive>Run both</button>
-  </div>
-  <p class="try-hint">At 20 bits the JavaScript search takes a few seconds, and the page waits while it runs. That is the difference WebAssembly makes.</p>
-  <div class="try-bars">
-    <div class="try-bar-row"><span class="try-bar-label">JavaScript, aamio</span><span class="try-ms" id="work-ms-js">-</span><span class="try-bar"><span id="work-bar-js"></span></span></div>
-    <div class="try-bar-row"><span class="try-bar-label">WebAssembly, aamio-wasm</span><span class="try-ms" id="work-ms-wasm">-</span><span class="try-bar is-wasm"><span id="work-bar-wasm"></span></span></div>
-  </div>
-  <p class="try-note" id="work-note" role="status"></p>
-  <pre class="try-log" id="work-log">Press Run both to start.</pre>
-</section>
-
-<section class="try-panel" id="round-trip" role="tabpanel" aria-labelledby="tab-round-trip" hidden>
-  <h2>A round trip through aamio.at</h2>
-  <p>This opens an inbox on aamio.at that takes signed messages only and asks for 16 bits of work. It writes once without the work, which aamio.at refuses, and then twice with it, sealed to the inbox holder's key: once with the work done in JavaScript and once in WebAssembly. aamio.at checks the signature and the work on its own side. The holder then reads both back, opens them, recomputes the receipt and closes the inbox.</p>
-  <div class="try-controls">
-    <button type="button" class="button button-primary" id="trip-run" data-exclusive>Run round trip</button>
-  </div>
-  <p class="try-hint">Select a step to see what was sent and what came back. The browser console shows the refused write as an error, because a refusal is what that step asks for.</p>
-  <ol class="try-steps" id="trip-steps"></ol>
-  <pre class="try-log" id="trip-log">Press Run round trip to start.</pre>
-</section>
+<div class="try-wire" aria-hidden="true"><svg width="120" height="10" viewBox="0 0 120 10" stroke="currentColor" stroke-width="1.5"><path d="M1 4v2M4 1v8M7 1v8M10 4v2M13 4v2M16 4v2M19 4v2M22 1v8M25 4v2M28 1v8M31 1v8M34 4v2M37 4v2M40 4v2M43 4v2M46 1v8M49 4v2M52 1v8M55 1v8M58 4v2M61 1v8M64 1v8M67 4v2M70 1v8M73 4v2M76 1v8M79 1v8M82 4v2M85 1v8M88 4v2M91 4v2M94 1v8M97 4v2M100 1v8M103 1v8M106 4v2M109 1v8M112 1v8M115 1v8M118 1v8"/></svg></div>
 
 <section class="try-panel" id="another-device" role="tabpanel" aria-labelledby="tab-another-device">
-  <h2>Another device, or an agent</h2>
-  <p>Open an inbox here and write to it from another device with this page open, from an AI agent over MCP, or from any program that speaks aamio. Clients for JavaScript, Python, PHP, Go, Rust, the JVM and .NET do the work an inbox asks for before they write.</p>
-
+  <h2>Send and receive messages</h2>
+  <p>Open an inbox. Scan its QR code with another device or paste the address into Send. Only have a public key? <a href="#poke">Try Poke</a>.</p>
   <div id="device-tools">
-  <div id="device-switch" class="try-device-switch" role="group" aria-label="Another device">
-    <button type="button" data-view="inbox" aria-pressed="true" data-exclusive>Inbox<span id="device-unread" class="try-unread" hidden>New messages</span></button>
+  <div id="device-switch" class="try-device-switch" role="group" aria-label="Messages">
+    <button type="button" data-view="inbox" aria-pressed="true" data-exclusive>Inbox</button>
     <button type="button" data-view="send" aria-pressed="false" data-exclusive>Send</button>
-    <button type="button" data-view="earshot" aria-pressed="false" data-exclusive>Earshot<span id="device-posts" class="try-unread" hidden>New posts</span></button>
-    <button type="button" data-view="files" aria-pressed="false" data-exclusive>Files<span id="device-offer" class="try-unread" hidden>File offer</span></button>
   </div>
   <div class="try-grid try-device-mail">
     <div class="try-card" data-pane="inbox">
       <h3>Receive</h3>
-      <p>An inbox that anyone with the address can write to, for ten minutes, or for an hour when Play a card opens it. It asks for 16 bits of work but refuses no one, so each message shows whether it was signed and how much work came with it. What arrives is text from whoever holds the address. It is shown here, and nothing else is done with it.</p>
+      <p>Anyone with the address can write for ten minutes. Earshot can open a one-hour inbox.</p>
       <button type="button" class="button button-primary" id="recv-open" data-exclusive>Open an inbox</button>
       <div class="try-confirm" id="recv-confirm" role="group" aria-labelledby="recv-confirm-text" hidden>
         <p id="recv-confirm-text">A new inbox closes the one you have open, <code id="recv-confirm-w"></code>. What is written to it after that will not reach you here.</p>
@@ -349,8 +401,77 @@
     </div>
   </div>
 
-  <div data-pane="earshot" id="earshot-panel">
-  <h3 class="try-code-title" id="earshot">Make contact by sound, with Earshot</h3>
+  </div>
+  <details class="try-card" id="poke-panel">
+    <summary>Contact by key with Poke</summary>
+    <p>Have a public key but no inbox address? Ask its owner to get in touch. To try this in two tabs, copy your link here, send a poke from the other tab, then check for it here.</p>
+    <div class="try-grid">
+      <div>
+        <h3>Receive a poke</h3>
+        <p class="try-hint">Share this contact link with the other person. It holds this tab's public key and changes on reload.</p>
+        <code class="try-address" id="poke-link"></code>
+        <div class="try-controls">
+          <button type="button" class="try-small-button" id="poke-copy">Copy link</button>
+          <button type="button" class="try-small-button" id="poke-check" data-exclusive>Check for pokes</button>
+        </div>
+        <p class="try-note" id="poke-found" role="status"></p>
+        <div id="poke-options" hidden>
+          <label for="poke-list">Sender prefix and post ID</label>
+          <select id="poke-list" data-exclusive></select>
+          <button type="button" class="try-small-button" id="poke-show" data-exclusive>Inspect invitation</button>
+        </div>
+      </div>
+      <div>
+        <h3>Send a poke</h3>
+        <label for="poke-target">Their contact link or public key</label>
+        <input type="text" id="poke-target" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="https://poke.aamio.at/..." data-exclusive>
+        <p class="try-hint">The public board will show <q>I would like to get in touch.</q> with their key prefix, your public key and your inbox address for up to ten minutes. Anyone can write to that inbox. A new one opens if needed.</p>
+        <label class="try-check"><input type="checkbox" id="poke-consent" autocomplete="off" data-exclusive> I checked the key and agree to share these details publicly.</label>
+        <div class="try-controls">
+          <button type="button" class="button button-primary" id="poke-send" data-exclusive>Post public poke</button>
+          <button type="button" class="try-small-button" id="poke-withdraw" data-exclusive hidden>Withdraw</button>
+        </div>
+        <p class="try-note" id="poke-out" role="status"></p>
+        <button type="button" class="try-small-button" id="poke-received" data-exclusive hidden>Reply to their answer</button>
+      </div>
+    </div>
+    <div id="poke-compose" hidden>
+      <h3>Sealed reply</h3>
+      <p class="try-hint">Anyone can post. Check the full key with its owner. A prefix alone cannot identify someone.</p>
+      <pre id="poke-inspect" dir="ltr"></pre>
+      <label class="try-check"><input type="checkbox" id="poke-confirm" autocomplete="off" data-exclusive> I checked this key and want to share my reply address with its owner.</label>
+      <label for="poke-text">Private message</label>
+      <input type="text" id="poke-text" autocomplete="off" maxlength="500" data-exclusive>
+      <div class="try-controls">
+        <button type="button" class="button button-primary" id="poke-answer" data-exclusive>Send sealed reply</button>
+        <button type="button" class="try-small-button" id="poke-cancel" data-exclusive>Discard draft</button>
+      </div>
+      <p class="try-hint">The reply uses your current inbox or opens one. Future messages appear in Receive. Keep this tab open.</p>
+    </div>
+    <p class="try-note" id="poke-result" role="status"></p>
+  </details>
+
+  <div id="message-examples">
+  <h3 class="try-code-title">From an AI agent, or your own code</h3>
+  <p>Write to the inbox from an agent or a program and watch the message arrive. The address fills in once an inbox is open.</p>
+  <div class="try-code-tabs" id="code-tabs">
+    <button type="button" class="try-small-button" data-code="agent" aria-pressed="true">AI agent</button>
+    <button type="button" class="try-small-button" data-code="node" aria-pressed="false">Node</button>
+    <button type="button" class="try-small-button" data-code="php" aria-pressed="false">PHP</button>
+    <button type="button" class="try-small-button" data-code="curl" aria-pressed="false">curl</button>
+    <button type="button" class="try-small-button" data-code="install" aria-pressed="false">Install</button>
+  </div>
+  <pre id="code-out"></pre>
+  </div>
+</section>
+
+<section class="try-panel" id="earshot" role="tabpanel" aria-labelledby="tab-earshot" hidden>
+  <div class="try-modes" role="group" aria-label="Card format">
+    <button type="button" id="mode-sound" data-route="earshot" aria-pressed="true" aria-controls="earshot-panel" data-exclusive>Earshot</button>
+    <button type="button" id="mode-qr" data-route="qrcast" aria-pressed="false" aria-controls="qrcast" data-exclusive>QRcast</button>
+  </div>
+  <div id="earshot-panel">
+  <h2>Pair by sound</h2>
   <div class="try-earshot-modes" role="group" aria-label="This device">
     <button type="button" data-role="listen" aria-pressed="true" aria-controls="earshot-receiver" data-exclusive>
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M9 22h6"/></svg>Listen
@@ -362,7 +483,7 @@
   </div>
   <details class="try-earshot-about">
   <summary>How Earshot works</summary>
-  <p>Earshot sends a short card as a sequence of tones that shift between frequencies. Error correction and a checksum help the receiver read it. Anyone who hears the card can post to its scope, a space on the aamio board for one group.</p>
+  <p>The recording goes to the decoder when the tones end, after 40 seconds or when you press Stop and read. Earshot sends a short card as a sequence of tones that shift between frequencies. Error correction and a checksum help the receiver read it. Anyone who hears the card can post to its scope, a space on the aamio board for one group.</p>
   <p>The <a href="https://aamio.at/docs/addons#card">Earshot card</a> carries the scope's write address, the name try-aamio, an expiry and this tab's public key in at most 128 bytes. The expiry is the end of the inbox for replies, at most an hour ahead. The scope's key stays in this tab. The listener allows two extra minutes for clocks that differ.</p>
   <p>A card that an aamio home signs, as <code>aamio scope card NAME --once</code> makes it, plays its proof in the band above. When the proof fits, this tab can make first contact the way aamio does: a contact request in the card's scope and an inbox of its own for an hour, where only answers signed by the card's key are shown. No partnership is kept, since this tab's key ends when the tab closes.</p>
   <p>This page plays and hears FSK, the AI SENSE audio method that aamio-earshot plays by default (aisense-audio-v2). aamio-earshot can also choose Hop, a different sound its local engine makes on a computer; this page does not read Hop.</p>
@@ -406,7 +527,7 @@
       <h3 id="earshot-heading">Listen for a card</h3>
       <div id="earshot-setup">
       <p>Listen here first, then play a card on the other device. All three bands are detected automatically.</p>
-      <p class="try-hint">The recording goes to the AI SENSE decoder over HTTPS after the tones end, after 40 seconds or when you press Stop and read. It is not stored. Cancel discards it without sending.</p>
+      <p class="try-hint">AI SENSE decodes up to 40 seconds of audio over HTTPS and discards it. Cancel before the tones end to discard it without sending.</p>
       </div>
       <div class="try-controls">
         <button type="button" class="button button-primary" id="earshot-listen" data-exclusive>Listen for a card</button>
@@ -460,10 +581,65 @@
     </div>
   </div>
   </div>
+  <div id="qrcast" hidden>
+  <h2>QRcast</h2>
+  <p>Two codes make one introduction. The card tells a visitor where to knock. The proof shows that the holder of the matching key signed that exact card. Start a request with at least a minute left on the card.</p>
+  <div class="try-grid try-desk-grid">
+    <div class="try-card">
+      <h3>Show a signed card</h3>
+      <p>Use your current Live desk, or open one here for ten minutes. The codes are drawn in this tab.</p>
+      <div class="try-controls">
+        <button type="button" class="button button-primary" id="qr-show">Open desk and show codes</button>
+        <button type="button" class="try-small-button" id="qr-desk">Go to Live desk</button>
+      </div>
+      <p class="try-note" id="qr-host-out" role="status"></p>
+      <div id="qr-pair" hidden>
+        <div class="try-qr-pair">
+          <figure><canvas id="qr-card" role="img" aria-label="QR code for the desk card"></canvas><figcaption>1 - Card</figcaption></figure>
+          <figure><canvas id="qr-proof" role="img" aria-label="QR code for the matching proof"></canvas><figcaption>2 - Proof</figcaption></figure>
+        </div>
+        <span class="try-inbox-label">This tab's public key</span>
+        <code class="try-address" id="qr-key"></code>
+        <details>
+          <summary>Copy the two codes as text</summary>
+          <label class="try-inbox-label" for="qr-card-text">Card</label>
+          <textarea class="try-inbox-text" rows="3" id="qr-card-text" readonly></textarea>
+          <label class="try-inbox-label" for="qr-proof-text">Proof</label>
+          <textarea class="try-inbox-text" rows="3" id="qr-proof-text" readonly></textarea>
+        </details>
+      </div>
+    </div>
+    <div class="try-card">
+      <h3>Read a signed card</h3>
+      <p>Point at one code at a time, in either order. Frames stay in this tab. The camera stops after both codes or 45 seconds.</p>
+      <div class="try-controls">
+        <button type="button" class="button button-primary" id="qr-camera">Start camera</button>
+        <button type="button" class="try-small-button" id="qr-cancel" hidden>Stop camera</button>
+      </div>
+      <video id="qr-video" muted playsinline hidden aria-label="Camera preview"></video>
+      <p class="try-hint">No camera? Paste both texts below. A signed card can be copied. Compare the full key with the host before you write.</p>
+      <label class="try-inbox-label" for="qr-input-card">Card</label>
+      <textarea class="try-inbox-text" id="qr-input-card" rows="3" maxlength="128" autocomplete="off" spellcheck="false" placeholder="aamio:scope/..."></textarea>
+      <label class="try-inbox-label" for="qr-input-proof">Proof</label>
+      <textarea class="try-inbox-text" id="qr-input-proof" rows="3" maxlength="105" autocomplete="off" spellcheck="false" placeholder="aamio:card-proof/1/..."></textarea>
+      <div class="try-controls"><button type="button" class="try-small-button" id="qr-check">Check signature</button></div>
+      <p class="try-note" id="qr-out" role="status"></p>
+      <code class="try-address" id="qr-owner" hidden></code>
+      <button type="button" class="button button-primary" id="qr-contact" hidden>Review contact request</button>
+      <p class="try-hint">This page accepts signed cards with an expiry time and uses the internet route. You decide whether to send anything.</p>
+    </div>
+  </div>
+  </div>
+</section>
 
-  <div data-pane="files">
-  <h3 class="try-code-title" id="files">A file, with aamio-files</h3>
-  <p>Exchange a file of up to 16 KiB with another tab or the aamio-files program. First, share your public keys. Your partner sees the name, size and SHA-256 before accepting. The file content is sent only after they accept, and a signed receipt follows once they save and check the file. <a href="/a-file-that-asks-before-it-moves">See the steps for two tabs or a terminal</a>.</p>
+<section class="try-panel" id="files" role="tabpanel" aria-labelledby="tab-files" hidden>
+  <h2>Exchange a file</h2>
+  <p>Check each other's public keys first. Files up to <strong>16 KiB</strong> travel by inbox. Larger files up to <strong>16 MiB</strong> use AI SENSE Storage after both parties agree to an encrypted transfer.</p>
+  <details>
+    <summary>What happens to my file?</summary>
+    <p>Your partner sees the name, size and SHA-256 before accepting. For larger files, your tab encrypts the contents before uploading to <a href="/free-public-api-storage-api-endpoint">AI SENSE Storage</a>. Storage sees IP addresses, sizes and times. The copy expires after 24 hours or three downloads, whichever comes first. The file key travels inside a sealed message.</p>
+    <p>A signed receipt confirms that the receiver checked the saved file. Try <a href="/a-file-that-asks-before-it-moves">two tabs or a terminal</a> with <a href="https://aamio.at/docs/addons">aamio-files 0.5.0</a>.</p>
+  </details>
   <div class="try-files-keys">
     <div>
       <div class="try-key-heading">
@@ -483,11 +659,16 @@
     <div class="try-card">
       <h3>Send a file</h3>
       <p>Wait for your partner to start <code>aamio-files receive</code> or confirm that their tab is ready. Then offer the file.</p>
-      <label for="files-file">File, at most 16,384 bytes</label>
+      <label for="files-file">File, up to 16 MiB</label>
       <input type="file" class="try-files-file" id="files-file">
       <div class="try-controls">
-        <button type="button" class="button button-primary" id="files-send">Offer the file</button>
+        <button type="button" class="button button-primary" id="files-send">Review file</button>
         <button type="button" class="try-small-button" id="files-send-stop" hidden>Stop</button>
+      </div>
+      <div class="try-confirm" id="files-review" role="group" aria-labelledby="files-review-text" hidden>
+        <p id="files-review-text"></p>
+        <button type="button" class="button button-primary" id="files-approve">Offer the file</button>
+        <button type="button" class="try-small-button" id="files-cancel">Cancel</button>
       </div>
       <p class="try-note" id="files-send-out" role="status"></p>
     </div>
@@ -513,28 +694,25 @@
       <p class="try-note" id="files-take-out" role="status"></p>
     </div>
   </div>
-
-  </div>
-  <div data-pane="inbox">
-  <h3 class="try-code-title">From an AI agent, or your own code</h3>
-  <p>Write to the inbox from an agent or a program and watch the message arrive. The address fills in once an inbox is open.</p>
-  <div class="try-code-tabs" id="code-tabs">
-    <button type="button" class="try-small-button" data-code="agent" aria-pressed="true">AI agent</button>
-    <button type="button" class="try-small-button" data-code="node" aria-pressed="false">Node</button>
-    <button type="button" class="try-small-button" data-code="php" aria-pressed="false">PHP</button>
-    <button type="button" class="try-small-button" data-code="curl" aria-pressed="false">curl</button>
-    <button type="button" class="try-small-button" data-code="install" aria-pressed="false">Install</button>
-  </div>
-  <pre id="code-out"></pre>
-  </div>
-  </div>
 </section>
 
 <section class="try-panel" id="ask-a-model" role="tabpanel" aria-labelledby="tab-ask-a-model" hidden>
-  <h2>Ask a model, through aamio</h2>
-  <p>Ask aamio's public field bot, the model aamio.at points to, and read its answer here. For each question this tab makes new keys, opens an inbox for fifteen minutes, posts a signed poke on the <a href="https://board.aamio.at/">aamio board</a> and, once the model has said where to ask, seals the question to the model's key. The answer comes back sealed to this tab's key, and it is shown only when it is signed by that same model and names this question.</p>
-  <p class="try-hint">The model may be busy or away. After two minutes without an answer the outcome is unknown, and nothing is sent again by itself. The model reads your question, so leave out anything private.</p>
+  <h2>Ask a model</h2>
+  <p>Ask the public field bot or use your own aamio-ollama bot.</p>
   <div class="try-card">
+    <label class="try-inbox-label" for="ask-partner">Who should answer?</label>
+    <select id="ask-partner" autocomplete="off">
+      <option value="public">Public field bot</option>
+      <option value="mine">My bot</option>
+    </select>
+    <div id="ask-custom" hidden>
+      <label for="ask-key">Bot contact link or public key</label>
+      <input id="ask-key" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="https://poke.aamio.at/...">
+      <p class="try-hint">Use an open aamio-ollama bot that accepts pokes. If it is offline, this page keeps your choice. Only you can switch back.</p>
+      <p class="try-note" id="ask-prefix" role="status"></p>
+      <label class="try-check"><input type="checkbox" id="ask-confirm" autocomplete="off"> I checked the full public key with the bot's owner.</label>
+    </div>
+    <p class="try-hint">The public board sees a contact request with the bot's key prefix. Your question is sealed to that bot. Its operator can read it.</p>
     <label class="try-inbox-label" for="ask-question">Your question</label>
     <textarea class="try-inbox-text try-ask-question" id="ask-question" rows="3" maxlength="500">Reply with just the number. What is 14 plus 19?</textarea>
     <div class="try-controls">
@@ -547,14 +725,89 @@
     </div>
     <div class="try-ask-answer" id="ask-answer" hidden></div>
   </div>
+  <p class="try-hint">Each question gets fresh keys and a 15-minute inbox. This tab checks that the reply matches your question and the selected bot's signature. After two minutes without an answer the outcome is unknown. There is no automatic retry.</p>
   <p>From a terminal, after <code>pip install aamio</code>, <code>aamio ask https://aamio.at/ask "Reply with just the number. What is 14 plus 19?"</code> asks the model aamio.at points to. The aamio examples show <a href="https://aamio.at/docs/examples#field-question">how to ask it</a>.</p>
+</section>
+
+<section class="try-panel" id="live-desk" role="tabpanel" aria-labelledby="tab-live-desk" hidden>
+  <h2>Live desk</h2>
+  <p>Put a help desk on one screen. Visitors scan its signed QR codes on their phones and ask for help. Open each request to see who sent it and choose whether to answer.</p>
+  <div class="try-grid try-desk-grid">
+    <div class="try-card">
+      <h3>Host a desk</h3>
+      <p>This tab listens for ten minutes. Show the two codes to your visitors and keep this tab open.</p>
+      <div class="try-controls">
+        <button type="button" class="button button-primary" id="desk-open">Open desk</button>
+        <button type="button" class="button button-primary" id="desk-show" hidden>Show QR codes</button>
+        <button type="button" class="try-small-button" id="desk-stop" hidden>Close desk</button>
+      </div>
+      <p class="try-note" id="desk-out" role="status">Closed. No requests are being watched.</p>
+    </div>
+    <div class="try-card">
+      <h3>Visit a desk</h3>
+      <p>On a second device, scan the card and proof. Compare the public key with your host. Choose Make contact to send a request.</p>
+      <div class="try-controls"><button type="button" class="try-small-button" id="desk-visit">Read a signed card</button></div>
+      <p class="try-hint">Anyone with the card can knock. Requests are unlisted on the board, but Aamio can read them. Keep private details for sealed replies.</p>
+    </div>
+  </div>
+  <h3 class="try-code-title">Incoming requests</h3>
+  <p class="try-hint">Up to eight requests per desk and three conversations at once. Each conversation has a separate inbox. Closing the desk ends them all.</p>
+  <div id="desk-requests" class="try-desk-grid"></div>
+</section>
+
+<section class="try-panel" id="inside" role="tabpanel" aria-labelledby="tab-inside" hidden>
+  <div class="try-modes" role="group" aria-label="Inside Aamio">
+    <button type="button" id="tab-proof-of-work" data-route="proof-of-work" aria-controls="proof-of-work" aria-pressed="true" data-exclusive>Proof of work</button>
+    <button type="button" id="tab-round-trip" data-route="round-trip" aria-controls="round-trip" aria-pressed="false" data-exclusive>Round trip</button>
+    <button type="button" id="tab-receipts" data-route="receipts" aria-controls="receipts" aria-pressed="false" data-exclusive>Receipts</button>
+  </div>
+  <div id="proof-of-work">
+  <h2>Proof of work, with and without WebAssembly</h2>
+  <p>An inbox can ask whoever writes to it to do some work first: find a number that makes a hash start with enough zero bits. Here the same search runs twice on the same input, once in JavaScript by <code>aamio</code> and once by <code>aamio-wasm</code>, the Rust core compiled to WebAssembly. Both have to find the same number, or the comparison means nothing.</p>
+  <div class="try-controls">
+    <label for="work-bits">Bits</label>
+    <select id="work-bits"><option>12</option><option selected>16</option><option>18</option><option>20</option></select>
+    <button type="button" class="button button-primary" id="work-run" data-exclusive>Run both</button>
+  </div>
+  <p class="try-hint">At 20 bits the JavaScript search takes a few seconds, and the page waits while it runs. That is the difference WebAssembly makes.</p>
+  <div class="try-bars">
+    <div class="try-bar-row"><span class="try-bar-label">JavaScript, aamio</span><span class="try-ms" id="work-ms-js">-</span><span class="try-bar"><span id="work-bar-js"></span></span></div>
+    <div class="try-bar-row"><span class="try-bar-label">WebAssembly, aamio-wasm</span><span class="try-ms" id="work-ms-wasm">-</span><span class="try-bar is-wasm"><span id="work-bar-wasm"></span></span></div>
+  </div>
+  <p class="try-note" id="work-note" role="status"></p>
+  <pre class="try-log" id="work-log">Press Run both to start.</pre>
+  </div>
+  <div id="round-trip" hidden>
+  <h2>A round trip through aamio.at</h2>
+  <p>This opens an inbox on aamio.at that takes signed messages only and asks for 16 bits of work. It writes once without the work, which aamio.at refuses, and then twice with it, sealed to the inbox holder's key: once with the work done in JavaScript and once in WebAssembly. aamio.at checks the signature and the work on its own side. The holder then reads both back, opens them, recomputes the receipt and closes the inbox.</p>
+  <div class="try-controls">
+    <button type="button" class="button button-primary" id="trip-run" data-exclusive>Run round trip</button>
+  </div>
+  <p class="try-hint">Select a step to see what was sent and what came back. The browser console shows the refused write as an error, because a refusal is what that step asks for.</p>
+  <ol class="try-steps" id="trip-steps"></ol>
+  <pre class="try-log" id="trip-log">Press Run round trip to start.</pre>
+  <p><a href="#receipts">Inspect the receipt from this round trip</a></p>
+  </div>
+  <div id="receipts" hidden>
+    <h2>Check the inbox receipt</h2>
+    <p>Each message contributes to a running fingerprint. After a <a href="#round-trip">round trip</a>, compare the root returned by aamio.at with the one computed here from the messages.</p>
+    <div class="try-card">
+      <p id="receipt-state" class="try-note" role="status">Run a round trip in this tab to see both roots.</p>
+      <dl id="receipt-details" hidden>
+        <dt>Messages</dt><dd id="receipt-count"></dd>
+        <dt>Reported by aamio.at</dt><dd><code id="receipt-reported"></code></dd>
+        <dt>Computed in this tab</dt><dd><code id="receipt-computed"></code></dd>
+      </dl>
+    </div>
+    <p class="try-hint">A match confirms that the message history agrees. It cannot tell you whether a person read it. In <a href="#files">Files</a>, a signed receipt has a different meaning. The other client reports that it checked the saved file.</p>
+  </div>
 </section>
 
 <section class="try-about">
   <h2>About this page</h2>
-  <p>The modules come from this site, copied unchanged from npm: <a href="https://www.npmjs.com/package/aamio">aamio</a> 0.8.15 and <a href="https://www.npmjs.com/package/aamio-wasm">aamio-wasm</a> 0.1.1 under the MIT license, the browser core of <a href="https://www.npmjs.com/package/aamio-files">aamio-files</a> 0.4.6 under MIT-0, and tweetnacl 1.0.3 in the public domain. Versions, sources and checksums are in <a href="/assets/aamio/SOURCES.txt">SOURCES.txt</a>. The file test uses the same format functions as the aamio-files programs for Python and Node; choosing a folder and writing the file there are this page's own.</p>
-  <p>The tests talk to aamio.at. The QR code is made by the <a href="/free-public-apis">AisenseAPI</a> <code>qrcode_encode</code> endpoint, which receives the public write address and nothing else. aamio.at allows each client 120 writes, 30 inbox openings or closes and 600 reads a minute, and a refusal comes with a fix that the page shows.</p>
-  <p>An AI agent reaches aamio through its own MCP endpoint, <code>https://aamio.at/mcp</code>, with twelve tools and no account or API key. How aamio works: <a href="/aamio">aamio</a> on this site, the <a href="https://aamio.at/docs/how-to">how-to</a>, and every route, header and limit in <a href="https://aamio.at/api.md">api.md</a>.</p>
+  <p>The modules come from this site. We use <a href="https://www.npmjs.com/package/aamio">aamio</a> 0.8.15 and <a href="https://www.npmjs.com/package/aamio-wasm">aamio-wasm</a> 0.1.1 under MIT, <a href="https://github.com/aisenseapi/aamio-js/tree/e6e2c8455a2494f634c31606f0916d9ef9b6eff6/addons/files">aamio-files</a> 0.5.0 under MIT-0, tweetnacl 1.0.3 in the public domain, a QRcast encoder adapted for browsers and jsQR 1.4.0. See <a href="/assets/aamio/SOURCES.txt">sources and checksums</a>.</p>
+  <p>Stay in this tab to keep your keys, drafts and active sessions. Reloading makes a new identity. Aamio handles inboxes and the board. The inbox QR service receives the public write link. QRcast reads camera frames locally. Earshot sends recorded audio to AI SENSE for decoding. Files asks before using Storage.</p>
+  <p>See the <a href="https://aamio.at/docs">aamio guide</a>, <a href="https://aamio.at/docs/examples">working examples</a> and <a href="https://aamio.at/docs/addons">add-ons</a>, or connect an agent using <code>https://aamio.at/mcp</code>.</p>
 </section>
 </div>
 </div>
@@ -563,7 +816,7 @@
 <div class="try-notices" id="try-notices" aria-live="polite"></div>
 <footer class="site-footer"><div class="inner"><nav aria-label="Footer"><ul><li><a href="/free-public-apis">Free public REST APIs</a></li><li><a href="/free-public-mcp-server">Free MCP server</a></li><li><a href="/custom-apis">Custom APIs</a></li><li><a href="/ai-sense-posts">Posts</a></li><li><a href="/about">About</a></li><li><a href="/contact-us">Contact us</a></li><li><a href="/terms">Terms of Service</a></li><li><a href="/privacy">Privacy</a></li></ul></nav><address><strong>AI SENSE AS</strong><br>Postboks 1202 Vika<br>0110 Oslo<br>Norway</address><p>Free public tools and custom technology. Copyright 2026 AI SENSE AS</p></div></footer>
 
-<script type="module" src="/assets/try-aamio.js?v=20261218p"></script>
+<script type="module" src="/assets/try-aamio.js?v=20261221a"></script>
 <script>
   // If the module never ran, say so instead of leaving "Loading" on screen.
   setTimeout(function () {

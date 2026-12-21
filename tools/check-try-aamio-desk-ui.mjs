@@ -1,0 +1,225 @@
+// Offline browser test. Three tabs, real keys, QR and sealed packets. Only the network and camera are simulated.
+// Same PLAYWRIGHT_MODULE and BROWSER_BIN as check-try-aamio-links.cjs.
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { setTimeout as pause } from "node:timers/promises";
+const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || "playwright");
+const web = new URL("../web/", import.meta.url);
+const origin = "https://desk-preview.invalid";
+const errors = [];
+const inboxes = new Map();
+const scopePosts = [];
+const sent = [];
+let scope;
+const scopeOf = (key) => {
+  const bytes = createHash("sha256").update("aamio-scope-v1\n" + key).digest();
+  const bits = [...bytes].map((n) => n.toString(2).padStart(8, "0")).join("");
+  return bits.slice(0, 100).match(/.{5}/g).map((n) => "abcdefghijklmnopqrstuvwxyz234567"[parseInt(n, 2)]).join("");
+};
+const now = () => Math.floor(Date.now() / 1000);
+const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "GET, PUT, POST, DELETE" };
+async function serve(route) {
+  const req = route.request();
+  const url = new URL(req.url());
+  const path = url.pathname;
+  if (url.origin === origin) {
+    const file = new URL(path === "/try-aamio" ? "try-aamio.html" : path.slice(1), web);
+    if (!file.href.startsWith(web.href) || !existsSync(file)) return route.abort();
+    return route.fulfill({ path: fileURLToPath(file) });
+  }
+  if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+  const json = (data, status = 200) => route.fulfill({ headers: cors, status, json: data });
+  const headers = req.headers();
+  if (url.origin === "https://board.aamio.at") {
+    if (path === "/.well-known/aamio-board.json") return json({});
+    if (path === "/find") {
+      const query = req.postDataJSON();
+      if (!query.scope_key || query.kind !== "need") throw new Error("expected a scoped read");
+      const watched = scopeOf(query.scope_key);
+      await pause(100);
+      const posts = scopePosts.slice(query.after).filter((post) => post.scope === watched).reverse();
+      return json({ scope: watched, next: scopePosts.length, posts });
+    }
+    if (path === "/" && req.method() === "POST") {
+      const post = req.postDataJSON();
+      if (post.scope !== scope || !headers["x-sig"] || !headers["x-key"]) throw new Error("expected a signed knock for this desk");
+      const seq = scopePosts.length + 1;
+      const record = { ...post, key: headers["x-key"], id: "abcdefgh"[seq-1].repeat(20), seq, expire_at: now() + post.ttl };
+      scopePosts.push(record);
+      return json(record, 201);
+    }
+  }
+  if (url.origin === "https://aamio.at") {
+    const [, w, action, after] = path.split("/");
+    if (req.method() === "PUT") {
+      const allow = headers["x-allow"]?.split(",") || [];
+      inboxes.set(w, { allow, messages: [] });
+      return json({ allow, expire_at: now() + Number(headers["x-ttl"]) }, 201);
+    }
+    if (req.method() === "DELETE") {
+      inboxes.delete(w);
+      return json({});
+    }
+    if (action === "gate") return json({});
+    const inbox = inboxes.get(w);
+    if (!inbox) return json({ error: "No such inbox" }, 410);
+    if (action === "after") {
+      await pause(75);
+      return json({ exists: true, messages: inbox.messages.slice(Number(after)), next: inbox.messages.length });
+    }
+    if (req.method() === "POST") {
+      const body = req.postData();
+      const from = headers["x-key"];
+      assert.ok(inbox.allow.includes("*") || inbox.allow.includes(from));
+      assert.equal(JSON.parse(body).e2ee, "nacl.box.v1");
+      const seq = inbox.messages.length + 1;
+      inbox.messages.push({ body, seq, from, sig: headers["x-sig"], sha256: createHash("sha256").update(body).digest("hex") });
+      sent.push({ from, w });
+      return json({ seq }, 201);
+    }
+  }
+  return route.abort();
+}
+
+const browser = await chromium.launch({ headless: true, executablePath: process.env.BROWSER_BIN || undefined });
+try {
+  const pages = [];
+  for (const width of [1100, 360, 420]) {
+    const page = await browser.newPage({ viewport: { width, height: 820 }, serviceWorkers: "block" });
+    page.setDefaultTimeout(6000);
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.route("**/*", async (route) => {
+      try { await serve(route); }
+      catch (error) {
+        if (!page.isClosed() && !route.request().failure()) errors.push(error.message);
+        await route.abort().catch(() => {});
+      }
+    });
+    pages.push(page);
+  }
+  const [host, visitor, second] = pages;
+  await host.goto(origin + "/try-aamio#live-desk");
+  await visitor.goto(origin + "/try-aamio#qrcast");
+  await second.goto(origin + "/try-aamio#qrcast");
+  await host.waitForFunction(() => window.__tryAamioLoaded === true);
+  await host.click("#desk-open");
+  // Scope is read from the visible card. Give the stand-in board the same address.
+  const card = await host.inputValue("#qr-card-text");
+  scope = card.split("/")[1].split("?")[0];
+  const proof = await host.inputValue("#qr-proof-text");
+  assert.equal(proof.length, 105);
+  await host.click("#desk-show");
+  const images = await host.evaluate(() => ["qr-card", "qr-proof"].map((id) => document.getElementById(id).toDataURL()));
+  await visitor.fill("#qr-input-card", card.replace("live-desk", "fake-desk"));
+  await visitor.fill("#qr-input-proof", proof);
+  await visitor.click("#qr-check");
+  await visitor.waitForSelector("#qr-out.is-bad");
+  assert.ok(await visitor.isHidden("#qr-contact"));
+  await visitor.fill("#qr-input-card", card);
+  await visitor.click("#qr-check");
+  await visitor.waitForSelector("#qr-contact");
+  // Feed two real QR images through the camera element without requesting a hardware device.
+  await visitor.evaluate(async (pictures) => {
+    const frame = document.createElement("canvas");
+    frame.width = frame.height = 392;
+    const codes = await Promise.all(pictures.map(async (src) => {
+      const image = new Image();
+      image.src = src;
+      await image.decode();
+      return image;
+    }));
+    let current = 1;
+    window.showCode = (n) => { current = n; };
+    navigator.mediaDevices.getUserMedia = async () => {
+      const stream = frame.captureStream(5);
+      window.track = stream.getVideoTracks()[0];
+      const timer = setInterval(() => {
+        if (stream.active) frame.getContext("2d").drawImage(codes[current], 0, 0, 392, 392);
+        else clearInterval(timer);
+      }, 75);
+      return stream;
+    };
+  }, images);
+  await visitor.click("#qr-camera");
+  await visitor.waitForFunction(() => document.querySelector("#qr-out").textContent.includes("Proof read"));
+  await visitor.evaluate(() => window.showCode(0));
+  await visitor.waitForSelector("#qr-contact");
+  assert.equal(await visitor.evaluate(() => window.track.readyState), "ended");
+  assert.equal(await visitor.inputValue("#qr-input-card"), card);
+  assert.equal(await visitor.inputValue("#qr-input-proof"), proof);
+  assert.equal(await visitor.textContent("#qr-owner"), await host.textContent("#qr-key"));
+  assert.ok(await visitor.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await visitor.click("#qr-contact");
+  await visitor.waitForSelector("#earshot-contact");
+  assert.equal(scopePosts.length, 0);
+  assert.equal(inboxes.size, 0);
+  await visitor.fill("#earshot-text", "Help at bench 3 <b>please</b>");
+  await visitor.click("#earshot-contact");
+  await host.click("#qr-desk");
+  await host.click("#desk-requests details summary");
+  assert.ok((await host.innerText("#desk-requests")).includes("<b>please</b>"));
+  assert.equal(await host.locator("#desk-requests b").count(), 0);
+  assert.equal(sent.length, 0);
+  await host.fill("#desk-requests textarea", "On my way.");
+  await host.click("#desk-requests [data-exclusive]");
+  await visitor.waitForFunction(() => document.querySelector("#earshot-contact-log").textContent.includes("On my way."));
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].w, scopePosts[0].w);
+  assert.equal(sent[0].from, await host.textContent("#qr-key"));
+  await visitor.fill("#earshot-contact-text", "Thanks for the help!");
+  await visitor.click("#earshot-contact-send");
+  await host.waitForFunction(() => document.querySelector("#desk-requests").textContent.includes("Thanks for the help!"));
+  assert.equal(sent.length, 2);
+  assert.deepEqual(inboxes.get(sent[1].w).allow, [scopePosts[0].key]);
+  assert.ok(scopePosts[0].ttl >= 60 && scopePosts[0].ttl <= 600, "request lifetime follows the desk card");
+  assert.deepEqual(inboxes.get(scopePosts[0].w).allow, [await host.textContent("#qr-key")]);
+  await second.fill("#qr-input-card", card);
+  await second.fill("#qr-input-proof", proof);
+  await second.click("#qr-check");
+  await second.click("#qr-contact");
+  await second.fill("#earshot-text", "Which room?");
+  await second.click("#earshot-contact");
+  const request = host.locator("#desk-requests details").nth(1);
+  await request.locator("summary").click();
+  await request.locator("textarea").fill("Room 24.");
+  await request.locator("[data-exclusive]").click();
+  await second.waitForFunction(() => document.querySelector("#earshot-contact-log").textContent.includes("Room 24."));
+  assert.equal(sent[2].w, scopePosts[1].w);
+  assert.notEqual(scopePosts[0].key, scopePosts[1].key);
+  assert.notEqual(sent[2].w, sent[0].w);
+  assert.doesNotMatch(await visitor.textContent("#earshot-contact-log"), /Room 24/);
+  assert.doesNotMatch(await second.textContent("#earshot-contact-log"), /On my way/);
+  await host.click("#desk-stop");
+  await visitor.click("#earshot-contact-end");
+  await second.click("#earshot-contact-end");
+  assert.equal(await host.locator("#desk-requests details").count(), 0);
+  assert.equal(await host.inputValue("#qr-card-text"), "");
+  await visitor.click("#mode-qr");
+  await visitor.click("#qr-camera");
+  await visitor.waitForSelector("#qr-video");
+  await visitor.click("#tab-live-desk");
+  await visitor.waitForFunction(() => window.track.readyState === "ended");
+  // Permission may be granted only after Stop. The late track must be released too.
+  await visitor.click("#tab-earshot");
+  await visitor.click("#mode-qr");
+  await visitor.evaluate(() => {
+    const open = navigator.mediaDevices.getUserMedia;
+    navigator.mediaDevices.getUserMedia = () => new Promise((resolve) => {
+      window.allowCamera = async () => resolve(await open());
+    });
+  });
+  await visitor.click("#qr-camera");
+  await visitor.click("#qr-cancel");
+  await visitor.evaluate(() => window.allowCamera());
+  await visitor.waitForFunction(() => window.track.readyState === "ended");
+  assert.ok(await visitor.isHidden("#qr-video"));
+  assert.equal(scopePosts.length, 2);
+  assert.equal(sent.length, 3);
+  assert.deepEqual(errors, []);
+  console.log("PASS: QR pair, camera stop, consent, two scoped knocks, isolated replies and sealed follow-up in three local tabs");
+} finally {
+  await browser.close();
+}

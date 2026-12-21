@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 
 <title>A File That Asks Before It Moves - AI SENSE</title>
-<meta name="description" content="Offer a file of up to 16 KiB from your browser. The receiver sees its name, size and SHA-256 before accepting. A signed receipt confirms the save.">
+<meta name="description" content="Offer a file up to 16 KiB by inbox or up to 16 MiB using encrypted storage. The receiver checks the offer and returns a signed receipt after saving.">
 <link rel="canonical" href="https://aisense.no/a-file-that-asks-before-it-moves">
 
 <meta property="og:type" content="article">
@@ -31,7 +31,7 @@
     {
       "@type": "TechArticle",
       "headline": "A File That Asks Before It Moves",
-      "description": "Offer a file of up to 16 KiB from your browser. The receiver sees its name, size and SHA-256 before accepting. A signed receipt confirms the save.",
+      "description": "Offer a file up to 16 KiB by inbox or up to 16 MiB using encrypted storage. The receiver checks the offer and returns a signed receipt after saving.",
       "url": "https://aisense.no/a-file-that-asks-before-it-moves",
       "image": "https://aisense.no/assets/aisense-aamio-file-asks.jpg?v=20261217",
       "datePublished": "2026-12-17",
@@ -111,10 +111,16 @@
 <li>Open <a href="/try-aamio#files">Try aamio</a> in two tabs. For the receiving tab, use Chrome or Edge on a computer.</li>
 <li>In each tab, press <strong>Copy key</strong> and paste that public key into <strong>Your partner's key</strong> in the other tab. Each private key stays in its own tab.</li>
 <li>In the second tab, press <strong>Choose a folder</strong>, then <strong>Wait for an offer</strong>. Wait until the status says "your partner can find this tab now".</li>
-<li>In the first tab, pick a file of up to 16 KiB and press <strong>Offer the file</strong>. The second tab shows the offer: who it is from, the file name, the size and the SHA-256. Press <strong>Save the file</strong>, or <strong>Decline</strong>.</li>
+<li>In the first tab, pick a file of up to 16 KiB and press <strong>Review file</strong>. Check the name, size and full partner key, then press <strong>Offer the file</strong>. The second tab shows the sender, file name, size and SHA-256. Press <strong>Save the file</strong>, or <strong>Decline</strong>.</li>
 </ol>
 
 <p>The receiver checks the bytes against the SHA-256 before it writes anything, and it never writes over a different file that already has that name. Only then does it send the receipt.</p>
+
+<h2>When the file is larger</h2>
+
+<p>With aamio-files 0.5.0, the same two tabs can transfer a file over 16 KiB and up to 16 MiB. Review the file, choose <strong>Approve and offer</strong> and wait for the recipient to choose <strong>Approve and save</strong>. The sender encrypts the file in the browser before uploading it to <a href="/free-public-api-storage-api-endpoint">AI SENSE Storage</a>. The key and download reference travel in a sealed message.</p>
+
+<p>Storage can see IP addresses, sizes and times. The encrypted copy expires after 24 hours or three downloads, whichever comes first. Wait for the signed receipt to know the recipient checked the saved file. If the same file is already there and checks out, the recipient can send the receipt without another upload.</p>
 
 <h2>Try it with a terminal</h2>
 
@@ -127,7 +133,7 @@ aamio partner add tab FULL_PUBLIC_KEY_OF_THE_TAB
 aamio addon enable files
 aamio-files receive tab .</code></pre>
 
-<p><strong>From the tab to the terminal.</strong> Paste the public key printed by <code>aamio whoami</code> into <strong>Your partner's key</strong>. Once the terminal is listening, pick a file and press <strong>Offer the file</strong>. The program shows the offer. Answer <code>ja</code>, Norwegian for yes, to save it. To accept only a file named <code>rapport.csv</code> of up to 16 KiB automatically, add <code>--accept-if name=rapport.csv,max-bytes=16384</code> to the receive command. Other offers are declined.</p>
+<p><strong>From the tab to the terminal.</strong> Paste the public key printed by <code>aamio whoami</code> into <strong>Your partner's key</strong>. Once the terminal is listening, pick a file of up to 16 KiB and press <strong>Review file</strong>. Check the name, size and full partner key, then press <strong>Offer the file</strong>. The program shows the offer. Answer <code>ja</code>, Norwegian for yes, to save it. To accept only a file named <code>rapport.csv</code> of up to 16 KiB automatically, add <code>--accept-if name=rapport.csv,max-bytes=16384</code> to the receive command. Other offers are declined.</p>
 
 <p><strong>From the terminal to the tab.</strong> With the same keys in place, press <strong>Choose a folder</strong>, then <strong>Wait for an offer</strong> in the tab. Wait until you see "your partner can find this tab now". The tab skips earlier offers. Now run the following command in a folder containing <code>rapport.csv</code> (up to 16 KiB).</p>
 
@@ -139,7 +145,7 @@ aamio-files receive tab .</code></pre>
 
 <h2>What it is for</h2>
 
-<p>16 KiB is small on purpose. It fits a configuration file, a set of readings, a signed note or a short report: the kind of file an agent hands to a person, a person hands to a device, or one agent hands to another that it has never met. Every step goes through aamio, which sees an address and a time but never the content, and the inbox behind it is gone within the hour.</p>
+<p>The direct route carries up to 16 KiB. It fits a configuration file, a set of readings, a signed note or a short report: the kind of file an agent hands to a person, a person hands to a device, or one agent hands to another that it has never met. On that route every step goes through aamio, which sees an address and a time but never the content, and the inbox behind it is gone within the hour.</p>
 
 <h2>Where else aamio goes now</h2>
 

@@ -32,6 +32,24 @@ const scopeOf = (key) => base32(crypto.createHash('sha256').update('aamio-scope-
 // A signed card from the shared vectors, heard with its proof from the band above in the first-contact check.
 const proofVectors = JSON.parse(fs.readFileSync(path.join(__dirname, 'aamio-card-vectors.json'), 'utf8')).proof;
 
+// Include the adapted QR encoder, the camera decoder and their licenses in the check.
+{
+  const folder = path.join(root, 'assets/aamio');
+  const sources = fs.readFileSync(path.join(folder, 'SOURCES.txt'), 'utf8');
+  const paths = new Set();
+  for (const [, name, expected] of sources.matchAll(/^  (\S+\/\S+)[^\n]*\n    sha256 ([0-9a-f]{64})/gm)) {
+    const actual = crypto.createHash('sha256').update(fs.readFileSync(path.join(folder, name))).digest('hex');
+    assert.equal(actual, expected, name);
+    paths.add(name);
+  }
+  for (const folderName of ['qrcode-jsqr-1.4.0', 'qrcode-qrcast-0.5.0', 'aamio-files-0.5.0']) {
+    for (const file of fs.readdirSync(path.join(folder, folderName))) {
+      assert.ok(paths.has(folderName + '/' + file), 'missing checksum for ' + file);
+    }
+  }
+  console.log('OK: ' + paths.size + ' local files match SOURCES.txt');
+}
+
 // About this page names the module versions the page loads, so a version bump must change both.
 {
   const html = fs.readFileSync(path.join(root, 'try-aamio.html'), 'utf8');
@@ -76,7 +94,7 @@ async function earshotRoute(route, url) {
       openCount++;
       lastTtl = request.headers()['x-ttl'];
       lastExpire = Math.floor(Date.now() / 1000) + (inboxSeconds ?? Number(lastTtl || 600));
-      return json({ expire_at: lastExpire, allow: [] }, 201);
+      return json({ expire_at: lastExpire, allow: request.headers()['x-allow']?.split(',') || [] }, 201);
     }
     if (url.pathname === '/bcdefghijklmnopqrstu/gate') return json({});
     if (url.pathname === '/bcdefghijklmnopqrstu' && request.method() === 'POST') {
@@ -180,7 +198,7 @@ async function run(browser, width) {
   if (width === 390) {
     await page.addInitScript(() => { window.showDirectoryPicker = undefined; });
   }
-  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('pageerror', (e) => { errors.push(e.message); console.error(e.message); });
   // Playwright's routing does not reach the module request of an AudioWorklet, so the page fetches the
   // same file through the routed fetch and hands it to the worklet as a blob. The capture code is the real one.
   await page.addInitScript(() => {
@@ -201,21 +219,75 @@ async function run(browser, width) {
   });
   page.setDefaultTimeout(5000);
   await page.route('**/*', serve);
-  // With no fragment the page opens Another device, and #proof-of-work still opens its own tab.
+  // With no fragment the page opens Messages, and #proof-of-work still opens Inside Aamio.
   await page.goto(origin + '/try-aamio');
   const mobile = width <= 760;
   await page.locator('#another-device #recv-open').waitFor({ state: 'visible' });
   assert.equal(await page.isVisible('#send-to'), !mobile);
   assert.equal(await page.getAttribute('#tab-another-device', 'aria-selected'), 'true');
   assert.notEqual(await page.getAttribute('#tab-another-device', 'tabindex'), '-1', 'the open tab takes focus');
-  assert.equal(await page.getAttribute('#tab-proof-of-work', 'aria-selected'), 'false');
+  assert.equal(await page.getAttribute('#tab-inside', 'aria-selected'), 'false');
   for (const hidden of ['#proof-of-work', '#round-trip', '#ask-a-model']) assert.ok(await page.isHidden(hidden), hidden);
   await page.waitForURL(origin + '/try-aamio#another-device');
   const tab = await page.locator('#tab-another-device').boundingBox();
   assert.ok(tab && tab.x >= 0 && tab.x + tab.width <= width, 'the open tab is in view');
+  const keyBefore = await page.textContent('#files-mine');
+  const routes = ['another-device', 'earshot', 'files', 'ask-a-model', 'live-desk', 'inside'];
+  assert.equal(await page.locator('#try-tabs [role=tab]').count(), routes.length);
+  assert.equal(await page.evaluate(() => {
+    const ids = Array.from(document.querySelectorAll('[id]'), el => el.id);
+    return ids.length === new Set(ids).size;
+  }), true, 'IDs are unique');
+  if (mobile) await page.click('button[data-view=send]');
+  await page.fill('#send-text', 'Keep this draft');
+  for (const route of routes) {
+    await page.click('#tab-' + route);
+    assert.equal(await page.locator('.try-panel:visible').count(), 1);
+    assert.ok(await page.isVisible('#' + route), route);
+    assert.equal(await page.getAttribute('#tab-' + route, 'aria-selected'), 'true');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), route + ' fits');
+    assert.ok(await page.locator('#try-tabs button').evaluateAll(buttons =>
+      buttons.every(button => button.getBoundingClientRect().width >= 44 && button.getBoundingClientRect().height >= 44)));
+  }
+  await page.click('#tab-receipts');
+  assert.ok(await page.isVisible('#receipt-state'));
+  assert.ok(await page.isHidden('#receipt-details'), 'no made-up receipt');
+  await page.click('#tab-round-trip');
+  await page.waitForURL(origin + '/try-aamio#round-trip');
+  await page.goBack();
+  await page.waitForSelector('#receipts:visible');
+  await page.click('#tab-earshot');
+  await page.click('#mode-qr');
+  assert.ok(await page.isVisible('#qrcast'));
+  assert.ok(await page.isHidden('#earshot-player'));
+  await page.click('#tab-another-device');
+  assert.equal(await page.inputValue('#send-text'), 'Keep this draft');
+  assert.equal(await page.textContent('#files-mine'), keyBefore, 'same public key across views');
+  await page.locator('#tab-another-device').press('End');
+  assert.ok(await page.isVisible('#inside'));
+  await page.locator('#tab-inside').press('Home');
+  assert.ok(await page.isVisible('#another-device'));
+  await page.goto(origin + '/try-aamio#poke');
+  await page.waitForSelector('#poke-link:visible');
+  assert.ok((await page.textContent('#poke-link')).includes(keyBefore));
+  await page.goto(origin + '/try-aamio#ask-a-model');
+  await page.waitForSelector('#ask-partner:visible');
+  await page.selectOption('#ask-partner', 'mine');
+  await page.fill('#ask-key', 'invalid');
+  assert.ok(await page.isVisible('#ask-custom'));
+  const outgoing = [];
+  const collect = request => { if (new URL(request.url()).hostname.endsWith('aamio.at')) outgoing.push(request.method()); };
+  page.on('request', collect);
+  await page.click('#ask-send');
+  await page.waitForSelector('#ask-out.is-bad');
+  assert.match(await page.innerText('#ask-out'), /Nothing was sent/);
+  assert.deepEqual(outgoing, [], 'no contact without a trusted key');
+  page.off('request', collect);
+  await page.selectOption('#ask-partner', 'public');
+  assert.ok(await page.isHidden('#ask-custom'));
   await page.goto(origin + '/try-aamio#proof-of-work');
   await page.locator('#proof-of-work').waitFor({ state: 'visible' });
-  assert.equal(await page.getAttribute('#tab-proof-of-work', 'aria-selected'), 'true');
+  assert.equal(await page.getAttribute('#tab-proof-of-work', 'aria-pressed'), 'true');
   assert.ok(await page.isHidden('#another-device'));
   for (const index of [0, 1]) {
     await page.goto(origin + article);
@@ -230,11 +302,18 @@ async function run(browser, width) {
     assert.ok(key >= 0 && key < wait && wait < ready && ready < send, 'receive before sending from the terminal');
     await links.nth(index).click();
     await page.waitForURL(origin + '/try-aamio#files');
-    await page.locator('#another-device #files').waitFor({ state: 'visible' });
-    assert.equal(await page.getAttribute('#tab-another-device', 'aria-selected'), 'true');
+    await page.locator('#files #files-mine').waitFor({ state: 'visible' });
+    assert.equal(await page.getAttribute('#tab-files', 'aria-selected'), 'true');
     const publicKey = await page.innerText('#files-mine');
     assert.match(publicKey, /^[A-Za-z0-9_-]{43}$/);
     assert.ok(await page.locator('#files-mine').evaluate(el => el.scrollWidth <= el.clientWidth));
+    // Cold fragment loads keep the whole menu below the site header before the visitor scrolls.
+    await page.waitForFunction(() => {
+      const box = document.querySelector('#files h2').getBoundingClientRect();
+      const tabs = document.querySelector('#try-tabs').getBoundingClientRect();
+      const header = document.querySelector('.site-header').getBoundingClientRect();
+      return tabs.top >= header.bottom - 1 && box.top >= tabs.bottom && box.bottom < innerHeight;
+    });
     await page.click('#files-copy');
     assert.equal(await page.evaluate(() => window.copiedText), publicKey);
     if (width === 390) {
@@ -242,17 +321,12 @@ async function run(browser, width) {
       assert.ok(await page.isHidden('#files-take'));
       assert.ok(await page.isVisible('#files-send'));
     }
-    // The site scrolls smoothly unless the visitor prefers reduced motion.
-    await page.waitForFunction(() => {
-      const box = document.getElementById('files').getBoundingClientRect();
-      return box.top >= -1 && box.bottom < innerHeight;
-    });
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no horizontal overflow');
   }
   await page.goto(origin + '/try-aamio#ask-a-model');
   await page.locator('#ask-question').waitFor({ state: 'visible' });
   await page.goBack();
-  await page.locator('#another-device #files').waitFor({ state: 'visible' });
+  await page.locator('#files #files-mine').waitFor({ state: 'visible' });
   await page.goto(origin + '/try-aamio#another-device&to=abcdefghijklmnopqrst');
   await page.waitForFunction(() => document.getElementById('send-to').value === 'abcdefghijklmnopqrst');
   assert.ok(await page.isVisible('#send-to'), 'QR opens Send');
@@ -267,9 +341,9 @@ async function run(browser, width) {
     await page.goto(origin + '/try-aamio#ask-a-model');
     await page.goto(origin + '/try-aamio#earshot');
     await page.locator('#earshot-listen').waitFor({ state: 'visible' });
-    assert.equal(await page.getAttribute('#tab-another-device', 'aria-selected'), 'true', '#earshot opens Another device');
+    assert.equal(await page.getAttribute('#tab-earshot', 'aria-selected'), 'true', '#earshot opens QR and Sound');
     if (mobile) {
-      await page.waitForFunction(() => document.querySelector('#device-switch').getBoundingClientRect().bottom <= document.querySelector('#earshot').getBoundingClientRect().top &&
+      await page.waitForFunction(() => document.querySelector('#try-tabs').getBoundingClientRect().bottom <= document.querySelector('#earshot').getBoundingClientRect().top &&
         document.querySelector('#earshot-listen').getBoundingClientRect().bottom < innerHeight);
       assert.ok(await page.isHidden('#earshot-band'));
       await page.click('button[data-role=play]');
@@ -342,7 +416,7 @@ async function run(browser, width) {
     assert.equal(answer.reply_to, playerInbox, 'Answer carries the player inbox address');
     assert.equal(answerKey, new URL(card).searchParams.get('k'), 'the card and Answer use the same key');
     assert.equal(openCount, 1, 'Play again and Answer keep the same inbox');
-    if (mobile) await page.click('button[data-view=earshot]');
+    await page.click('#tab-earshot');
     // aamio 0.8.15 takes a signal for find, so Stop lets the find the board holds go at once.
     const abortedFinds = [];
     const onFailed = (request) => { if (request.url() === 'https://board.aamio.at/find') abortedFinds.push(request.failure()?.errorText || ''); };
@@ -380,7 +454,7 @@ async function run(browser, width) {
     if (mobile) {
       await page.waitForSelector('#send-to:visible');
       assert.equal(await page.inputValue('#send-to'), 'abcdefghijklmnopqrst');
-      await page.click('button[data-view=earshot]');
+      await page.click('#tab-earshot');
     }
     await page.click('#earshot-listen');
     await page.waitForTimeout(800);
@@ -399,8 +473,9 @@ async function run(browser, width) {
     assert.equal(openCount, 1);
     assert.equal(posted, null, 'opening the inbox never posts');
     if (mobile) {
+      await page.click('#tab-another-device');
       await page.click('button[data-view=send]');
-      await page.click('button[data-view=earshot]');
+      await page.click('#tab-earshot');
     }
     assert.equal(await page.inputValue('#earshot-text'), 'A draft from the listener');
     await page.click('#earshot-post');
@@ -420,7 +495,7 @@ async function run(browser, width) {
     assert.equal(await inboxNotice.count(), 0, 'the notice goes when clicked');
     assert.ok(await page.locator('#recv-out').evaluate(el => { const r = el.getBoundingClientRect(); return el.getClientRects().length > 0 && r.bottom > 0 && r.top < innerHeight; }), 'the notice brings the inbox into view');
     assert.ok(await page.isHidden('#device-unread'));
-    if (mobile) await page.click('button[data-view=earshot]');
+    await page.click('#tab-earshot');
     await page.click('#earshot-inbox');
     assert.ok(await page.isVisible('#recv-out'));
     assert.ok(await page.isHidden('#device-unread'));
@@ -429,7 +504,7 @@ async function run(browser, width) {
     assert.ok(await page.isVisible('#send-text'));
     assert.equal(await page.inputValue('#send-to'), 'bcdefghijklmnopqrstu');
     assert.equal(answer.text, 'Answer from the player', 'Reply only prepares the form');
-    if (mobile) await page.click('button[data-view=earshot]');
+    await page.click('#tab-earshot');
     assert.ok(await page.isHidden('#earshot-open'), 'reuse the open inbox');
     if (mobile) await page.click('button[data-role=play]');
     const listenerInbox = replyInbox;
@@ -467,7 +542,7 @@ async function run(browser, width) {
     assert.equal(answer.reply_to, undefined, 'an ended inbox is not offered as reply_to');
     assert.equal(answerKey, new URL(originalCard).searchParams.get('k'), 'the card key still signs the answer');
     assert.ok(!(await page.innerText('#send-out')).includes('reply_to'));
-    if (mobile) await page.click('button[data-view=earshot]');
+    await page.click('#tab-earshot');
     // A card never outlives its inbox, and an inbox that ends within two minutes is too short for a new card.
     inboxSeconds = 60;
     earshotSeen.encode = null;
@@ -607,7 +682,7 @@ async function run(browser, width) {
   }
   assert.deepEqual(errors, []);
   await page.close();
-  console.log('OK: default tab, both article links, terminal order, model tab and back, waiting dots and clock, Earshot playback, capture and replies at ' + width + 'px');
+  console.log('OK: six tabs, keys, drafts, routes, both article links, terminal order, model tab and back, waiting dots and clock, Earshot playback, capture and replies at ' + width + 'px');
 }
 
 (async () => {
@@ -619,6 +694,6 @@ async function run(browser, width) {
     await browser.close();
   }
 })().catch((error) => {
-  console.error(error.message);
+  console.error(error.stack);
   process.exitCode = 1;
 });

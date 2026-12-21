@@ -1,17 +1,40 @@
-// aamio-files version 1 in the browser, for https://aisense.no/try-aamio.
-//
-// The format is aamio-files/core 0.4.6, copied unchanged from npm into assets/aamio/aamio-files-0.4.6 (versions and
-// checksums in assets/aamio/SOURCES.txt). The Node add-on does its own work with the same functions, and the vectors
-// the Python edition writes hold the editions and the core to the same answers, so this page refuses the offers and
-// packets the editions refuse, with the same reasons. The core's entryOf turns a message from this page's aamio client
-// into the entry frameOfEntry reads.
-//
-// What is here is only the page's: where an answer goes, and writing a taken file to a folder the visitor chose.
-// Nothing here touches the network.
+// Browser adapter for the two aamio-files 0.5.0 protocols. See aamio/SOURCES.txt for the upstream files.
+import * as direct from "./aamio/aamio-files-0.5.0/core.js";
+import * as storage from "./aamio/aamio-files-0.5.0/storage.js";
 
-import { Invalid, message } from "./aamio/aamio-files-0.4.6/core.js";
+export * from "./aamio/aamio-files-0.5.0/core.js";
+export const MAX_BYTES = storage.LIMIT;
 
-export * from "./aamio/aamio-files-0.4.6/core.js";
+export function protocol(size) {
+  if (!Number.isInteger(size) || size < 0 || size > MAX_BYTES) {
+    throw new direct.Invalid("file_limit", "Choose a file of at most 16 MiB.");
+  }
+  return size > direct.LIMIT ? storage : direct;
+}
+
+/** An incoming agreement pins the wire format. A control frame of the other version is never an answer. */
+export function matchingFrame(entry, key, kinds, agreement = null) {
+  if (agreement) return protocol(agreement.size).frameOfEntry(entry, key, kinds, agreement);
+  return direct.frameOfEntry(entry, key, kinds) ?? storage.frameOfEntry(entry, key, kinds);
+}
+
+export function inspectOffer(frame) {
+  return (frame.v === storage.FORMAT ? storage : direct).inspect(frame);
+}
+
+/** Only after this visitor approves this transfer. The page never accepts a remote storage address. */
+export function approveStorage(agreement, partnerKey, signal) {
+  storage.inspect(agreement);
+  if (agreement.provider !== "aisense") throw new direct.Invalid("storage_disabled", "This page supports only AI SENSE Storage.");
+  if (typeof AbortSignal.timeout !== "function" || typeof AbortSignal.any !== "function") {
+    throw new direct.Invalid("storage_disabled", "Use an up-to-date browser for files over 16 KiB.");
+  }
+  const provider = "aisense";
+  return {
+    partnerKey, provider, approval: storage.approval(partnerKey, { provider }),
+    fetch: (url, init) => fetch(url, { ...init, signal: AbortSignal.any([init.signal, signal]) }),
+  };
+}
 
 /** An aamio write address: 20 characters of base32. */
 export const ADDRESS = /^[a-z2-7]{20}$/;
@@ -25,13 +48,21 @@ export function replyAddress(entry) {
 
 /** The body a frame goes in, as the editions send it over an inbox: what message() gives and where to answer. */
 export function bodyOf(frame, replyTo) {
-  return { ...message(frame), reply_to: replyTo };
+  return { ...direct.message(frame), reply_to: replyTo };
 }
 
-function equalBytes(a, b) {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
-  return true;
+/** A fresh read of the actual file. Check size first to bound local memory even if an existing file is huge. */
+export async function alreadySaved(folder, agreement) {
+  let handle;
+  try {
+    handle = await folder.getFileHandle(agreement.name);
+  } catch (error) {
+    if (error?.name === "NotFoundError") return false;
+    throw error;
+  }
+  const file = await handle.getFile();
+  if (file.size === agreement.size && await direct.digest(await file.arrayBuffer()) === agreement.sha256) return true;
+  throw new direct.Invalid("name_in_use", "Another file has this name. Choose a different folder.");
 }
 
 /**
@@ -40,30 +71,25 @@ function equalBytes(a, b) {
  * fails. The bytes are written through a writable that the browser puts in place when it closes, and read back
  * before the receipt is given. folder is a FileSystemDirectoryHandle with read and write permission.
  */
-export async function store(folder, agreement, bytes) {
-  let existing = null;
-  try {
-    existing = await folder.getFileHandle(agreement.name);
-  } catch (error) {
-    if (error?.name !== "NotFoundError") throw error;
-  }
-  if (existing) {
-    const there = new Uint8Array(await (await existing.getFile()).arrayBuffer());
-    if (equalBytes(there, bytes)) return { again: true };
-    throw new Invalid("name_in_use", "Check the destination file or choose another folder. No file was overwritten.");
-  }
+export async function store(folder, agreement, bytes, signal) {
+  await direct.verify(bytes, agreement);
+  if (await alreadySaved(folder, agreement)) return { again: true };
+  signal?.throwIfAborted();
   const handle = await folder.getFileHandle(agreement.name, { create: true });
-  const writable = await handle.createWritable();
+  const writable = await handle.createWritable({ mode: "exclusive" });
   try {
+    // File System Access has no exclusive create. Recheck after taking the writer.
+    if ((await handle.getFile()).size !== 0) throw new direct.Invalid("name_in_use", "This filename is now in use.");
+    signal?.throwIfAborted();
     await writable.write(bytes);
+    signal?.throwIfAborted();
     await writable.close();
   } catch (error) {
     await writable.abort().catch(() => {});
     throw error;
   }
-  const written = new Uint8Array(await (await handle.getFile()).arrayBuffer());
-  if (!equalBytes(written, bytes)) {
-    throw new Invalid("name_in_use", "Check the destination file or choose another folder. No file was overwritten.");
+  if (!(await alreadySaved(folder, agreement))) {
+    throw new direct.Invalid("content_changed", "The saved file could not be checked.");
   }
   return { again: false };
 }

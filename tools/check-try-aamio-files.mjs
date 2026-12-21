@@ -1,16 +1,27 @@
 // node tools/check-try-aamio-files.mjs
 //
-// The aamio-files frames on try-aamio. The format is aamio-files/core 0.4.6, copied from npm into
-// web/assets/aamio/aamio-files-0.4.6. First, that the copies are the files SOURCES.txt names, byte for byte, and the
+// The aamio-files frames on try-aamio. Formats 1 and 3 from upstream aamio-files 0.5.0 in
+// web/assets/aamio/aamio-files-0.5.0. First, that the copies are the files SOURCES.txt names, byte for byte, and the
 // vectors aamio-files ships, run against the page's copy. Then the cases aamio-files tests in its Node and Python
 // editions (aamio-js/addons/files/test, MIT-0): which names a file may have, which offers and data packets are refused
 // and why, the four-key control frames. Last, the page's part: the entry the core's entryOf makes from this page's
 // aamio client's message, numbers read as Python reads them, the reply address, and saving without replacing a file.
 import assert from "node:assert/strict";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomFillSync } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { register } from "node:module";
 import { isDeepStrictEqual } from "node:util";
-import * as files from "../web/assets/try-aamio-files.js";
+
+// Mirror the site's import map for the unmodified browser module. No npm dependency or real network.
+const naclURL = new URL("../web/assets/aamio/tweetnacl-1.0.3/tweetnacl.js", import.meta.url);
+register("data:text/javascript," + encodeURIComponent(`
+  export function resolve(specifier, context, next) {
+    return specifier === "tweetnacl" ? { shortCircuit: true, url: ${JSON.stringify(naclURL.href)} } : next(specifier, context);
+  }
+`));
+const { default: nacl } = await import(naclURL);
+nacl.setPRNG((bytes, count) => randomFillSync(bytes, 0, count));
+const files = await import("../web/assets/try-aamio-files.js");
 
 let passed = 0;
 const failed = [];
@@ -41,13 +52,14 @@ const ADDR = "abcdefghijklmnopqrst";
 // The copies are the published files.
 const assets = new URL("../web/assets/aamio/", import.meta.url);
 const sourceLines = readFileSync(new URL("SOURCES.txt", assets), "utf8").split("\n").map((line) => line.trim());
-for (const name of ["core.js", "json.js", "accept-rules.js"]) {
-  check(`aamio-files-0.4.6/${name} is the file SOURCES.txt names`, () => {
-    const at = sourceLines.findIndex((line) => line.startsWith(`aamio-files-0.4.6/${name} `) && line.endsWith(`package/src/${name}`));
+for (const name of ["core.js", "json.js", "accept-rules.js", "storage.js", "storage-http.js", "LICENSE"]) {
+  check(`aamio-files-0.5.0/${name} is the file SOURCES.txt names`, () => {
+    const path = name === "LICENSE" ? name : "src/" + name;
+    const at = sourceLines.findIndex((line) => line.startsWith(`aamio-files-0.5.0/${name} `) && line.endsWith(`addons/files/${path}`));
     assert.ok(at >= 0, "not listed");
     const listed = sourceLines[at + 1];
     assert.ok(listed.startsWith("sha256 "), "no checksum under it");
-    assert.equal(digest(readFileSync(new URL(`aamio-files-0.4.6/${name}`, assets))), listed.slice(7));
+    assert.equal(digest(readFileSync(new URL(`aamio-files-0.5.0/${name}`, assets))), listed.slice(7));
   });
 }
 check("the page module hands on the whole core", () => {
@@ -303,6 +315,126 @@ await checkAsync("another file of that name keeps it, and nothing is overwritten
   await assert.rejects(files.store(dir, good, content), refusedFor("name_in_use"));
   assert.equal(new TextDecoder().decode(dir.entries.get("rapport.txt")), "noe annet");
 });
+
+// Browser format choice and frames. Keep both CLI formats separate even for an identical transfer ID and hash.
+const large = files.protocol(16385);
+check("no lookup or upload is needed to select the two wire formats", () => {
+  for (const n of [0, 1, 16384]) assert.equal(files.protocol(n).FORMAT, 1);
+  for (const n of [16385, 16777216]) assert.equal(files.protocol(n).FORMAT, 3);
+  for (const n of [-1, 1.2, NaN, 16777217]) assert.throws(() => files.protocol(n), refusedFor("file_limit"));
+});
+const data = new Uint8Array(randomBytes(16385));
+const agreement = await large.offer("large.bin", data);
+const read = (msg, kinds, current = agreement) => files.matchingFrame(files.entryOf(msg), KEY, kinds, current);
+const largeAccept = large.control("accept", agreement);
+check("a sealed format 3 offer can be inspected before any storage decision", () => {
+  assert.deepEqual(files.inspectOffer(read(received(agreement), ["offer"], null)), agreement);
+  assert.equal(agreement.provider, "aisense");
+  assert.equal(agreement.sha256, digest(data));
+  for (const size of [16384, 16777217]) {
+    assert.throws(() => files.inspectOffer({ ...agreement, size }), refusedFor("invalid_offer"));
+  }
+});
+check("an unrelated partner, unsealed message, reused hash or mismatched control is never consent", () => {
+  assert.deepEqual(read(received(largeAccept), ["accept"]), largeAccept);
+  for (const invalid of [{ from: "L".repeat(43) }, { encrypted: false }, { checked: false }, { verified: false }]) {
+    assert.equal(read(received(largeAccept, invalid), ["accept"]), null);
+  }
+  const msg = received(largeAccept);
+  assert.equal(files.matchingFrame(files.entryOf(msg, new Set([msg.sha256])), KEY, ["accept"], agreement), null);
+  for (const other of [{ v: 1 }, { id: "f".repeat(32) }, { sha256: "e".repeat(64) }, { extra: true }]) {
+    assert.equal(read(received({ ...largeAccept, ...other }), ["accept"]), null);
+  }
+});
+check("format 3 supports an immediate receipt for a matching copy, never for a different agreement", () => {
+  const receipt = large.control("saved", agreement);
+  assert.deepEqual(read(received(receipt), ["accept", "decline", "saved"]), receipt);
+  assert.equal(read(received(receipt), ["saved"], good), null);
+});
+const stop = new AbortController();
+const sender = files.approveStorage(agreement, KEY, stop.signal);
+const receiver = files.approveStorage(agreement, "L".repeat(43), stop.signal);
+check("browser declines all other storage providers, including folder", () => {
+  for (const provider of ["webdav", "custom", "folder"]) {
+    assert.throws(() => files.approveStorage({ ...agreement, provider }, KEY, stop.signal), refusedFor("storage_disabled"));
+  }
+});
+
+// Run the real browser encryption, upload, bounded download, authentication and storage with an in-memory object.
+const originalFetch = globalThis.fetch;
+const requests = [];
+try {
+  const root = "https://aisenseapi.com/services/v1/storage";
+  const object = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+  let blob;
+  globalThis.fetch = async (url, init) => {
+    requests.push([url, init]);
+    init.signal.throwIfAborted();
+    if (init.method === "POST") {
+      const form = await new Response(init.body, { headers: init.headers }).formData();
+      const file = form.get("file");
+      blob = new Uint8Array(await file.arrayBuffer());
+      return Response.json({ storage_id: object, sha256_hash: digest(blob), bytes: blob.length });
+    }
+    return new Response(blob);
+  };
+  await checkAsync("no upload without sender approval, for another key or after content changes", async () => {
+    await assert.rejects(large.pack(data, agreement), refusedFor("storage_disabled"));
+    await assert.rejects(large.pack(data, agreement, { ...sender, partnerKey: receiver.partnerKey }), refusedFor("storage_disabled"));
+    await assert.rejects(large.pack(new Uint8Array(data.length), agreement, sender), refusedFor("content_changed"));
+    assert.equal(requests.length, 0);
+  });
+  const ref = await large.pack(data, agreement, sender);
+  check("the upload has only an anonymous encrypted blob and a three-download limit", () => {
+    assert.equal(requests.length, 1);
+    const [url, init] = requests[0];
+    assert.equal(url, root + "/max_downloads/3");
+    assert.equal(init.method, "POST");
+    assert.match(Buffer.from(init.body).toString("latin1"), /filename="blob.bin"/);
+    assert.equal(blob.byteLength, data.byteLength + 40);
+    for (const value of [agreement.name, ref.key, data]) assert.ok(!Buffer.from(init.body).includes(value));
+    assert.deepEqual(read(received(ref), ["data"]), ref);
+    assert.equal(read(received({ ...ref, object: "https://example.org/" }), ["data"]), null);
+  });
+  await checkAsync("no download without receiver approval or with a URL as object", async () => {
+    await assert.rejects(large.unpack(agreement, ref), refusedFor("storage_disabled"));
+    await assert.rejects(large.unpack(agreement, { ...ref, object: "https://example.org/" }, receiver), refusedFor("wrong_transfer"));
+    assert.equal(requests.length, 1);
+  });
+  await checkAsync("verified ciphertext makes a checked file, with a fresh hash for repeat offers", async () => {
+    const dir = folder();
+    assert.equal(await files.alreadySaved(dir, agreement), false);
+    const clear = await large.unpack(agreement, ref, receiver);
+    assert.deepEqual(clear, data);
+    assert.equal(requests[1][0], root + "/" + object + "/sha256/" + digest(blob));
+    for (const [, init] of requests) {
+      assert.equal(init.redirect, "error");
+      assert.equal(init.credentials, "omit");
+      assert.equal(init.referrerPolicy, "no-referrer");
+      assert.equal(init.cache, "no-store");
+    }
+    await files.store(dir, agreement, clear, stop.signal);
+    assert.equal(await files.alreadySaved(dir, agreement), true);
+    dir.entries.get(agreement.name)[0] ^= 1;
+    await assert.rejects(files.alreadySaved(dir, agreement), refusedFor("name_in_use"));
+  });
+  await checkAsync("tampered object, wrong secret and corrupt local write fail before a receipt", async () => {
+    blob[0] ^= 1;
+    await assert.rejects(large.unpack(agreement, ref, receiver), refusedFor("bad_length"));
+    blob[0] ^= 1;
+    await assert.rejects(large.unpack(agreement, { ...ref, key: "0".repeat(64) }, receiver), refusedFor("content_changed"));
+    const dir = folder();
+    dir.entries.set = (name, bytes) => Map.prototype.set.call(dir.entries, name, new Uint8Array(bytes.length));
+    await assert.rejects(files.store(dir, agreement, data, stop.signal), refusedFor("name_in_use"));
+  });
+  await checkAsync("Stop aborts the provider request as well as the inbox wait", async () => {
+    stop.abort();
+    await assert.rejects(large.unpack(agreement, ref, receiver));
+    assert.equal(requests.at(-1)[1].signal.aborted, true);
+  });
+} finally {
+  globalThis.fetch = originalFetch;
+}
 
 console.log(failed.length ? failed.map((line) => "FAIL " + line).join("\n") : "");
 console.log(`check-try-aamio-files: ${passed} passed / ${failed.length} failed`);
