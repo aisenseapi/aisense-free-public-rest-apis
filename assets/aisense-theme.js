@@ -69,9 +69,12 @@
     if (!item) { return; }
     var levels = item.querySelectorAll('.nav-sub-toggle');
     for (var i = 0; i < levels.length; i++) { levels[i].checked = false; }
-    // Hovering keeps a menu open; is-followed closes it until the pointer has left the item.
-    item.classList.add('is-followed');
-    item.addEventListener('mouseleave', function () { item.classList.remove('is-followed'); }, { once: true });
+    // Hovering keeps a menu open; is-followed closes it until the pointer has left the item. A link followed with the
+    // keyboard has no pointer over it, and marking it then would keep the menu shut at the first hover.
+    if (item.matches(':hover')) {
+      item.classList.add('is-followed');
+      item.addEventListener('mouseleave', function () { item.classList.remove('is-followed'); }, { once: true });
+    }
     if (document.activeElement && item.contains(document.activeElement)) { document.activeElement.blur(); }
   });
 
