@@ -1882,10 +1882,12 @@ $("earshot-contact").addEventListener("click", exclusive(async () => {
   const client = tabClient;
   setWorkSolver(wasmSolver || null);
   setWaiting(out, "Opening an inbox for the contact's hour...");
-  const inbox = await client.open({ ttl: CONTACT_SECONDS, allow: [selected.key] });
+  // The board takes a contact request only with an inbox that any signed key may write to, and answers 409 to one that
+  // names a key. The reader below shows only verified, sealed answers from the card's own key.
+  const inbox = await client.open({ ttl: CONTACT_SECONDS, allow: ["*"] });
   let post;
   try {
-    if (inbox.allowAnswered !== undefined) throw new Error("The inbox did not confirm the card owner's key.");
+    if (inbox.allowAnswered !== undefined) throw new Error("The inbox did not open with the rules it was asked for.");
     const left = selected.expires_at - Math.ceil(Date.now() / 1000);
     if (heard !== selected || left < 60) throw new Error("Use the same signed card with at least a minute left. Nothing was posted.");
     setWaiting(out, "Knocking on the door, with the work the board advises...");
