@@ -706,11 +706,37 @@ async function run(browser, width) {
   console.log('OK: six tabs, keys, drafts, routes, both article links, terminal order, model tab and back, waiting dots and clock, Earshot playback, capture and replies at ' + width + 'px');
 }
 
+// A link into the page keeps the tabs below the site header in any window, also when the modules come late. A tall window
+// showed them under the header until 21 December 2026: the line about loading went, and everything moved up.
+async function arrivals(browser) {
+  const sizes = [[1110, 1267], [981, 1119], [1280, 800], [768, 1024], [390, 760]];
+  await Promise.all(sizes.map(async ([width, height]) => {
+    for (const hash of ['#earshot', '#live-desk', '#qrcast', '']) {
+      const page = await browser.newPage({ viewport: { width, height }, serviceWorkers: 'block' });
+      await page.route('**/*', async (route) => {
+        if (route.request().url().endsWith('.wasm')) await new Promise((resolve) => setTimeout(resolve, 300));
+        await serve(route).catch(() => {});
+      });
+      await page.goto(origin + '/try-aamio' + hash);
+      await page.waitForFunction(() => window.__tryAamioLoaded && document.getElementById('try-status').hidden);
+      await page.waitForTimeout(150);
+      const seen = await page.evaluate(() => {
+        const tabs = document.querySelector('#try-tabs').getBoundingClientRect();
+        return [Math.round(tabs.top), Math.round(document.querySelector('.site-header').getBoundingClientRect().bottom), Math.round(tabs.bottom), innerHeight];
+      });
+      assert.ok(seen[0] >= seen[1] - 1 && seen[2] <= seen[3], `the tabs are in sight at ${width}x${height}${hash}: ${seen}`);
+      await page.close();
+    }
+  }));
+  console.log('OK: links into the page keep the tabs in sight at ' + sizes.map((size) => size.join('x')).join(', '));
+}
+
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.BROWSER_BIN || undefined, headless: true,
     args: ['--autoplay-policy=no-user-gesture-required', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
   try {
     const widths = process.argv.slice(2).map(Number);
+    if (!widths.length || widths.includes(390)) await arrivals(browser);
     for (const width of widths.length ? widths : [1280, 390, 320]) await run(browser, width);
   } finally {
     await browser.close();

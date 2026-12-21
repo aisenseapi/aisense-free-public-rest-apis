@@ -2427,17 +2427,18 @@ function followHash({ scroll }) {
 // fragment without loading the page again.
 const initialHash = location.hash;
 followHash({ scroll: true });
-// Native fragment scrolling on a cold load can run after the module.
-if (initialHash && [...TABS, ...LAB, "qrcast", "messages", "desk"].includes(initialHash.slice(1).split("&")[0])) {
-  const alignTabs = () => requestAnimationFrame(() => {
-    if (location.hash === initialHash && !busy && document.activeElement === document.body) {
-      $("try-tabs").scrollIntoView({ block: "start", behavior: "instant" });
-      if ($("send-form").dataset.linked === "true" && !inSight($("send-go"))) bring($("send-form"));
-    }
+// Native fragment scrolling on a cold load can run after the module, and what stands above the tabs can still change its
+// height. The tabs keep their place below the site header until the visitor does something.
+function alignTabs() {
+  if (!initialHash || ![...TABS, ...LAB, "qrcast", "messages", "desk"].includes(initialHash.slice(1).split("&")[0])) return;
+  requestAnimationFrame(() => {
+    if (location.hash !== initialHash || busy || touchedAt > 0 || document.activeElement !== document.body) return;
+    $("try-tabs").scrollIntoView({ block: "start", behavior: "instant" });
+    if ($("send-form").dataset.linked === "true" && !inSight($("send-go"))) bring($("send-form"));
   });
-  if (document.readyState === "complete") alignTabs();
-  else window.addEventListener("load", alignTabs, { once: true });
 }
+if (document.readyState === "complete") alignTabs();
+else window.addEventListener("load", alignTabs, { once: true });
 window.addEventListener("hashchange", () => followHash({ scroll: true }));
 
 // ------------------------------------------------------------ WebAssembly --
@@ -2455,4 +2456,5 @@ try {
   $("send-wasm").disabled = true;
 } finally {
   runButtons.forEach((button) => (button.disabled = false));
+  alignTabs();
 }

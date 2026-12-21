@@ -267,6 +267,8 @@
 /* Native smooth scrolling can finish after the tab switch and cover the navigation. */
 html { scroll-behavior: auto; }
 .try-aamio { --tabs-height: 74px; }
+/* Loading and loaded stand in the space above the tabs, so nothing moves when the line goes. */
+#try-status:not(.is-bad) { position: absolute; margin: -34px 0 0; }
 @media (max-width: 760px) { .try-aamio { --tabs-height: 116px; } }
 /* On a visit without a fragment the script writes #another-device, and the browser then scrolls to that panel. A panel
    stops below the tabs whether or not it is the target, so the tabs stay in sight. */
