@@ -40,7 +40,7 @@ LATEST_POSTS = 5
 # no Cache-Control, so a browser may keep an old copy for hours; a new header
 # with the old CSS would show every menu open. Change this whenever the CSS
 # changes in a way the pages depend on, and run the script.
-CSS_VERSION = '20261221menu'
+CSS_VERSION = '20261221word'
 
 # The endpoint menu, one block per category: the category heading links to its
 # guide or its section of the catalog, the items to the endpoint pages.
@@ -203,7 +203,7 @@ SERVICE_LINKS = [
 ]
 
 # The Shortcuts menu: what a visitor can use at once, without an account, in the browser or on the computer, each with
-# a line about what it does. The home page shows the same kind of links above its hero, at /#shortcuts.
+# a line about what it does. Shortcuts has no page of its own, so its word opens the menu, as the arrow beside it does.
 SHORTCUT_BROWSER = [
     # With the fragment, a visitor on /try-aamio changes view and keeps keys and open inboxes; without it the page
     # would load again and make new ones.
@@ -237,8 +237,8 @@ CURRENT_OVERRIDES = {
     'free-public-a2a-agent-endpoint.html': '/free-public-mcp-server',
     'command-line.html': '/free-public-mcp-server',
     'make-your-data-available-for-ai.html': '/custom-apis',
-    'try-aamio.html': '/#shortcuts',
-    'upload.html': '/#shortcuts',
+    'try-aamio.html': '#shortcuts',
+    'upload.html': '#shortcuts',
 }
 
 HEADER_RE = re.compile(r'<header class="site-header">.*?</header>', re.S)
@@ -308,8 +308,13 @@ def described_list(links):
 
 
 def item(href, label, current, panel=None):
-    attrs = ' aria-current="page"' if href == current else ''
-    top = '<a class="nav-top" href="%s"%s>%s</a>' % (esc(href), attrs, esc(label))
+    if href is None:
+        # No page behind the word: it is a label for the menu's own checkbox, and #key in CURRENT_OVERRIDES marks it.
+        marked = ' aria-current="true"' if current == '#' + panel[0] else ''
+        top = '<label class="nav-top nav-top-word" for="nav-sub-%s"%s>%s</label>' % (panel[0], marked, esc(label))
+    else:
+        attrs = ' aria-current="page"' if href == current else ''
+        top = '<a class="nav-top" href="%s"%s>%s</a>' % (esc(href), attrs, esc(label))
     if panel is None:
         return '<div class="nav-item">' + top + '</div>'
     key, toggle_label, body, place = panel
@@ -335,7 +340,7 @@ def render(current, home=False):
     items = [
         item('/free-public-apis', 'Free public REST APIs', current, ('apis', 'Show the API categories', api_body, 'wide')),
         item('/free-public-mcp-server', 'Free MCP server', current, ('mcp', 'Show the agent protocol pages', link_list(MCP_LINKS), 'start')),
-        item('/#shortcuts', 'Shortcuts', current, ('shortcuts', 'Show the shortcuts', shortcuts_body, 'start')),
+        item(None, 'Shortcuts', current, ('shortcuts', 'Show the shortcuts', shortcuts_body, 'start')),
         item('/custom-apis', 'Custom APIs', current, ('custom', 'Show custom work, the plans and the data feed', described_list(CUSTOM_LINKS), 'start')),
         item('/ai-sense-posts', 'Posts', current, ('posts', 'Show the latest posts', posts_body, 'end')),
         item('/contact-us', 'Contact us', current),

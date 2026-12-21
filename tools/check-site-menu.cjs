@@ -1,8 +1,9 @@
 // Run with node tools/check-site-menu.cjs. Uses the same Playwright settings as check-try-aamio-links.cjs.
 // Follows every link in the site menu that goes to a place on the page it is on, on phones, a touch tablet and a
 // computer: the menu must close, the page must not load again, and the place must come into view below the header
-// with nothing over it. Then the shortcuts behind the phone menu, the keyboard path, and that each fragment a menu link
-// names exists once on its page. Serves web/ (or the folder in MENU_WEB) and nothing else: no request leaves the machine.
+// with nothing over it. Then Shortcuts, which has no page of its own: its word opens the menu on a phone and a computer,
+// and its links open their pages. Then the keyboard path, and that each fragment a menu link names exists once on its
+// page. Serves web/ (or the folder in MENU_WEB) and nothing else: no request leaves the machine.
 'use strict';
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -107,15 +108,25 @@ async function followSamePageLinks(page, device, pathname) {
   return same.length;
 }
 
-// On a phone, Shortcuts in the menu goes to the shortcuts on the home page, and a tap there must reach them.
-async function shortcutsBehindTheMenu(page, device) {
+// The word Shortcuts opens its list and loads nothing. A link in the list opens its page, and on a computer a click
+// elsewhere closes the list.
+async function shortcutsWord(page, device) {
   await page.goto(origin + '/');
   await page.evaluate(() => { window.kept = true; });
-  await page.click('.site-menu-button');
-  await page.click('.site-menu-links a.nav-top[href="/#shortcuts"]');
-  await page.waitForFunction(arrived, { hash: '#shortcuts', panel: true }, { timeout: 5000 });
-  await page.locator('#shortcuts a[href="/try-aamio"]').click({ timeout: 5000 });
-  await page.waitForURL((url) => url.pathname === '/try-aamio', { timeout: 5000 }).catch(() => { throw new Error(`${device.name}: a tap on Try aamio under Shortcuts went to ${page.url()}`); });
+  if (device.panel) await page.click('.site-menu-button');
+  await page.click('.site-menu-links .nav-top-word');
+  const list = '.site-menu-links .nav-item:has(> .nav-top-word) > .nav-panel';
+  await page.waitForFunction((list) => { const box = document.querySelector(list); return getComputedStyle(box).visibility === 'visible' && getComputedStyle(box).display !== 'none' && box.getBoundingClientRect().height > 0; }, list, { timeout: 5000 })
+    .catch(() => { throw new Error(`${device.name}: the word Shortcuts does not open its list`); });
+  assert.equal(await page.evaluate(() => window.kept === true && location.pathname + location.hash), '/', `${device.name}: the word Shortcuts goes nowhere`);
+  if (!device.panel) {
+    await page.mouse.click(640, 700);
+    await page.waitForFunction((list) => getComputedStyle(document.querySelector(list)).visibility === 'hidden', list, { timeout: 5000 })
+      .catch(() => { throw new Error(`${device.name}: a click elsewhere does not close Shortcuts`); });
+    await page.click('.site-menu-links .nav-top-word');
+  }
+  await page.click(`${list} a[href="/try-aamio#another-device"]`);
+  await page.waitForURL((url) => url.pathname === '/try-aamio', { timeout: 5000 }).catch(() => { throw new Error(`${device.name}: Try aamio under Shortcuts went to ${page.url()}`); });
 }
 
 // The arrow beside a menu opens it with the space bar, and Enter on a link to this page closes it.
@@ -146,7 +157,8 @@ async function keyboard(page, device) {
       let here = 0;
       for (const pathname of pages) here += await followSamePageLinks(page, device, pathname);
       followed += here;
-      if (device.panel) await shortcutsBehindTheMenu(page, device); else await keyboard(page, device);
+      await shortcutsWord(page, device);
+      if (!device.panel) await keyboard(page, device);
       assert.deepEqual(errors, [], `${device.name}: no page errors`);
       await context.close();
       console.log(`OK: ${device.name}, ${here} links`);
