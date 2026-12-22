@@ -46,7 +46,8 @@ export function readReply(message, key) {
   return message.json.text.slice(0, 2000);
 }
 
-// Every QR code on the page is drawn here in the tab, so what it holds goes nowhere before it is shown.
+// Live desk's codes are drawn here in the tab, so the scope key they carry goes nowhere before it is shown. The contact
+// card and the inbox come from the AI SENSE QR code service and use this drawing only when the service does not answer.
 export function draw(canvas, text, scale = 8) {
   const rows = encode(text).rows();
   canvas.width = canvas.height = rows.length * scale;

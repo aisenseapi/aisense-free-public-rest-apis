@@ -12,6 +12,8 @@ const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const zlib = require('node:zlib');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const web = path.resolve(__dirname, '../web');
 const origin = 'https://two-devices.invalid';
@@ -32,12 +34,46 @@ const silence = (() => {
 })();
 const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==';
 
+// The QR code service, played by the page's own encoder: a real code for the payload in the service's blue, so a test
+// can tell its picture from the plain one the tab draws when the service does not answer.
+let qrcast = null;
+async function qrPng(text) {
+  qrcast ??= await import(pathToFileURL(path.join(web, 'assets/aamio/qrcode-qrcast-0.5.0/symbol.js')).href);
+  const rows = qrcast.encode(text).rows();
+  const scale = 6;
+  const size = rows.length * scale;
+  const line = size * 3 + 1;
+  const raw = Buffer.alloc(line * size, 255);
+  for (let y = 0; y < size; y++) {
+    raw[y * line] = 0;
+    for (let x = 0; x < size; x++) {
+      if (rows[Math.floor(y / scale)][Math.floor(x / scale)]) raw.set([29, 88, 141], y * line + 1 + x * 3);
+    }
+  }
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const head = Buffer.alloc(4);
+    head.writeUInt32BE(data.length);
+    const tail = Buffer.alloc(4);
+    tail.writeUInt32BE(zlib.crc32(body));
+    return Buffer.concat([head, body, tail]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(size, 0);
+  header.writeUInt32BE(size, 4);
+  header[8] = 8;
+  header[9] = 2;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', header),
+    chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]).toString('base64');
+}
+
 // A small aamio: inboxes, the board with its scopes, and a decoder that hears the card played last.
 function world() {
   const inboxes = new Map();
   const storage = new Map();
   const posts = [];
   const log = [];
+  const qr = { calls: 0, fail: false, payloads: [] };
   let card = null;
   const put = (w, body, headers = {}) => {
     const inbox = inboxes.get(w);
@@ -113,7 +149,12 @@ function world() {
       if (req.method() === 'DELETE') post.gone = true;
       return post && !post.gone ? json(post) : json({ error: 'gone' }, 404);
     }
-    if (url.pathname.endsWith('/qrcode_encode')) return json({ qrcode_image: pixel });
+    if (url.pathname.endsWith('/qrcode_encode')) {
+      qr.calls++;
+      const { payload } = req.postDataJSON();
+      qr.payloads.push(payload);
+      return qr.fail ? json({ error: 'stand-in failure' }, 500) : json({ qrcode_image: await qrPng(payload) });
+    }
     if (url.pathname.endsWith('/audio_encode')) {
       const request = req.postDataJSON();
       card = request.input_encoding === 'base64' ? Buffer.from(request.data, 'base64') : request.data;
@@ -126,7 +167,7 @@ function world() {
     if (url.pathname.includes('/audio_decode/')) return json({ error: 'No intact data packet found.' }, 422);
     return route.abort();
   }
-  return { route, inboxes, posts, log, put, storage, get card() { return card; } };
+  return { route, inboxes, posts, log, put, storage, qr, get card() { return card; } };
 }
 
 const SCREENS = { computer: [1280, 800], phone: [390, 660], small: [320, 568], tall: [1110, 1267] };
@@ -217,7 +258,15 @@ async function inView(page, selectors) {
 // The QR code on the screen, read back from its pixels as a phone's camera reads it.
 const qrText = (page, selector) => page.evaluate(async (id) => {
   await import('/assets/aamio/qrcode-jsqr-1.4.0/jsQR.js');
-  const canvas = document.querySelector(id);
+  let canvas = document.querySelector(id);
+  if (canvas instanceof HTMLImageElement) {
+    const image = canvas;
+    await image.decode();
+    canvas = document.createElement('canvas');
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    canvas.getContext('2d').drawImage(image, 0, 0);
+  }
   const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
   return window.jsQR(data.data, data.width, data.height)?.data;
 }, selector);
@@ -244,7 +293,7 @@ const filming = (page, text) => page.evaluate(async (value) => {
 }, text);
 
 // One shows the contact card, and the link is what the other device's camera app would open.
-async function cardShown(browser, aamio, screen) {
+async function cardShown(browser, aamio, screen, source = 'service') {
   const a = await device(browser, aamio, screen, '');
   assert.equal(await a.evaluate(() => location.hash), '#start');
   assert.ok(await a.isHidden('#try-tabs') && await a.isHidden('#another-device'), 'the start stands alone');
@@ -255,6 +304,8 @@ async function cardShown(browser, aamio, screen) {
   const link = await a.textContent('#start-url');
   assert.match(link, /^https:\/\/aisense\.no\/try-aamio#cz01=[A-Za-z0-9_-]{166}$/);
   assert.equal(await qrText(a, '#start-qr'), link, 'the QR code holds exactly the link');
+  assert.equal(await a.getAttribute('#start-qr', 'data-source'), source, 'the card comes from the ' + source);
+  assert.ok(aamio.qr.payloads.includes(link), 'the service is asked for exactly this link');
   await inView(a, ['#start-qr', '#start-key']);
   assert.deepEqual(aamio.log, ['open']);
   return { a, link, key: await a.textContent('#start-key') };
@@ -474,6 +525,17 @@ const scenarios = {
     assert.doesNotMatch(await a.innerText('#talk-log'), /Private D|Again D/);
     assert.equal(await a.locator('#talk-recipients button:has-text("2 new")').count(), 1);
     return [a, b, c, d];
+  },
+
+  // When the QR code service fails, the tab draws a plain code, so the card and the inbox code still hold their links.
+  async qrFallback(browser) {
+    const aamio = world();
+    aamio.qr.fail = true;
+    const { a } = await cardShown(browser, aamio, 'phone', 'tab');
+    await a.waitForSelector('#recv-qr[data-source="tab"]', { state: 'attached' });
+    assert.equal(await qrText(a, '#recv-qr'), 'https://aisense.no/try-aamio#another-device&to=' + await a.textContent('#recv-w'));
+    assert.ok(aamio.qr.calls >= 2, 'both codes asked the service first');
+    return [a];
   },
 
   async chatFiles(browser) {
@@ -1040,6 +1102,9 @@ const scenarios = {
     const a = await device(browser, aamio, 'computer', '#another-device');
     await a.click('#recv-open');
     await a.waitForSelector('#recv-w:visible');
+    await a.waitForSelector('#recv-qr[data-source="service"]:visible');
+    assert.equal(await qrText(a, '#recv-qr'), 'https://aisense.no/try-aamio#another-device&to=' + await a.textContent('#recv-w'),
+      'the inbox code from the QR code service holds the link');
     const b = await device(browser, aamio, 'phone', '#another-device&to=' + await a.textContent('#recv-w'));
     assert.ok(await b.evaluate(() => { const box = document.getElementById('send-go').getBoundingClientRect(); return box.top > 0 && box.bottom <= innerHeight; }), 'the form is ready on the screen');
     assert.equal(aamio.log.length, 1, 'a link opens and sends nothing');
