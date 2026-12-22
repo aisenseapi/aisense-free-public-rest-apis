@@ -41,7 +41,7 @@ import { makeTalk, partyOf, sameParty, nextPeer, draftId, wordsOf, HEARD_TITLE }
 import { makePeople } from "./try-aamio-people.js?v=20261222d";
 import { makeAttachments } from "./try-aamio-attachments.js?v=20261222d";
 import { mountEmoji } from "./try-aamio-emoji.js?v=20261222b";
-import { initDesk, draw as drawCode } from "./try-aamio-desk.js?v=20261222d";
+import { initDesk, draw as drawCode } from "./try-aamio-desk.js?v=20261222e";
 import { mountPoke, parsePartner } from "./try-aamio-poke.js?v=20261222d";
 
 window.__tryAamioLoaded = true;
@@ -1077,18 +1077,59 @@ function startCountdown(expireAt) {
   countdown = setInterval(tick, 1000);
 }
 
-// Drawn in this tab, like every QR code on the page, so the address goes nowhere before it is shown.
-function drawQr(w) {
+// The codes for the contact card and the inbox come from the AI SENSE QR code service, so they look like every code it
+// makes. The service sees the link a code holds. When it does not answer within a few seconds, the tab draws a plain
+// code itself, so the card always works. Live desk draws its two codes in the tab, since one of them holds a scope key.
+const QR_ENDPOINT = "https://aisenseapi.com/services/v1/qrcode_encode";
+const QR_WAIT_MS = 4000;
+
+async function qrPainter(text) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), QR_WAIT_MS);
+  try {
+    const response = await fetch(QR_ENDPOINT, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ payload: text }),
+      signal: controller.signal, credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer",
+    });
+    const answer = await response.json();
+    if (!response.ok || typeof answer.qrcode_image !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(answer.qrcode_image)) {
+      throw new Error("no image");
+    }
+    const image = new Image();
+    image.src = "data:image/png;base64," + answer.qrcode_image;
+    await image.decode();
+    return (canvas) => {
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      canvas.getContext("2d").drawImage(image, 0, 0);
+      canvas.dataset.source = "service";
+    };
+  } catch {
+    return (canvas) => {
+      drawCode(canvas, text, 8);
+      canvas.dataset.source = "tab";
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function drawQr(w) {
   const image = $("recv-qr");
   const note = $("recv-qr-note");
+  image.hidden = true;
+  setWaiting(note, "Making a QR code...");
+  const paint = await qrPainter(`${PAGE}#another-device&to=${w}`);
+  // The inbox may have changed while the picture was on its way.
+  if (!mine || mine.inbox.w !== w) return;
   try {
     const canvas = document.createElement("canvas");
-    drawCode(canvas, `${PAGE}#another-device&to=${w}`, 8);
+    paint(canvas);
     image.src = canvas.toDataURL("image/png");
+    image.dataset.source = canvas.dataset.source;
     image.hidden = false;
     note.textContent = "Scan it with a phone. This page opens there with the address filled in.";
   } catch {
-    image.hidden = true;
     note.textContent = "The QR code could not be drawn here. Copy the address instead.";
   }
 }
@@ -2674,8 +2715,8 @@ initDesk({ reviewPoke, client: tabClient, exclusive, describe, setText, talkBox,
 // Two buttons first (Admin, 21 December 2026, on Codex's sketch): one device shows its aamio contact card, and the
 // other scans it. The card is the signed CZ01 contact a Cardputer plays, in a link. The scanning side reads it here,
 // the key is compared by eye, and the first message is sealed to that key. The card names the tab's inbox, or one
-// opened for it, and ends with that inbox or after ten minutes. Its QR code is drawn in this tab, and the rest of the
-// page is one click away in Custom.
+// opened for it, and ends with that inbox or after ten minutes. Its QR code comes from the AI SENSE QR code service, or
+// is drawn in this tab when the service does not answer, and the rest of the page is one click away in Custom.
 
 const startOut = $("start-out");
 
@@ -2727,8 +2768,11 @@ async function showCard({ share = false, renew = false } = {}) {
   if (!fresh) {
     const expires = Math.min(Math.floor(mine.inbox.expireAt), Math.floor(Date.now() / 1000) + 600);
     const packet = makeDevicePacket(tabClient.keys, mine.inbox.w, expires);
-    shownCard = { packet, expires, w: mine.inbox.w, link: PAGE + contactFragment(packet) };
-    drawCode($("start-qr"), shownCard.link, 8);
+    const link = PAGE + contactFragment(packet);
+    // The card shows once its code is ready, from the QR code service or, failing that, drawn in this tab.
+    setWaiting(startOut, "Making your contact card...");
+    (await qrPainter(link))($("start-qr"));
+    shownCard = { packet, expires, w: mine.inbox.w, link };
   }
   $("start-key").textContent = tabClient.keys.public;
   $("start-url").textContent = shownCard.link;
