@@ -192,6 +192,9 @@ async function run(browser, width) {
       ok.collision = buttons.length === 2 && buttons.every((button, index) =>
         button.textContent.startsWith('Saga A86 · ' + [left, right][index].key.slice(0, 8)));
       ok.collisionWarning = document.getElementById('talk-private').textContent.includes('share a name');
+      // The colour comes from other bits than the name. These two keys share the label and differ in colour.
+      const colours = buttons.map(button => button.querySelector('.try-person')?.dataset.color);
+      ok.collisionColour = colours.length === 2 && colours.every(Boolean) && colours[0] !== colours[1];
       buttons[1].click();
       ok.collisionDraft = talk.field.value === '';
       [...document.querySelectorAll('#talk-recipients button')].find(button => button.textContent.includes(left.key.slice(0, 8))).click();

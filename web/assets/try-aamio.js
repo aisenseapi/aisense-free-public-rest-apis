@@ -38,11 +38,11 @@ import * as aamioFiles from "./try-aamio-files.js?v=20261221a";
 import { makeCard, readCard, usableCard, decodedBytes, decodedText, makeDevicePacket, readDevicePacket, meterValue, toneState, randomScopeKey, wavFromChunks, checkCard, proofBand, pokeFields,
   firstAnswer, PROOF_PREFIX, CARD_SLACK_SECONDS, CONTACT_TEXT, CONTACT_SECONDS, CONTACT_FRAGMENT, contactFragment, readContactFragment } from "./try-aamio-earshot.js?v=20261221g";
 import { makeTalk, partyOf, sameParty, nextPeer, draftId, wordsOf, HEARD_TITLE } from "./try-aamio-talk.js?v=20261222b";
-import { makePeople } from "./try-aamio-people.js?v=20261222b";
+import { makePeople } from "./try-aamio-people.js?v=20261222c";
 import { makeAttachments } from "./try-aamio-attachments.js?v=20261222b";
 import { mountEmoji } from "./try-aamio-emoji.js?v=20261222b";
-import { initDesk, draw as drawCode } from "./try-aamio-desk.js?v=20261221g";
-import { mountPoke, parsePartner } from "./try-aamio-poke.js?v=20261221d";
+import { initDesk, draw as drawCode } from "./try-aamio-desk.js?v=20261222c";
+import { mountPoke, parsePartner } from "./try-aamio-poke.js?v=20261222c";
 
 window.__tryAamioLoaded = true;
 
@@ -838,6 +838,7 @@ function choosePeer(party) {
   talk.say("");
   showPeer();
   dismiss("talk");
+  dismiss("talk-other");
   if (!talk.form.hidden) {
     readyToWrite(talk);
     bring(talk.form);
@@ -898,9 +899,15 @@ function heardLine({ who, text, how, at, party = null, post = null, id, attachme
   // The QR code has done its work. It opens again with a click, for one more device.
   if (talk.lines().length === 1) $("recv-way").open = $("start-card-way").open = false;
   placeTalk();
-  // A background conversation only updates its badge. Never echo its content in a different chat.
+  // A background conversation never shows its words outside its own chat. Its name still reaches the visitor: the box
+  // comes into sight with the new count, or a notice without the words opens that chat.
   if (line.hidden) {
-    if (document.visibilityState !== "visible") document.title = `(${++unseen}) ${pageTitle}`;
+    arrive("talk-other", { tab: PLACES[home], title: `New message from ${party ? people.label(party) : who}`, action: "Open",
+      element: talk.element, end: $("talk-private"), go: () => {
+        if (party) choosePeer(party);
+        else selectTab("another-device");
+        openTalk();
+      } });
     return line;
   }
   const notify = () => arrive("talk", { tab: PLACES[home], title: `New message from ${party ? people.label(party) : who}`, words: text, action: "Open",
@@ -1138,6 +1145,7 @@ async function startInbox(seconds = INBOX_SECONDS, { keep = false } = {}) {
     attachments.clear();
     talk.clear();
     dismiss("talk");
+    dismiss("talk-other");
   }
   // An inbox opened for one person's answer is known to that person only, until its address goes elsewhere too.
   mine = { client, inbox, stop: new AbortController(), ended: false, given: new Set(keep ? [] : ["anyone"]) };

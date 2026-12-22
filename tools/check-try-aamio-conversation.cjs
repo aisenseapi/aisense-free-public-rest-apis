@@ -391,6 +391,48 @@ const scenarios = {
     return [a, b, c, d];
   },
 
+  // Auto keeps the words of a chat in the background to itself, and still tells a visitor who looked away who wrote.
+  // The box comes back with the news above the field. After scrolling away by hand, the visitor is not pulled back,
+  // and a notice names the sender without the words and opens that chat.
+  async awayNotice(browser) {
+    const aamio = world();
+    const { a, link } = await cardShown(browser, aamio, 'phone');
+    const b = await device(browser, aamio, 'phone', new URL(link).hash);
+    await b.click('#start-write');
+    await says(b, 'First person');
+    await reads(a, 'First person');
+    const onScreen = (selector, words) => a.waitForFunction(([selector, words]) => {
+      const node = document.querySelector(selector);
+      if (!node || node.closest('[hidden]')) return false;
+      const box = node.getBoundingClientRect();
+      return box.height > 0 && box.top >= 0 && box.bottom <= innerHeight && node.textContent.includes(words);
+    }, [selector, words]);
+    const outOfSight = () => a.waitForFunction(() => {
+      const box = document.getElementById('talk').getBoundingClientRect();
+      return box.bottom < 0 || box.top > innerHeight;
+    });
+    await a.evaluate(() => document.querySelector('.try-about').scrollIntoView({ block: 'start', behavior: 'instant' }));
+    await outOfSight();
+    const c = await device(browser, aamio, 'phone', new URL(link).hash);
+    await c.click('#start-write');
+    await says(c, 'Second person');
+    const other = await myLabel(c);
+    await onScreen('#talk-private', other + ' wrote too');
+    assert.doesNotMatch(await a.innerText('#talk-log') + await a.innerText('#try-notices'), /Second person/);
+    await a.mouse.move(4, 400);
+    await a.mouse.wheel(0, 5000);
+    await outOfSight();
+    await says(c, 'Second person again');
+    await onScreen('#try-notices .try-notice', 'New message from ' + other);
+    assert.doesNotMatch(await a.innerText('#try-notices'), /Second person/);
+    await outOfSight();
+    await a.click('#try-notices .try-notice-go');
+    await reads(a, 'Second person again');
+    assert.equal(await a.textContent('#talk-recipients [aria-pressed=true]'), other);
+    assert.doesNotMatch(await a.innerText('#talk-log'), /First person/);
+    return [a, b, c];
+  },
+
   async chatFiles(browser) {
     const aamio = world();
     const { a, link } = await cardShown(browser, aamio, 'small');

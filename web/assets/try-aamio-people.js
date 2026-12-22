@@ -5,12 +5,14 @@ import { draftId } from "./try-aamio-talk.js?v=20261222b";
 const names = ["Hugin", "Munin", "Mimir", "Heimdall", "Bifrost", "Vala", "Norn", "Tyr", "Brage", "Balder", "Idun", "Skadi", "Saga", "Freya"];
 
 export function identity(key) {
-  const n = parseInt(sha256hex(key).slice(0, 8), 16);
+  const hash = sha256hex(key);
+  const n = parseInt(hash.slice(0, 8), 16);
   const index = n % names.length;
   const code = Math.floor(n / names.length);
   const letter = String.fromCharCode(65 + code % 26);
   const digits = String(Math.floor(code / 26) % 100).padStart(2, "0");
-  return { name: names[index] + " " + letter + digits, color: index % 7 };
+  // The colour comes from other bits than the name, so two people with the same name usually differ in colour too.
+  return { name: names[index] + " " + letter + digits, color: parseInt(hash.slice(8, 10), 16) % 7 };
 }
 
 export function makePeople({ talk, own, select }) {
