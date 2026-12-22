@@ -2,7 +2,7 @@
 // The board sees the scope read key in POST /find and the visitor's introduction.
 // Only write addresses and public keys go on cards and in the sealed replies.
 import { hashPrefix, isKey, scopeAddress, verify } from "aamio";
-import { makeCard, readCard, checkCard, PROOF_PREFIX, randomScopeKey } from "./try-aamio-earshot.js?v=20261221g";
+import { makeCard, readCard, checkCard, PROOF_PREFIX, randomScopeKey } from "./try-aamio-earshot.js?v=20261222f";
 import { encode } from "./aamio/qrcode-qrcast-0.5.0/symbol.js";
 import { wordsOf } from "./try-aamio-talk.js?v=20261222d";
 
@@ -47,7 +47,7 @@ export function readReply(message, key) {
 }
 
 // Live desk's codes are drawn here in the tab, so the scope key they carry goes nowhere before it is shown. The contact
-// card and the inbox come from the AI SENSE QR code service and use this drawing only when the service does not answer.
+// card and inbox also use this drawing by choice or if the service picture cannot be verified.
 export function draw(canvas, text, scale = 8) {
   const rows = encode(text).rows();
   canvas.width = canvas.height = rows.length * scale;

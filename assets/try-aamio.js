@@ -36,12 +36,12 @@ import {
 } from "aamio";
 import * as aamioFiles from "./try-aamio-files.js?v=20261221a";
 import { makeCard, readCard, usableCard, decodedBytes, decodedText, makeDevicePacket, readDevicePacket, meterValue, toneState, randomScopeKey, wavFromChunks, checkCard, proofBand, pokeFields,
-  firstAnswer, PROOF_PREFIX, CARD_SLACK_SECONDS, CONTACT_TEXT, CONTACT_SECONDS, CONTACT_FRAGMENT, contactFragment, readContactFragment } from "./try-aamio-earshot.js?v=20261221g";
+  firstAnswer, PROOF_PREFIX, CARD_SLACK_SECONDS, CONTACT_TEXT, CONTACT_SECONDS, CONTACT_FRAGMENT, contactFragment, readContactFragment } from "./try-aamio-earshot.js?v=20261222f";
 import { makeTalk, partyOf, sameParty, nextPeer, draftId, wordsOf, HEARD_TITLE } from "./try-aamio-talk.js?v=20261222d";
 import { makePeople } from "./try-aamio-people.js?v=20261222d";
 import { makeAttachments } from "./try-aamio-attachments.js?v=20261222d";
 import { mountEmoji } from "./try-aamio-emoji.js?v=20261222b";
-import { initDesk, draw as drawCode } from "./try-aamio-desk.js?v=20261222e";
+import { initDesk, draw as drawCode } from "./try-aamio-desk.js?v=20261222f";
 import { mountPoke, parsePartner } from "./try-aamio-poke.js?v=20261222d";
 
 window.__tryAamioLoaded = true;
@@ -315,6 +315,7 @@ let busy = false;
 let pendingLink = false;
 // The start: the card this tab shows, a card read from a link or the camera until the visitor writes, and the camera.
 let shownCard = null;
+let cardJob = null;
 let cardClock = null;
 let scanned = null;
 let startCamera = null;
@@ -322,6 +323,7 @@ let startAudio = null;
 
 // Auto and Custom share one conversation. A link can switch the view without starting a new session.
 function showStart(on) {
+  if (!on) cancelCard();
   emoji.close();
   if (on) dismiss("talk");
   $("start").hidden = !on;
@@ -1077,60 +1079,144 @@ function startCountdown(expireAt) {
   countdown = setInterval(tick, 1000);
 }
 
-// The codes for the contact card and the inbox come from the AI SENSE QR code service, so they look like every code it
-// makes. The service sees the link a code holds. When it does not answer within a few seconds, the tab draws a plain
-// code itself, so the card always works. Live desk draws its two codes in the tab, since one of them holds a scope key.
+// Only the tab's own, explicitly displayed links may go to the service. Live desk, incoming cards and
+// Share a link stay local. The same preference applies to both views for the lifetime of this page.
 const QR_ENDPOINT = "https://aisenseapi.com/services/v1/qrcode_encode";
 const QR_WAIT_MS = 4000;
-
-async function qrPainter(text) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), QR_WAIT_MS);
-  try {
-    const response = await fetch(QR_ENDPOINT, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ payload: text }),
-      signal: controller.signal, credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer",
-    });
-    const answer = await response.json();
-    if (!response.ok || typeof answer.qrcode_image !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(answer.qrcode_image)) {
-      throw new Error("no image");
+const QR_MAX_BYTES = 1024 * 1024;
+const qrChoices = [$("start-local-qr"), $("recv-local-qr")];
+let inboxJob = null;
+for (const choice of qrChoices) {
+  choice.addEventListener("change", () => {
+    for (const other of qrChoices) other.checked = choice.checked;
+    // Opting out also stops a drawing in progress. Opting back in never sends an existing address.
+    if (choice.checked && (inboxJob || $("recv-qr").dataset.source === "service")) {
+      clearInboxQr();
+      syncInboxQr();
     }
-    const image = new Image();
-    image.src = "data:image/png;base64," + answer.qrcode_image;
-    await image.decode();
-    return (canvas) => {
-      canvas.width = image.naturalWidth;
-      canvas.height = image.naturalHeight;
-      canvas.getContext("2d").drawImage(image, 0, 0);
-      canvas.dataset.source = "service";
-    };
-  } catch {
-    return (canvas) => {
-      drawCode(canvas, text, 8);
-      canvas.dataset.source = "tab";
-    };
-  } finally {
-    clearTimeout(timer);
-  }
+  });
 }
 
-async function drawQr(w) {
-  const image = $("recv-qr");
-  const note = $("recv-qr-note");
-  image.hidden = true;
-  setWaiting(note, "Making a QR code...");
-  const paint = await qrPainter(`${PAGE}#another-device&to=${w}`);
-  // The inbox may have changed while the picture was on its way.
-  if (!mine || mine.inbox.w !== w) return;
+// Check the actual, flattened pixels before a picture reaches the page. A successful HTTP response
+// or a readable code for somebody else's inbox is not a match.
+function checkedQr(canvas, text, source) {
+  const { width, height } = canvas;
+  const frame = canvas.getContext("2d").getImageData(0, 0, width, height);
+  const code = window.jsQR(frame.data, width, height, { inversionAttempts: "dontInvert" });
+  if (code?.data !== text) throw new Error("QR code did not match.");
+  canvas.dataset.source = source;
+  return canvas;
+}
+
+async function serviceQr(text, signal) {
+  const response = await fetch(QR_ENDPOINT, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ payload: text }),
+    signal, credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer", redirect: "error",
+  });
+  if (!response.ok || !response.body) throw new Error("No QR image.");
+  // Count decoded bytes even for a compressed or chunked response. Check the PNG dimensions before decoding.
+  const chunks = [];
+  let size = 0;
+  const reader = response.body.getReader();
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > QR_MAX_BYTES) throw new Error("QR response too large.");
+    chunks.push(value);
+  }
+  const { qrcode_image: png } = JSON.parse(await new Blob(chunks).text());
+  if (typeof png !== "string" || png.length < 32 || !/^[A-Za-z0-9+/]+={0,2}$/.test(png)) throw new Error("No PNG.");
+  const header = new DataView(Uint8Array.from(atob(png.slice(0, 32)), ch => ch.charCodeAt(0)).buffer);
+  const side = header.getUint32(16);
+  if (header.getUint32(0) !== 0x89504e47 || header.getUint32(4) !== 0x0d0a1a0a ||
+      header.getUint32(12) !== 0x49484452 || !side || side > 2048 || side !== header.getUint32(20)) {
+    throw new Error("Invalid QR image.");
+  }
+  const image = new Image();
+  image.src = "data:image/png;base64," + png;
+  await image.decode();
+  if (signal.aborted || image.naturalWidth !== side || image.naturalHeight !== side) throw new Error("Invalid QR size.");
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = side;
+  canvas.getContext("2d").drawImage(image, 0, 0);
+  return checkedQr(canvas, text, "service");
+}
+
+async function qrPicture(text, signal, maySend) {
+  // Freeze a local choice before any wait. Recheck the view and the session just before sending.
+  const local = qrChoices[0].checked;
+  const remote = new AbortController();
+  const stop = () => remote.abort();
+  const stopped = new Promise(resolve => remote.signal.addEventListener("abort", () => resolve(null), { once: true }));
+  signal.addEventListener("abort", stop, { once: true });
+  const deadline = performance.now() + QR_WAIT_MS;
+  const timer = setTimeout(stop, QR_WAIT_MS);
   try {
-    const canvas = document.createElement("canvas");
-    paint(canvas);
+    // Both paths need the verifier. Never leave the buttons locked on a stalled script or image.
+    const verifier = await Promise.race([import("./aamio/qrcode-jsqr-1.4.0/jsQR.js"), stopped]);
+    if (signal.aborted) return null;
+    if (!verifier || typeof window.jsQR !== "function") throw new Error("QR reader unavailable.");
+    if (!local && !qrChoices[0].checked && !document.hidden && maySend() && performance.now() < deadline) {
+      // Aborting fetch alone cannot interrupt image.decode(). The losing job owns no visible elements.
+      try {
+        const picture = await Promise.race([serviceQr(text, remote.signal), stopped]);
+        if (picture && performance.now() < deadline) return picture;
+      } catch {
+        // One local attempt for the exact same link.
+      }
+    }
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener("abort", stop);
+    stop();
+  }
+  if (signal.aborted) return null;
+  const canvas = document.createElement("canvas");
+  drawCode(canvas, text, 8);
+  return checkedQr(canvas, text, "tab");
+}
+
+function clearInboxQr() {
+  inboxJob?.abort();
+  inboxJob = null;
+  const image = $("recv-qr");
+  image.hidden = true;
+  image.removeAttribute("src");
+  delete image.dataset.source;
+  setText($("recv-qr-note"), "");
+}
+
+function inboxVisible() {
+  return listening() && !document.hidden && $("recv-way").open && shown($("recv-way"));
+}
+
+async function syncInboxQr() {
+  const image = $("recv-qr");
+  if (inboxJob || !image.hidden) return;
+  if (!inboxVisible()) {
+    if (listening() && $("recv-way").open) setText($("recv-qr-note"), "Reopen the address to draw its QR code.");
+    return;
+  }
+  const session = mine;
+  const job = inboxJob = new AbortController();
+  const current = () => inboxJob === job && mine === session && inboxVisible();
+  const note = $("recv-qr-note");
+  setWaiting(note, "Making a QR code...");
+  try {
+    const canvas = await qrPicture(`${PAGE}#another-device&to=${session.inbox.w}`, job.signal, current);
+    if (!current()) return;
     image.src = canvas.toDataURL("image/png");
     image.dataset.source = canvas.dataset.source;
     image.hidden = false;
     note.textContent = "Scan it with a phone. This page opens there with the address filled in.";
   } catch {
-    note.textContent = "The QR code could not be drawn here. Copy the address instead.";
+    if (current()) note.textContent = "The QR code could not be drawn here. Copy the address instead.";
+  } finally {
+    if (inboxJob === job) {
+      if (!current()) setText(note, "Reopen the address to draw its QR code.");
+      inboxJob = null;
+    }
   }
 }
 
@@ -1146,6 +1232,14 @@ function inboxEnded(session, why = "") {
   if (!session || mine !== session || session.ended) return;
   session.ended = true;
   clearInterval(countdown);
+  clearInboxQr();
+  forgetCard(session, why ? "Your inbox is offline." : "Your contact card has expired.");
+  $("recv-box").hidden = true;
+  $("recv-copy").disabled = true;
+  $("recv-w").textContent = "";
+  $("recv-confirm").hidden = true;
+  $("recv-confirm-w").textContent = "";
+  renderCode();
   $("recv-left").textContent = why ? "offline" : "expired";
   const text = why ? "Stopped listening. " + why : "The inbox has expired.";
   talk.still(text);
@@ -1191,7 +1285,9 @@ async function startInbox(seconds = INBOX_SECONDS, { keep = false } = {}) {
   const client = tabClient;
   const inbox = await openInbox(seconds, { signedOnly: false, gate: { advise: { pow: { bits: 16 } } } });
   $("recv-confirm").hidden = true;
+  clearInboxQr();
   if (mine) {
+    forgetCard(mine);
     mine.stop.abort();
     mine.client.close(mine.inbox).catch(() => {});
     mine = null;
@@ -1210,6 +1306,8 @@ async function startInbox(seconds = INBOX_SECONDS, { keep = false } = {}) {
   // An inbox opened for one person's answer is known to that person only, until its address goes elsewhere too.
   mine = { client, inbox, stop: new AbortController(), ended: false, given: new Set(keep ? [] : ["anyone"]) };
   $("recv-w").textContent = inbox.w;
+  $("recv-copy").textContent = "Copy address";
+  $("recv-copy").disabled = false;
   $("recv-key").textContent = short(client.keys.public);
   $("recv-box").hidden = false;
   $("recv-way").open = !keep;
@@ -1219,7 +1317,7 @@ async function startInbox(seconds = INBOX_SECONDS, { keep = false } = {}) {
   talk.listening("Waiting for messages...", inbox.expireAt);
   startCountdown(inbox.expireAt);
   renderCode();
-  drawQr(inbox.w);
+  if (!keep) syncInboxQr();
   listenTo(mine);
   showPeer();
   placeTalk();
@@ -1241,13 +1339,22 @@ $("recv-open").addEventListener("click", () => {
 $("recv-confirm-yes").addEventListener("click", () => openNew());
 $("recv-confirm-no").addEventListener("click", () => { $("recv-confirm").hidden = true; $("recv-open").focus(); });
 
-$("recv-way").addEventListener("toggle", () => { if ($("recv-way").open) mine?.given.add("anyone"); });
+$("recv-way").addEventListener("toggle", () => {
+  if ($("recv-way").open && listening()) {
+    mine.given.add("anyone");
+    syncInboxQr();
+  } else if (inboxJob) clearInboxQr();
+});
 $("recv-copy").addEventListener("click", async () => {
-  mine?.given.add("anyone");
+  if (!listening()) return;
+  const session = mine;
+  session.given.add("anyone");
   try {
-    await navigator.clipboard.writeText($("recv-w").textContent);
+    await navigator.clipboard.writeText(session.inbox.w);
+    if (mine !== session || !listening()) return;
     $("recv-copy").textContent = "Copied";
   } catch {
+    if (mine !== session || !listening()) return;
     $("recv-copy").textContent = "Select it and copy";
   }
   setTimeout(() => ($("recv-copy").textContent = "Copy address"), 1500);
@@ -1711,7 +1818,7 @@ const CODE = {
 let codeChoice = "agent";
 
 function renderCode() {
-  $("code-out").textContent = CODE[codeChoice](mine ? mine.inbox.w : "<address>");
+  $("code-out").textContent = CODE[codeChoice](listening() ? mine.inbox.w : "<address>");
   document.querySelectorAll("#code-tabs button").forEach((button) => {
     button.setAttribute("aria-pressed", String(button.dataset.code === codeChoice));
   });
@@ -1886,6 +1993,7 @@ async function playerInbox(out, until = Math.floor(Date.now() / 1000) + CARD_SEC
 // The card has played or is shown, so the box waits there for whoever heard or scanned it. Someone from before is not
 // written to by mistake.
 function awaitListener(at = "play") {
+  if (!listening()) return;
   mine.given.add("anyone");
   if (talk.lines().length) talk.note(at === "start" ? "You showed your contact card." : "You played a card.");
   peer = null;
@@ -2716,7 +2824,7 @@ initDesk({ reviewPoke, client: tabClient, exclusive, describe, setText, talkBox,
 // other scans it. The card is the signed CZ01 contact a Cardputer plays, in a link. The scanning side reads it here,
 // the key is compared by eye, and the first message is sealed to that key. The card names the tab's inbox, or one
 // opened for it, and ends with that inbox or after ten minutes. Its QR code comes from the AI SENSE QR code service, or
-// is drawn in this tab when the service does not answer, and the rest of the page is one click away in Custom.
+// is drawn here by choice or as a fallback. Both are checked in this tab before display.
 
 const startOut = $("start-out");
 
@@ -2724,6 +2832,7 @@ const startOut = $("start-out");
 let pendingCard = null;
 
 function startStep(step) {
+  if (step !== "card") cancelCard();
   if (step !== "audio") stopStartAudio();
   for (const name of ["choose", "card", "camera", "audio", "review"]) {
     $("start-" + name).hidden = step !== name;
@@ -2733,46 +2842,96 @@ function startStep(step) {
   pendingCard = null;
 }
 
-// The time left on the card stands in its heading. An expired card is taken away, so nobody scans it, and a
-// conversation it began goes on.
+function cancelCard() {
+  if (!cardJob) return;
+  cardJob.stop.abort();
+  cardJob = null;
+  setText(startOut, "");
+}
+
+// A vanished inbox must retire both an unfinished drawing and an already visible card, even inside
+// collapsed details. Keep the conversation, the current recipient and the draft.
+function forgetCard(session, reason = "") {
+  const waiting = cardJob?.session === session;
+  if (waiting) cancelCard();
+  const visible = shownCard?.session === session && !$("start-card").hidden;
+  if (shownCard?.session === session) {
+    clearInterval(cardClock);
+    shownCard = null;
+    $("start-qr").width = $("start-qr").height = 8;
+    delete $("start-qr").dataset.source;
+    $("start-url").textContent = $("start-key").textContent = $("start-left").textContent = "";
+    $("start-url").hidden = $("start-bands").hidden = true;
+    $("start-copy").textContent = "Copy link";
+    $("start-play").setAttribute("aria-expanded", "false");
+    if (visible) startStep(talk.lines().length ? "talk" : "choose");
+  }
+  if (reason && (waiting || visible)) setText(startOut, reason + " Show a new card to go on.");
+}
+
 function cardTick() {
-  if (!shownCard) return;
-  const left = Math.max(0, Math.round(shownCard.expires - Date.now() / 1000));
-  $("start-left").textContent = left > 0 ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")} left` : "";
-  if (left > 0) return;
-  clearInterval(cardClock);
-  shownCard = null;
-  if ($("start-card").hidden) return;
-  startStep(talk.lines().length ? "talk" : "choose");
-  setText(startOut, "Your contact card has expired. Show a new one when you want to go on.");
+  if (!shownCard) return false;
+  const left = Math.ceil(shownCard.expires - Date.now() / 1000);
+  if (shownCard.session !== mine || !listening() || left <= 0) {
+    forgetCard(shownCard.session, "Your contact card has expired.");
+    return false;
+  }
+  $("start-left").textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")} left`;
+  return true;
 }
 
 async function showCard({ share = false, renew = false } = {}) {
   // A card needs time on the inbox it names. An inbox that still listens is not thrown away on one click (Admin,
   // 13 December 2026), so one about to end makes room for a new one only when the visitor says yes.
-  if (listening() && mine.inbox.expireAt - Date.now() / 1000 < MIN_CARD_SECONDS) {
-    if (!renew) {
-      pendingCard = { share };
-      $("start-confirm").hidden = false;
-      $("start-confirm-no").focus({ preventScroll: true });
-      bring($("start-confirm"));
-      return;
-    }
-    home = "start";
-    setWaiting(startOut, "Opening a new inbox for the card...");
-    await startInbox(INBOX_SECONDS, { keep: true });
+  if (!renew && listening() && mine.inbox.expireAt - Date.now() / 1000 < MIN_CARD_SECONDS) {
+    pendingCard = { share };
+    $("start-confirm").hidden = false;
+    $("start-confirm-no").focus({ preventScroll: true });
+    bring($("start-confirm"));
+    return;
   }
   home = "start";
-  await playerInbox(startOut, Math.floor(Date.now() / 1000) + INBOX_SECONDS);
-  const fresh = shownCard && shownCard.w === mine.inbox.w && shownCard.expires - Date.now() / 1000 >= MIN_CARD_SECONDS;
-  if (!fresh) {
-    const expires = Math.min(Math.floor(mine.inbox.expireAt), Math.floor(Date.now() / 1000) + 600);
-    const packet = makeDevicePacket(tabClient.keys, mine.inbox.w, expires);
-    const link = PAGE + contactFragment(packet);
-    // The card shows once its code is ready, from the QR code service or, failing that, drawn in this tab.
-    setWaiting(startOut, "Making your contact card...");
-    (await qrPainter(link))($("start-qr"));
-    shownCard = { packet, expires, w: mine.inbox.w, link };
+  const job = cardJob = { stop: new AbortController(), session: null };
+  let fresh;
+  try {
+    if (renew) {
+      setWaiting(startOut, "Opening a new inbox for the card...");
+      await startInbox(INBOX_SECONDS, { keep: true });
+    } else {
+      await playerInbox(startOut, Math.floor(Date.now() / 1000) + INBOX_SECONDS);
+    }
+    if (cardJob !== job) return;
+    const session = job.session = mine;
+    if (!listening()) {
+      forgetCard(session, "This inbox has ended.");
+      return;
+    }
+    fresh = shownCard?.session === session && shownCard.expires - Date.now() / 1000 >= MIN_CARD_SECONDS;
+    if (!fresh || (qrChoices[0].checked && $("start-qr").dataset.source !== "tab")) {
+      const expires = fresh ? shownCard.expires : Math.min(Math.floor(session.inbox.expireAt), Math.floor(Date.now() / 1000) + 600);
+      const packet = fresh ? shownCard.packet : makeDevicePacket(tabClient.keys, session.inbox.w, expires);
+      const link = PAGE + contactFragment(packet);
+      setWaiting(startOut, "Making your contact card...");
+      const picture = await qrPicture(link, job.stop.signal, () =>
+        !share && cardJob === job && mine === session && listening() && expires > Date.now() / 1000 && shown($("start")));
+      if (cardJob !== job || session !== mine || $("start").hidden || pendingLink) return;
+      if (!listening() || expires <= Date.now() / 1000) {
+        forgetCard(session, "Your contact card has expired.");
+        return;
+      }
+      const canvas = $("start-qr");
+      canvas.width = picture.width;
+      canvas.height = picture.height;
+      canvas.getContext("2d").drawImage(picture, 0, 0);
+      canvas.dataset.source = picture.dataset.source;
+      shownCard = { session, packet, expires, link };
+    }
+  } catch (error) {
+    if (cardJob !== job) return;
+    if (!job.session) throw error;
+    throw new Error("Could not show a verified contact card. Try again or use Custom to share an inbox address.");
+  } finally {
+    if (cardJob === job) cardJob = null;
   }
   $("start-key").textContent = tabClient.keys.public;
   $("start-url").textContent = shownCard.link;
@@ -2780,7 +2939,7 @@ async function showCard({ share = false, renew = false } = {}) {
   setText(startOut, "");
   startStep("card");
   clearInterval(cardClock);
-  cardTick();
+  if (!cardTick()) return;
   cardClock = setInterval(cardTick, 1000);
   // Showing the card again, or a new one, keeps whom the field writes to: someone new who scans it never takes over.
   if (writable(peer)) {
@@ -3021,12 +3180,15 @@ $("start-back").addEventListener("click", () => {
   $("start-show").focus({ preventScroll: true });
 });
 $("start-copy").addEventListener("click", async () => {
-  if (!shownCard) return;
-  mine?.given.add("anyone");
+  if (!cardTick()) return;
+  const card = shownCard;
+  mine.given.add("anyone");
   try {
-    await navigator.clipboard.writeText(shownCard.link);
+    await navigator.clipboard.writeText(card.link);
+    if (card !== shownCard) return;
     $("start-copy").textContent = "Copied";
   } catch {
+    if (card !== shownCard) return;
     $("start-url").hidden = false;
     $("start-copy").textContent = "Select the link and copy it";
   }
@@ -3034,13 +3196,14 @@ $("start-copy").addEventListener("click", async () => {
 });
 $("start-share").hidden = typeof navigator.share !== "function";
 $("start-share").addEventListener("click", () => {
-  if (!shownCard) return;
-  mine?.given.add("anyone");
+  if (!cardTick()) return;
+  mine.given.add("anyone");
   navigator.share({ url: shownCard.link }).catch(() => {});
 });
 // Play as sound opens the three bands right under it (Admin, 21 December 2026: "kan man ikke trykke på den, så
 // velg?"), with Audible as the clear blue choice. A band is a press, and the sound plays at once.
 $("start-play").addEventListener("click", () => {
+  if (!cardTick()) return;
   const open = $("start-bands").hidden;
   $("start-bands").hidden = !open;
   $("start-play").setAttribute("aria-expanded", String(open));
@@ -3049,7 +3212,7 @@ $("start-play").addEventListener("click", () => {
 const bandButtons = [...$("start-bands").querySelectorAll("[data-band]")];
 for (const button of bandButtons) {
   button.addEventListener("click", exclusive(async () => {
-    if (!shownCard || shownCard.expires - Date.now() / 1000 < 30) throw new Error("Show a new contact card first.");
+    if (!cardTick() || shownCard.expires - Date.now() / 1000 < 30) throw new Error("Show a new contact card first.");
     const card = shownCard;
     const band = button.dataset.band;
     // The tab plays in one band, so QR & Sound starts from the same one.
@@ -3057,13 +3220,21 @@ for (const button of bandButtons) {
     for (const other of bandButtons) other.setAttribute("aria-pressed", String(other === button));
     setWaiting(startOut, `Turning the card into sound in the ${button.textContent} band...`);
     const sound = await cardSound(btoa(String.fromCharCode(...card.packet)), band, "base64");
+    if (card !== shownCard || !cardTick() || $("start-card").hidden || pendingLink) return;
     setWaiting(startOut, "Playing the card. The other device listens under Connect by sound...");
     await playSound(sound);
+    if (card !== shownCard || !cardTick() || $("start-card").hidden || pendingLink) return;
     setText(startOut, band === "audible" ? "The card has played."
       : `The card has played in the ${button.textContent} band. If the other device did not hear it, choose Audible.`, "is-ok");
   }, startFailed));
 }
+function checkExpiry() {
+  if (mine && !listening()) inboxEnded(mine);
+  cardTick();
+}
+window.addEventListener("pageshow", checkExpiry);
 document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) checkExpiry();
   if (document.hidden && startCamera) {
     stopScan("Camera stopped.");
     startStep("choose");
@@ -3074,12 +3245,15 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 window.addEventListener("pagehide", () => {
+  cancelCard();
+  if (inboxJob) clearInboxQr();
   stopScan();
   stopStartAudio();
 });
 
 function followHash({ scroll }) {
   if (busy) {
+    cancelCard();
     pendingLink = true;
     return;
   }

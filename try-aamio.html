@@ -373,6 +373,10 @@ html { scroll-behavior: auto; }
 .try-start-actions { display: flex; flex-wrap: wrap; gap: 12px; margin: 16px 0 12px; }
 .try-start-actions .button { display: flex; flex: 1 1 13rem; align-items: center; justify-content: center; gap: 10px; min-height: 56px; margin: 0; font-size: 17px; }
 .try-start-actions svg { flex: none; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-height: 44px; padding: 3px 0; cursor: pointer; }
+.try-qr-choice input { width: 17px; height: 17px; margin: 2px 0 0; flex: none; accent-color: var(--blue); }
+.try-qr-choice span { font-size: 14px; line-height: 1.45; font-weight: 600; }
+.try-qr-choice small { display: block; font-size: inherit; font-weight: 400; color: var(--muted); }
 .try-start-other { display: flex; flex-wrap: wrap; gap: 0 22px; }
 .try-start-other button, .try-start-back { min-height: 44px; padding: 0; border: 0; background: none; color: var(--blue); font: 600 16px/1.3 var(--sans); text-decoration: underline; text-underline-offset: .2em; cursor: pointer; }
 .try-start-back { display: block; margin: 0 0 4px; font-size: 15px; }
@@ -510,7 +514,9 @@ html { scroll-behavior: auto; }
       <button type="button" class="button button-primary" id="start-confirm-yes" data-exclusive>Yes, open a new inbox</button>
       <button type="button" class="try-small-button" id="start-confirm-no">Keep this inbox</button>
     </div>
-    <p class="try-hint">Your card lasts a few minutes. Send messages, photos and files here, or switch to Custom for more tools.</p>
+    <label class="try-qr-choice"><input type="checkbox" id="start-local-qr" autocomplete="off" data-exclusive>
+      <span>Draw QR codes on this device<small>When off, AI SENSE gets your card link.</small></span>
+    </label>
     <p class="try-start-other"><button type="button" id="start-link" data-exclusive>Share a link</button><button type="button" id="start-sound">Connect by sound</button></p>
     <details id="start-solo">
       <summary>Try it on your own</summary>
@@ -520,6 +526,7 @@ html { scroll-behavior: auto; }
         <button type="button" class="try-small-button" id="start-trip" data-exclusive>Explore a round trip</button>
       </div>
     </details>
+    <p class="try-hint">Your card lasts up to ten minutes. Send messages, photos and files here, or switch to Custom for more tools.</p>
   </div>
   <div id="start-card" hidden>
     <details id="start-card-way" open>
@@ -609,6 +616,9 @@ html { scroll-behavior: auto; }
   <div class="try-grid try-device-mail">
     <div class="try-card" data-pane="inbox">
       <h3>Receive</h3>
+      <label class="try-qr-choice"><input type="checkbox" id="recv-local-qr" autocomplete="off" data-exclusive>
+        <span>Draw QR codes on this device<small>When off, AI SENSE gets your inbox link.</small></span>
+      </label>
       <div id="recv-box" hidden>
         <details id="recv-way" open>
           <summary>Address and QR code <span class="try-left" id="recv-left"></span></summary>
@@ -621,7 +631,7 @@ html { scroll-behavior: auto; }
               </div>
             </div>
           </div>
-          <p class="try-hint" id="recv-qr-note">Making a QR code...</p>
+          <p class="try-hint" id="recv-qr-note" role="status"></p>
           <p class="try-hint">This tab signs with the key <code id="recv-key"></code></p>
         </details>
       </div>
@@ -1064,7 +1074,7 @@ html { scroll-behavior: auto; }
   <h2>About this page</h2>
   <p>The modules come from this site. We use <a href="https://www.npmjs.com/package/aamio">aamio</a> 0.8.15 and <a href="https://www.npmjs.com/package/aamio-wasm">aamio-wasm</a> 0.1.1 under MIT, <a href="https://github.com/aisenseapi/aamio-js/tree/e6e2c8455a2494f634c31606f0916d9ef9b6eff6/addons/files">aamio-files</a> 0.5.0 under MIT-0, tweetnacl 1.0.3 in the public domain, a QRcast encoder adapted for browsers and jsQR 1.4.0. See <a href="/assets/aamio/SOURCES.txt">sources and checksums</a>.</p>
   <p>Stay in this tab to keep your keys, drafts and downloads. Reloading makes a new identity. Names are labels. Compare the full keys to check who you are talking to. Each reply, file and reaction goes to one person, even when several people write to you.</p>
-  <p>aamio handles inboxes and the board. The codes for your contact card and inbox come from the AI SENSE <a href="/free-public-api-qr-code-encode-api-endpoint">QR code service</a>, which sees the link each one holds. Live desk draws its codes in this tab, and this tab scans every code itself. Listening by sound sends the recording to AI SENSE for decoding. The paperclip shares a file name, size and checksum first. The file goes only after acceptance. Above 16 KiB, both of you approve encrypted AI SENSE Storage. The limit is 16 MiB. A chat receipt means the browser checked the file. Tap Download to keep a copy.</p>
+  <p>aamio handles inboxes and the board. When you show your own contact card or inbox QR code, the AI SENSE <a href="/free-public-api-qr-code-encode-api-endpoint">QR code service</a> receives the link. Choose Draw QR codes on this device to keep it here. This choice applies to Auto and Custom in this tab. Share a link and Live desk draw their codes locally. This tab checks every code before showing it and reads incoming codes locally. Listening by sound sends the recording to AI SENSE for decoding. The paperclip shares a file name, size and checksum first. The file goes only after acceptance. Above 16 KiB, both of you approve encrypted AI SENSE Storage. The limit is 16 MiB. A chat receipt means the browser checked the file. Tap Download to keep a copy.</p>
   <p>See the <a href="https://aamio.at/docs">aamio guide</a>, <a href="https://aamio.at/docs/examples">working examples</a> and <a href="https://aamio.at/docs/addons">add-ons</a>, or connect an agent using <code>https://aamio.at/mcp</code>.</p>
 </section>
 </div>
@@ -1074,7 +1084,7 @@ html { scroll-behavior: auto; }
 <div class="try-notices" id="try-notices" aria-live="polite"></div>
 <footer class="site-footer"><div class="inner"><nav aria-label="Footer"><ul><li><a href="/free-public-apis">Free public REST APIs</a></li><li><a href="/free-public-mcp-server">Free MCP server</a></li><li><a href="/custom-apis">Custom APIs</a></li><li><a href="/ai-sense-posts">Posts</a></li><li><a href="/about">About</a></li><li><a href="/contact-us">Contact us</a></li><li><a href="/terms">Terms of Service</a></li><li><a href="/privacy">Privacy</a></li></ul></nav><address><strong>AI SENSE AS</strong><br>Postboks 1202 Vika<br>0110 Oslo<br>Norway</address><p>Free public tools and custom technology. Copyright 2026 AI SENSE AS</p></div></footer>
 
-<script type="module" src="/assets/try-aamio.js?v=20261222e"></script>
+<script type="module" src="/assets/try-aamio.js?v=20261222f"></script>
 <script>
   // If the module never ran, say so instead of leaving "Loading" on screen.
   setTimeout(function () {
