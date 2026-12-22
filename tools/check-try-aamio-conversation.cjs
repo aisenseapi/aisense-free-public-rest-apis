@@ -608,6 +608,24 @@ const scenarios = {
     return [a];
   },
 
+  // On a phone, an address behind Send gets its code when a turn to landscape shows both panes (Codex, 22 December 2026).
+  async qrRotate(browser) {
+    const aamio = world();
+    const a = await device(browser, aamio, 'phone', '#another-device');
+    await a.evaluate(() => window.putAway(true));
+    await a.click('#recv-open');
+    await a.waitForSelector('#recv-box:visible');
+    await a.click('#device-switch [data-view="send"]');
+    await a.evaluate(() => window.putAway(false));
+    await pause(300);
+    assert.ok(aamio.qr.calls === 0 && await a.isHidden('#recv-way'), 'the address is out of sight behind Send');
+    await a.setViewportSize({ width: 844, height: 390 });
+    await a.waitForSelector('#recv-qr[data-source="service"]:visible');
+    const address = 'https://aisense.no/try-aamio#another-device&to=' + await a.textContent('#recv-w');
+    assert.ok(aamio.qr.calls === 1 && await qrText(a, '#recv-qr') === address, 'turning the phone draws it');
+    return [a];
+  },
+
   // A connection too slow for the reader within the four seconds still gets its card. The service is not asked, since
   // its picture could not be read back, and the tab shows its own drawing.
   async qrSlowReader(browser) {
