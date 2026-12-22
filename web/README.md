@@ -96,7 +96,7 @@ single row here. Each one is listed in `sitemap.xml`.
 | `assets/try-aamio.js` | Auto and Custom on `/try-aamio`, with `try-aamio-earshot.js`, `try-aamio-files.js`, `try-aamio-poke.js` and `try-aamio-desk.js` for the individual views |
 | `assets/try-aamio-talk.js` | Shared conversation box. `try-aamio-people.js` handles names and recipients, `try-aamio-emoji.js` handles emoji and reactions, and `try-aamio-attachments.js` handles private file offers and browser downloads. |
 | `/try-aamio#start` | Auto shows one conversation at a time. Custom shows the inbox in arrival order. Both use the same tab key, individual recipient drafts and single-recipient delivery. A name is a display label. The full key identifies a private conversation. |
-| `assets/aamio/` | the modules `/try-aamio` loads, with their licences: aamio, aamio-wasm, aamio-files, tweetnacl and jsQR as published, and a QRcast encoder adapted for browsers; `SOURCES.txt` says which versions, where each came from and what was changed |
+| `assets/aamio/` | the modules `/try-aamio` loads, with their licences: aamio, aamio-wasm, aamio-files, tweetnacl and jsQR as published, and a QRcast encoder adapted for browsers; `SOURCES.txt` says which versions, where each came from and what was changed. A published file there never changes in place, see The modules under `assets/aamio/` |
 | `assets/aamio-logo-light.png` | the aamio logo |
 | `assets/posts/smart-beehive-monitoring-system.jpg` | image for the beehive post |
 | `404.html` | served by `ErrorDocument` for any unknown path, noindex |
@@ -224,6 +224,41 @@ Short aliases such as `/temporary-storage-api` redirect to those canonical
 pages. Feed, category, author and embed redirects are also defined in
 `.htaccess`. After a server change, check that the canonical Storage page
 returns 200 and its short alias returns 301.
+
+## The modules under `assets/aamio/`
+
+**A published file there never changes in place.** Since 22 December 2026 the
+web host sends everything in that folder, all but `SOURCES.txt`, with
+`Cache-Control: public, max-age=31536000, immutable`, set in its Apache
+configuration. A browser that has a file keeps it for a year without asking
+again, so new content under the same name never reaches anyone who has been
+here before.
+
+- New content goes in a new folder named by version, such as `aamio-0.9.0/`.
+  Link the page and the scripts to it, and list its files in `SOURCES.txt`.
+- The old folder stays as it was, or goes. A name that has been removed can
+  come back only with the same content.
+- Every file but `SOURCES.txt` sits in a folder named by version. Anything else
+  there would get the same year.
+
+[`../tools/pre-commit.sh`](../tools/pre-commit.sh) is a Git hook that stops a
+commit that breaks this, on `main` and on `website`. Git copies no hooks with a
+clone, so install it once in each clone, and again when the script changes. The
+line is the same in bash and in PowerShell, and covers every worktree of the
+clone:
+
+```bash
+cp tools/pre-commit.sh "$(git rev-parse --git-path hooks)/pre-commit"
+```
+
+The hook compares what is staged with `origin/main` or `origin/website` as last
+fetched, so a new folder can still change until it is pushed. Run it without a
+commit before a push, which also finds a change committed in a clone that lacks
+the hook:
+
+```bash
+git hook run pre-commit
+```
 
 ## Editing
 
