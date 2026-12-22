@@ -245,8 +245,8 @@ export function readDevicePacket(data, verify, own, now = Math.floor(Date.now() 
   return { key, address, expires_at: until, device: true };
 }
 
-// The same 124 bytes as a contact card in a link, for a QR code or a message. The page reads the fragment and never
-// sends it anywhere. Only the canonical base64url of a whole packet is taken, so one card has exactly one link.
+// The same 124 bytes in a QR code or a message. Incoming fragments are read locally. When showing its own
+// card the tab can send the whole link to the QR service. Only canonical base64url is accepted here.
 export const CONTACT_FRAGMENT = "#cz01=";
 export function contactFragment(packet) {
   if (!(packet instanceof Uint8Array) || packet.length !== 124) throw new Error("A contact card is 124 bytes. Make it again.");
