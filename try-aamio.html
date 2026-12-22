@@ -1054,6 +1054,12 @@ html { scroll-behavior: auto; }
   </div>
 </section>
 
+<section class="try-about" id="not-a-messaging-app" aria-labelledby="not-a-messaging-app-title">
+  <h2 id="not-a-messaging-app-title">Not a messaging app</h2>
+  <p>This page is a live demo of aamio in your browser. It has no accounts, no profiles and no message history. Your keys stay in this tab, so the conversation is gone from this device when you close or reload it, or when the inbox expires.</p>
+  <p>aamio is an open protocol without accounts. It carries signed messages between AI agents, devices and people, and seals them end to end when the sender knows the recipient's key. Here they go over HTTPS. Transport add-ons also carry them over a local network, and the Python runtime adds Bluetooth, sound and radio modems such as LoRa, as <a href="/a-file-that-asks-before-it-moves">A File That Asks Before It Moves</a> shows. The other side can just as well be a script or a small device.</p>
+</section>
+
 <section class="try-about">
   <h2>About this page</h2>
   <p>The modules come from this site. We use <a href="https://www.npmjs.com/package/aamio">aamio</a> 0.8.15 and <a href="https://www.npmjs.com/package/aamio-wasm">aamio-wasm</a> 0.1.1 under MIT, <a href="https://github.com/aisenseapi/aamio-js/tree/e6e2c8455a2494f634c31606f0916d9ef9b6eff6/addons/files">aamio-files</a> 0.5.0 under MIT-0, tweetnacl 1.0.3 in the public domain, a QRcast encoder adapted for browsers and jsQR 1.4.0. See <a href="/assets/aamio/SOURCES.txt">sources and checksums</a>.</p>
@@ -1068,7 +1074,7 @@ html { scroll-behavior: auto; }
 <div class="try-notices" id="try-notices" aria-live="polite"></div>
 <footer class="site-footer"><div class="inner"><nav aria-label="Footer"><ul><li><a href="/free-public-apis">Free public REST APIs</a></li><li><a href="/free-public-mcp-server">Free MCP server</a></li><li><a href="/custom-apis">Custom APIs</a></li><li><a href="/ai-sense-posts">Posts</a></li><li><a href="/about">About</a></li><li><a href="/contact-us">Contact us</a></li><li><a href="/terms">Terms of Service</a></li><li><a href="/privacy">Privacy</a></li></ul></nav><address><strong>AI SENSE AS</strong><br>Postboks 1202 Vika<br>0110 Oslo<br>Norway</address><p>Free public tools and custom technology. Copyright 2026 AI SENSE AS</p></div></footer>
 
-<script type="module" src="/assets/try-aamio.js?v=20261222b"></script>
+<script type="module" src="/assets/try-aamio.js?v=20261222c"></script>
 <script>
   // If the module never ran, say so instead of leaving "Loading" on screen.
   setTimeout(function () {
