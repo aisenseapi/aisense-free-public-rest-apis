@@ -571,8 +571,11 @@ const scenarios = {
     for (const side of [210, 260]) {
       assert.ok(await qrText(a, '#start-qr', side) === link, 'the scaled card matches at ' + side + ' px');
     }
+    // The choice stands in Custom only and covers the card in Auto.
     await a.click('#start-back');
-    await a.check('#start-local-qr');
+    await a.click('#mode-custom');
+    await a.check('#recv-local-qr');
+    await a.click('#mode-auto');
     await a.click('#start-show');
     await a.waitForSelector('#start-qr[data-source="tab"]:visible');
     assert.ok(await qrText(a, '#start-qr', 210) === link, 'changing the drawing keeps the same signed expiry');
@@ -583,12 +586,16 @@ const scenarios = {
   async qrLocal(browser) {
     const aamio = world();
     const a = await device(browser, aamio, 'phone', '');
-    await a.check('#start-local-qr');
+    // Auto is Auto (Admin, 22 December 2026): the choice to draw codes here stands in Custom, above Open an inbox.
+    assert.equal(await a.locator('#start input[type="checkbox"], #start .try-qr-choice').count(), 0, 'Auto offers no QR choice');
+    await a.click('#mode-custom');
+    await a.check('#recv-local-qr');
+    await a.click('#mode-auto');
     await a.click('#start-show');
     await a.waitForSelector('#start-qr[data-source="tab"]:visible');
-    assert.ok(await qrText(a, '#start-qr') === await a.textContent('#start-url'));
+    assert.ok(await qrText(a, '#start-qr') === await a.textContent('#start-url'), 'the choice in Custom covers the card in Auto');
     await a.click('#mode-custom');
-    assert.ok(await a.isChecked('#recv-local-qr'), 'one choice across both views');
+    assert.ok(await a.isChecked('#recv-local-qr'), 'the choice stays for the page');
     await a.click('#recv-way > summary');
     await a.waitForSelector('#recv-qr[data-source="tab"]:visible');
     assert.ok(await qrText(a, '#recv-qr') === 'https://aisense.no/try-aamio#another-device&to=' + await a.textContent('#recv-w'));
@@ -597,8 +604,72 @@ const scenarios = {
     await a.click('#recv-way > summary');
     await a.waitForSelector('#recv-qr:visible');
     await a.click('#mode-auto');
-    assert.ok(!await a.isChecked('#start-local-qr'));
     assert.equal(aamio.qr.calls, 0, 'choosing local, switching views and changing back send nothing');
+    return [a];
+  },
+
+  // A connection too slow for the reader within the four seconds still gets its card. The service is not asked, since
+  // its picture could not be read back, and the tab shows its own drawing.
+  async qrSlowReader(browser) {
+    const aamio = world();
+    const a = await device(browser, aamio, 'phone', '');
+    let asked = 0;
+    await a.route('**/qrcode-jsqr-1.4.0/jsQR.js', async (route) => {
+      asked++;
+      await pause(7000);
+      await route.fallback();
+    });
+    await a.click('#start-show');
+    await a.waitForSelector('#start-qr[data-source="tab"]:visible', { timeout: 6000 });
+    assert.equal(asked, 1, 'the reader started loading with the click');
+    assert.equal(aamio.qr.calls, 0, 'no service picture that cannot be read back');
+    assert.ok(!await a.isVisible('#start-out.is-bad'), 'no error instead of a card');
+    assert.ok(await qrText(a, '#start-qr') === await a.textContent('#start-url'), 'the drawn code holds the link');
+    return [a];
+  },
+
+  // An open address gets its code when it comes into view, after a return to the tab or to Custom, and a code that was
+  // on its way when the view changed is kept. Nobody has to open the address again to see it.
+  async qrBackInView(browser) {
+    const aamio = world();
+    const a = await device(browser, aamio, 'computer', '#another-device');
+    const address = async () => 'https://aisense.no/try-aamio#another-device&to=' + await a.textContent('#recv-w');
+    await a.evaluate(() => window.putAway(true));
+    await a.click('#recv-open');
+    await a.waitForSelector('#recv-box:visible');
+    await pause(300);
+    assert.equal(aamio.qr.calls, 0, 'nothing is asked while another tab is in front');
+    await a.evaluate(() => window.putAway(false));
+    await a.waitForSelector('#recv-qr[data-source="service"]:visible');
+    assert.ok(aamio.qr.calls === 1 && await qrText(a, '#recv-qr') === await address(), 'the return to the tab draws it');
+
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    aamio.qr.image = async text => { await held; return qrPng(text); };
+    const asked = a.waitForRequest(r => r.method() === 'POST' && r.url().endsWith('/qrcode_encode'));
+    await a.click('#recv-open');
+    await a.click('#recv-confirm-yes');
+    await asked;
+    try {
+      await a.click('#mode-auto');
+    } finally { release(); }
+    await a.waitForFunction(() => document.getElementById('recv-qr').dataset.source === 'service');
+    await a.click('#mode-custom');
+    await a.waitForSelector('#recv-qr[data-source="service"]:visible');
+    assert.ok(aamio.qr.calls === 2 && await qrText(a, '#recv-qr') === await address(), 'the code on its way was kept');
+
+    aamio.qr.image = qrPng;
+    await a.evaluate(() => window.putAway(true));
+    await a.click('#recv-open');
+    await a.click('#recv-confirm-yes');
+    await a.waitForFunction(() => document.getElementById('recv-qr').hidden);
+    await a.click('#mode-auto');
+    await a.evaluate(() => window.putAway(false));
+    await pause(300);
+    assert.equal(aamio.qr.calls, 2, 'an address out of sight in Custom asks for nothing');
+    await a.click('#mode-custom');
+    await a.waitForSelector('#recv-qr[data-source="service"]:visible');
+    assert.ok(aamio.qr.calls === 3 && await qrText(a, '#recv-qr') === await address(), 'the way back to Custom draws it');
     return [a];
   },
 
