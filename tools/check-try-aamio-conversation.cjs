@@ -300,6 +300,75 @@ const filming = (page, text) => page.evaluate(async (value) => {
   };
 }, text);
 
+// A phone's camera with one QR code on a small screen in front of it. As real ones it gives a small picture unless it is
+// asked for more, and it can turn its light only when `stops` says how far. `over` is how many stops too bright the screen
+// is until someone turns the light down. The test can change window.scene while the camera runs. A ramp in place of the
+// code tells by its colour which part of the picture stands where.
+const phoneCamera = (page, scene) => page.evaluate(async (first) => {
+  const { encode } = await import('/assets/aamio/qrcode-qrcast-0.5.0/symbol.js');
+  window.scene = { square: 3, at: [0, 0], over: 0, stops: 0, ...first };
+  window.asked = [];
+  window.turned = [];
+  window.looks = [];
+  const drawImage = CanvasRenderingContext2D.prototype.drawImage;
+  CanvasRenderingContext2D.prototype.drawImage = function (source, ...rest) {
+    if (source instanceof HTMLVideoElement) window.looks.push(rest);
+    return drawImage.call(this, source, ...rest);
+  };
+  const sheet = (width, height) => Object.assign(document.createElement('canvas'), { width, height });
+  navigator.mediaDevices.getUserMedia = async (wanted) => {
+    window.asked.push(wanted);
+    const full = first.tall ? [1080, 1920] : [1920, 1080];
+    const enough = wanted.video.width?.ideal >= 1920 && wanted.video.height?.ideal >= 1080;
+    const room = sheet(...full);
+    const canvas = sheet(...full.map((side) => (enough ? side : side / 3)));
+    const ctx = room.getContext('2d');
+    const out = canvas.getContext('2d');
+    let light = 0;
+    let drawn = '';
+    let code = null;
+    const stream = canvas.captureStream(10);
+    const track = window.track = stream.getVideoTracks()[0];
+    track.getSettings = () => ({ exposureCompensation: light });
+    track.getCapabilities = () => (window.scene.stops ? { exposureCompensation: { min: -window.scene.stops, max: window.scene.stops, step: 0.1 } } : {});
+    track.applyConstraints = async ({ advanced: [{ exposureCompensation }] }) => {
+      window.turned.push(exposureCompensation);
+      if (window.scene.slow) await new Promise((done) => setTimeout(done, window.scene.slow));
+      light = exposureCompensation;
+    };
+    const stop = track.stop.bind(track);
+    track.stop = () => { if (track.readyState === 'live') window.left = light; stop(); };
+    const timer = setInterval(() => {
+      if (!stream.active) return clearInterval(timer);
+      const { text, ramp, square, at, over } = window.scene;
+      const tone = (value) => { const lit = Math.min(255, Math.round(value * 2 ** (over + light))); return `rgb(${lit},${lit},${lit})`; };
+      const now = JSON.stringify([window.scene, light]);
+      if (ramp && now !== drawn) {
+        const image = ctx.createImageData(room.width, room.height);
+        for (let y = 0, i = 0; y < room.height; y++) for (let x = 0; x < room.width; x++, i += 4) image.data.set([x * 255 / room.width, y * 255 / room.height, 90, 255], i);
+        ctx.putImageData(image, 0, 0);
+      } else if (!ramp && now !== drawn) {
+        ctx.fillStyle = tone(30);
+        ctx.fillRect(0, 0, room.width, room.height);
+        if (text) {
+          const rows = encode(text).rows();
+          code = sheet(rows.length * 8, rows.length * 8);
+          const pen = code.getContext('2d');
+          rows.forEach((row, y) => row.forEach((dark, x) => { pen.fillStyle = tone(dark ? 20 : 200); pen.fillRect(x * 8, y * 8, 8, 8); }));
+          const side = rows.length * square;
+          ctx.imageSmoothingQuality = 'high';
+          drawImage.call(ctx, code, room.width / 2 + at[0] - side / 2, room.height / 2 + at[1] - side / 2, side, side);
+        }
+      }
+      drawn = now;
+      out.imageSmoothingQuality = 'high';
+      drawImage.call(out, room, 0, 0, canvas.width, canvas.height);
+    }, 100);
+    return stream;
+  };
+}, scene);
+const cameraIsOff = (page) => page.waitForFunction(() => window.track.readyState === 'ended', null, { timeout: 1500 });
+
 // One shows the contact card, and the link is what the other device's camera app would open.
 async function cardShown(browser, aamio, screen, source = 'service') {
   const a = await device(browser, aamio, screen, '');
@@ -1638,6 +1707,246 @@ const scenarios = {
     await reads(b, 'Good to hear from you.');
     assert.deepEqual(aamio.log.slice(2), ['open', 'sealed', 'sealed']);
     return [a, b];
+  },
+
+  // A contact card on a very small screen, as a Cardputer's. Auto reads it with nothing to set (Admin, 22 December 2026:
+  // "auto er auto").
+  async cameraSmall(browser) {
+    const aamio = world();
+    const { a, link, key } = await cardShown(browser, aamio, 'computer');
+    const b = await device(browser, aamio, 'small', '');
+    await phoneCamera(b, { text: link, square: 2.5, tall: true });
+    await b.click('#start-scan');
+    await b.waitForSelector('#start-review:visible');
+    assert.equal(await b.textContent('#start-owner'), key);
+    await inView(b, ['#start-owner', '#start-write']);
+    const [{ audio, video }] = await b.evaluate(() => window.asked);
+    assert.deepEqual([audio, video.width.ideal, video.height.ideal, video.facingMode.ideal], [false, 1920, 1080, 'environment']);
+    assert.equal(await b.locator('#start input[type=range]').count(), 0, 'Auto has nothing to set');
+    assert.deepEqual(await b.evaluate(() => window.turned), [], 'the light stays as it was');
+    await cameraIsOff(b);
+    return [a, b];
+  },
+
+  // The same on a screen that turns all white in the picture. Auto turns the light down by itself, and puts it back.
+  async cameraGlare(browser) {
+    const aamio = world();
+    const { a, link, key } = await cardShown(browser, aamio, 'computer');
+    const b = await device(browser, aamio, 'phone', '');
+    await phoneCamera(b, { text: link, square: 3, tall: true, over: 4, stops: 4 });
+    await b.click('#start-scan');
+    await b.waitForSelector('#start-review:visible');
+    assert.equal(await b.textContent('#start-owner'), key);
+    await cameraIsOff(b);
+    const turned = await b.evaluate(() => window.turned);
+    assert.ok(turned[0] < 0, 'the light is turned down: ' + turned);
+    assert.equal(await b.evaluate(() => window.left), 0, 'the camera is let go with the light it came with: ' + turned);
+    // A camera without that setting is left alone.
+    const c = await device(browser, aamio, 'phone', '');
+    await phoneCamera(c, { text: link, square: 3, tall: true, over: 4 });
+    await c.click('#start-scan');
+    await c.waitForFunction(() => window.looks.length > 20, null, { timeout: 15000 });
+    assert.ok(await c.isVisible('#start-camera'), 'the all white code cannot be read');
+    assert.deepEqual(await c.evaluate(() => window.turned), []);
+    await c.click('#start-camera-stop');
+    await cameraIsOff(c);
+    return [a, b, c];
+  },
+
+  // Zoom in Custom: the box shows exactly the part that is read, also while the slider moves, and a code outside it is
+  // left alone. A contact card read here opens the same key check as in Auto.
+  async cameraZoom(browser) {
+    const aamio = world();
+    const { a, link, key } = await cardShown(browser, aamio, 'computer');
+    const b = await device(browser, aamio, 'phone', '#qrcast');
+    await phoneCamera(b, { ramp: true, tall: true });
+    await b.click('#qr-camera');
+    await b.waitForFunction(() => window.looks.length > 1);
+    assert.ok(await b.isHidden('#qr-light'), 'no Light for a camera without it');
+    assert.doesNotMatch(await b.textContent('#qr-out'), /Light/);
+    for (const zoom of ['1', '2.5', '4']) {
+      await b.fill('#qr-zoom', zoom);
+      assert.equal(await b.textContent('#qr-view output'), Number(zoom).toFixed(1) + 'x');
+      const from = await b.evaluate(() => window.looks.length);
+      await b.waitForFunction((n) => window.looks.length > n + 2, from);
+      const looks = await b.evaluate((n) => window.looks.slice(n + 1), from);
+      const whole = looks.reduce((most, look) => (look[2] > most[2] ? look : most));
+      assert.ok(looks.every(([x, y, w, h]) => x >= whole[0] && y >= whole[1] && x + w <= whole[0] + whole[2] && y + h <= whole[1] + whole[3]));
+      assert.ok(looks.some(([, , w, h, , , cw, ch]) => w === cw && h === ch), `a part is read as it is at ${zoom}x`);
+      const shot = (await b.locator('#qr-view .try-camera-picture').screenshot()).toString('base64');
+      const seen = await b.evaluate(async (data) => {
+        const image = new Image();
+        image.src = 'data:image/png;base64,' + data;
+        await image.decode();
+        const canvas = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height });
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(image, 0, 0);
+        const spot = (x, y) => [...ctx.getImageData(x, y, 1, 1).data].slice(0, 2);
+        return { width: image.width, height: image.height, first: spot(20, 20), last: spot(image.width - 21, image.height - 21) };
+      }, shot);
+      const expected = [
+        whole[0] + whole[2] * 20.5 / seen.width, whole[1] + whole[3] * 20.5 / seen.height,
+        whole[0] + whole[2] * (1 - 20.5 / seen.width), whole[1] + whole[3] * (1 - 20.5 / seen.height)];
+      const got = [seen.first[0] * 1080 / 255, seen.first[1] * 1920 / 255, seen.last[0] * 1080 / 255, seen.last[1] * 1920 / 255];
+      got.forEach((value, i) => assert.ok(Math.abs(value - expected[i]) < 28, `${zoom}x shows what is read: ${got.map(Math.round)} for ${expected.map(Math.round)}`));
+    }
+    // Zoomed in on the middle, the card beside it is not in the picture and is not read. The finger moves the slider
+    // back, the reading goes on under it, and the card is read before the finger lets go.
+    await b.evaluate((text) => { window.scene = { ...window.scene, ramp: false, text, square: 4, at: [330, 0] }; }, link);
+    const from = await b.evaluate(() => window.looks.length);
+    await b.waitForFunction((n) => window.looks.length > n + 6, from);
+    assert.ok(await b.isVisible('#qr-view') && await b.isHidden('#start-review'));
+    const track = await b.locator('#qr-zoom').boundingBox();
+    const y = track.y + track.height / 2;
+    await b.mouse.move(track.x + track.width - 8, y);
+    await b.mouse.down();
+    for (let part = 9; part >= 0 && await b.isVisible('#qr-view'); part--) {
+      const before = await b.evaluate(() => window.looks.length);
+      await b.mouse.move(track.x + 8 + (track.width - 16) * part / 10, y);
+      await b.waitForFunction((n) => window.looks.length > n || document.getElementById('qr-view').hidden, before);
+    }
+    await b.waitForSelector('#start-review:visible');
+    await b.mouse.up();
+    assert.equal(await b.textContent('#start-owner'), key);
+    await inView(b, ['#start-owner', '#start-write']);
+    await cameraIsOff(b);
+    return [a, b];
+  },
+
+  // Light in Custom: a standing slider beside the picture, only when the camera can change its light.
+  async cameraLight(browser) {
+    const aamio = world();
+    const { a, link, key } = await cardShown(browser, aamio, 'computer');
+    const b = await device(browser, aamio, 'small', '#qrcast');
+    await phoneCamera(b, { text: link, tall: true, over: 4, stops: 4 });
+    await b.click('#qr-camera');
+    await b.waitForSelector('#qr-light:visible');
+    assert.match(await b.textContent('#qr-out'), /turn Light down/);
+    assert.deepEqual(await b.evaluate(() => { const { min, max, step, value } = document.getElementById('qr-light'); return [min, max, step, value]; }), ['-4', '4', '0.1', '0']);
+    const [picture, light, zoom] = await b.evaluate(() => ['.try-camera-picture', '#qr-light', '#qr-zoom'].map((id) => {
+      const { left, right, top, bottom, width, height } = document.querySelector('#qr-view ' + id).getBoundingClientRect();
+      return { left, right, top, bottom, width, height };
+    }));
+    assert.ok(light.height > 2 * light.width && light.left >= picture.right && light.top >= picture.top - 1 && light.bottom <= picture.bottom + 1, 'Light stands beside the picture');
+    assert.ok(zoom.width > 2 * zoom.height && zoom.top >= picture.bottom && zoom.right <= picture.right, 'Zoom lies under the picture');
+    await b.waitForFunction(() => window.looks.length > 12);
+    assert.deepEqual(await b.evaluate(() => window.turned), [], 'Custom leaves the light to the visitor');
+    assert.ok(await b.isVisible('#qr-view'), 'the all white code is not read');
+    // Stopped while a slow camera is on its way back to its own light, it is let go only when it is there.
+    await b.evaluate(async () => {
+      const light = document.getElementById('qr-light');
+      window.scene.slow = 150;
+      for (const value of ['-1', '0']) { light.value = value; light.dispatchEvent(new Event('input')); }
+      while (window.turned.at(-1) !== 0) await new Promise((done) => setTimeout(done, 5));
+      document.getElementById('qr-cancel').click();
+    });
+    await cameraIsOff(b);
+    assert.deepEqual(await b.evaluate(() => [window.turned, window.left]), [[-1, 0], 0], 'the light the camera is let go with');
+    await b.evaluate(() => { window.scene.slow = 0; window.turned = []; });
+    await b.click('#qr-camera');
+    await b.waitForSelector('#qr-light:visible');
+    // Down is darker, also after a touch that changed nothing.
+    await b.fill('#qr-light', '0');
+    await b.mouse.click(light.left + light.width / 2, light.bottom - light.height / 4);
+    await b.waitForSelector('#start-review:visible');
+    assert.equal(await b.textContent('#start-owner'), key);
+    await cameraIsOff(b);
+    const turned = await b.evaluate(() => window.turned);
+    assert.ok(turned[0] < -1 && await b.evaluate(() => window.left) === 0, 'down is darker, and the camera is let go with its own light: ' + turned);
+    return [a, b];
+  },
+
+  // The picture, the sliders, Stop and what to do next are on the screen together, on every size of it.
+  async cameraFit(browser) {
+    const aamio = world();
+    const pages = [];
+    for (const screen of ['small', 'phone', 'computer', 'tall']) {
+      const page = await device(browser, aamio, screen, '#qrcast');
+      await phoneCamera(page, { stops: 2, tall: screen === 'small' || screen === 'phone' });
+      await page.click('#qr-camera');
+      await page.waitForSelector('#qr-light:visible');
+      await page.waitForFunction(() => document.getElementById('qr-out').textContent.startsWith('Aim at'));
+      await inView(page, ['#qr-view .try-camera-picture', '#qr-light', '#qr-zoom', '#qr-view output', '#qr-cancel', '#qr-out']);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), screen + ': nothing sticks out');
+      await page.click('#qr-cancel');
+      await cameraIsOff(page);
+      assert.ok(await page.isHidden('#qr-view') && await page.isVisible('#qr-camera'));
+      await page.click('#mode-auto');
+      await page.click('#start-scan');
+      await page.waitForFunction(() => document.getElementById('start-out').textContent.startsWith('Keep the card'));
+      await inView(page, ['#start-camera .try-camera-picture', '#start-camera-stop', '#start-out']);
+      await page.click('#start-camera-stop');
+      await cameraIsOff(page);
+      pages.push(page);
+    }
+    return pages;
+  },
+
+  // A refused camera leaves a way on in both views, and one that is allowed after Stop is let go at once. A code from
+  // elsewhere is answered with what to aim at, and the words are on a small screen beside the picture.
+  async cameraRefused(browser) {
+    const aamio = world();
+    const page = await device(browser, aamio, 'small', '#qrcast');
+    await page.evaluate(() => { navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('no', 'NotAllowedError'); }; });
+    await page.click('#qr-camera');
+    await page.waitForFunction(() => document.getElementById('qr-out').textContent.startsWith('Could not start the camera'));
+    assert.ok(await page.isHidden('#qr-view') && await page.isVisible('#qr-camera') && await page.isVisible('#qr-input-card'));
+    await page.click('#mode-auto');
+    await page.click('#start-scan');
+    await page.waitForFunction(() => document.getElementById('start-out').textContent.startsWith('The camera could not start'));
+    assert.ok(await page.isHidden('#start-camera') && await page.isVisible('#start-scan'));
+    await phoneCamera(page, { text: 'https://example.com/', square: 5, tall: true });
+    await page.evaluate(() => {
+      const open = navigator.mediaDevices.getUserMedia;
+      navigator.mediaDevices.getUserMedia = (wanted) => new Promise((resolve) => { window.allow = async () => resolve(await open(wanted)); });
+    });
+    await page.click('#start-scan');
+    await page.click('#start-camera-stop');
+    await page.evaluate(() => window.allow());
+    await cameraIsOff(page);
+    assert.ok(await page.isHidden('#start-camera'));
+    await page.click('#start-scan');
+    await page.evaluate(() => window.allow());
+    await page.waitForFunction(() => document.getElementById('start-out').textContent.startsWith('That QR code is not an aamio contact card'));
+    await inView(page, ['#start-camera .try-camera-picture', '#start-camera-stop', '#start-out']);
+    await page.click('#start-camera-stop');
+    await page.click('#mode-custom');
+    await page.click('#tab-earshot');
+    await page.click('#mode-qr');
+    await page.click('#qr-camera');
+    await page.evaluate(() => window.allow());
+    await page.waitForFunction(() => document.getElementById('qr-out').textContent.startsWith('That QR code opens nothing here. Aim at a contact card'));
+    await inView(page, ['#qr-view .try-camera-picture', '#qr-zoom', '#qr-cancel', '#qr-out']);
+    await page.click('#qr-cancel');
+    await cameraIsOff(page);
+    return [page];
+  },
+
+  // The camera stops after 45 seconds, counted from the last touch of a slider. The clock runs faster here.
+  async cameraTime(browser) {
+    const aamio = world();
+    const page = await device(browser, aamio, 'phone', '#qrcast');
+    await phoneCamera(page, { tall: true });
+    await page.evaluate(() => {
+      const wait = window.setTimeout;
+      window.setTimeout = (run, ms, ...rest) => wait(run, ms === 45000 ? 1500 : ms, ...rest);
+    });
+    await page.click('#qr-camera');
+    await page.waitForFunction(() => window.looks.length > 0);
+    for (let i = 0; i < 4; i++) {
+      await pause(600);
+      await page.fill('#qr-zoom', String(1.5 + i / 2));
+      assert.ok(await page.isVisible('#qr-view'), 'the camera stays on while the slider is in use');
+    }
+    await page.waitForFunction(() => document.getElementById('qr-out').textContent.startsWith('Camera time is up'), null, { timeout: 4000 });
+    await cameraIsOff(page);
+    // The next time starts from the whole picture again.
+    await page.click('#qr-camera');
+    assert.equal(await page.inputValue('#qr-zoom'), '1');
+    assert.equal(await page.evaluate(() => document.getElementById('qr-video').style.transform), '');
+    await page.click('#qr-cancel');
+    await cameraIsOff(page);
+    return [page];
   },
 };
 
