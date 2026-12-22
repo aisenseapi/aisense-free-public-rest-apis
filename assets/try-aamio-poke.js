@@ -1,7 +1,7 @@
 // Open-board contact for Messages. Watching the board, posting in public and sharing an inbox address are separate
 // choices. Once two people have each other's address, they go on in the tab's conversation, right where they met.
 import { b64url, unb64url, isKey, hashPrefix, setWorkSolver, BOARD_POST_MARGIN } from "aamio";
-import { wordsOf, CONTACT_TITLE } from "./try-aamio-talk.js?v=20261222b";
+import { wordsOf, CONTACT_TITLE } from "./try-aamio-talk.js?v=20261222d";
 
 const link = /^https:\/\/poke\.aamio\.at\/([0-9a-f]{8})#key=([A-Za-z0-9_-]{43})$/;
 const WATCH_SECONDS = 600;

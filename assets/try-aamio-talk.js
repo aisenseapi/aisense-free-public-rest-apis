@@ -161,7 +161,10 @@ export function makeTalk({ id, name, placeholder = "Write a message", onSend, ca
 
   // One draft per recipient, in this box only and gone with it, so words for one never go to another.
   const drafts = new Map();
-  let recipient = { id: "" };
+  const fresh = (id = "") => ({ id, revision: 0 });
+  let recipient = fresh();
+  // Editing and then typing the same words again starts a new draft. Switching away and back does not.
+  field.addEventListener("input", () => { recipient.revision++; });
   function addressTo(id, same) {
     if (id === recipient.id) return;
     // The same recipient under a fuller name, as when an address turns out to have a key, keeps what is being written.
@@ -169,14 +172,16 @@ export function makeTalk({ id, name, placeholder = "Write a message", onSend, ca
       recipient.id = id;
       return;
     }
-    if (recipient.id && field.value) drafts.set(recipient.id, field.value);
-    recipient = { id };
-    field.value = drafts.get(id) || "";
+    if (recipient.id && field.value) drafts.set(recipient.id, { recipient, text: field.value });
+    const saved = drafts.get(id);
+    recipient = saved?.recipient || fresh(id);
+    field.value = saved?.text || "";
     drafts.delete(id);
   }
 
   const submit = exclusive(async () => {
     const to = recipient;
+    const revision = to.revision;
     const typed = field.value;
     if (!typed.trim() && !canSendEmpty()) {
       say("Write a message first.", "is-bad");
@@ -185,8 +190,10 @@ export function makeTalk({ id, name, placeholder = "Write a message", onSend, ca
     }
     await onSend(typed.trim());
     // The line is sent. What has been written since, or to someone else, stays.
+    if (to.revision !== revision) return;
     if (recipient !== to) {
-      if (drafts.get(to.id) === typed) drafts.delete(to.id);
+      const saved = drafts.get(to.id);
+      if (saved?.recipient === to && saved.text === typed) drafts.delete(to.id);
     } else if (field.value === typed) field.value = "";
   }, (error) => say("Stopped. " + describe(error), "is-bad"));
   form.addEventListener("submit", (event) => {
@@ -209,7 +216,7 @@ export function makeTalk({ id, name, placeholder = "Write a message", onSend, ca
       log.replaceChildren();
       jump();
       drafts.clear();
-      recipient = { id: "" };
+      recipient = fresh();
       box.dataset.empty = "true";
       field.value = "";
       say("");
@@ -233,7 +240,10 @@ export function makeTalk({ id, name, placeholder = "Write a message", onSend, ca
       button.textContent = send;
       hint.textContent = help;
       hint.hidden = !on || !help;
-      if (draft && !field.value) field.value = draft;
+      if (draft && !field.value) {
+        field.value = draft;
+        recipient.revision++;
+      }
     },
     // The way out, in a word, with the whole of it for a screen reader.
     ending(label, run, whole = label) {

@@ -37,12 +37,12 @@ import {
 import * as aamioFiles from "./try-aamio-files.js?v=20261221a";
 import { makeCard, readCard, usableCard, decodedBytes, decodedText, makeDevicePacket, readDevicePacket, meterValue, toneState, randomScopeKey, wavFromChunks, checkCard, proofBand, pokeFields,
   firstAnswer, PROOF_PREFIX, CARD_SLACK_SECONDS, CONTACT_TEXT, CONTACT_SECONDS, CONTACT_FRAGMENT, contactFragment, readContactFragment } from "./try-aamio-earshot.js?v=20261221g";
-import { makeTalk, partyOf, sameParty, nextPeer, draftId, wordsOf, HEARD_TITLE } from "./try-aamio-talk.js?v=20261222b";
-import { makePeople } from "./try-aamio-people.js?v=20261222c";
-import { makeAttachments } from "./try-aamio-attachments.js?v=20261222b";
+import { makeTalk, partyOf, sameParty, nextPeer, draftId, wordsOf, HEARD_TITLE } from "./try-aamio-talk.js?v=20261222d";
+import { makePeople } from "./try-aamio-people.js?v=20261222d";
+import { makeAttachments } from "./try-aamio-attachments.js?v=20261222d";
 import { mountEmoji } from "./try-aamio-emoji.js?v=20261222b";
-import { initDesk, draw as drawCode } from "./try-aamio-desk.js?v=20261222c";
-import { mountPoke, parsePartner } from "./try-aamio-poke.js?v=20261222c";
+import { initDesk, draw as drawCode } from "./try-aamio-desk.js?v=20261222d";
+import { mountPoke, parsePartner } from "./try-aamio-poke.js?v=20261222d";
 
 window.__tryAamioLoaded = true;
 
@@ -160,7 +160,7 @@ function dismiss(kind) {
 }
 
 // element is the place, and end the parts of it that have to be read, when that is not the whole of it.
-function arrive(kind, { tab, title, words = "", action = "Show", element, end = element, go }) {
+function arrive(kind, { tab, title, words = "", action = "Show", element, end = element, go, chat }) {
   if (document.visibilityState === "visible") {
     // Someone who reads older lines has a button to the new one, and is not moved.
     const latest = element.querySelector(".try-talk-latest:not([hidden])");
@@ -215,9 +215,21 @@ function arrive(kind, { tab, title, words = "", action = "Show", element, end = 
     notices.set(kind, notice);
     $("try-notices").append(box);
   }
+  // One signpost for background chats. A second sender changes the destination to the
+  // chooser until this notice is dismissed. Sender IDs stay in memory, never in the DOM.
+  if (chat !== undefined) {
+    notice.chat ??= chat;
+    if (notice.chat !== chat) notice.mixed = true;
+    if (notice.mixed) {
+      title = "New messages in several chats";
+      action = "Show chats";
+      end = $("talk-recipients");
+      go = showChats;
+    }
+  }
   Object.assign(notice, { element, end, go: go || (() => bring(element)) });
   notice.count++;
-  notice.what.textContent = notice.count > 1 ? `${title} (${notice.count})` : title;
+  notice.what.textContent = !notice.mixed && notice.count > 1 ? `${title} (${notice.count})` : title;
   notice.said.textContent = clip(words, 140);
   notice.said.hidden = !words;
   notice.lead.textContent = action;
@@ -902,7 +914,7 @@ function heardLine({ who, text, how, at, party = null, post = null, id, attachme
   // A background conversation never shows its words outside its own chat. Its name still reaches the visitor: the box
   // comes into sight with the new count, or a notice without the words opens that chat.
   if (line.hidden) {
-    arrive("talk-other", { tab: PLACES[home], title: `New message from ${party ? people.label(party) : who}`, action: "Open",
+    arrive("talk-other", { tab: PLACES[home], chat: draftId(party), title: `New message from ${party ? people.label(party) : who}`, action: "Open",
       element: talk.element, end: $("talk-private"), go: () => {
         if (party) choosePeer(party);
         else selectTab("another-device");
@@ -916,6 +928,13 @@ function heardLine({ who, text, how, at, party = null, post = null, id, attachme
   if (attachment) queueMicrotask(notify);
   else notify();
   return line;
+}
+
+function showChats() {
+  const row = $("talk-recipients");
+  if (!shown(row)) return openTalk();
+  row.querySelector("button[aria-pressed=true]")?.focus({ preventScroll: true });
+  bring(row);
 }
 
 function openTalk() {
