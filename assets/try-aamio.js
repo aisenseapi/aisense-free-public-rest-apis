@@ -789,6 +789,8 @@ const PLACES = { inbox: "another-device", send: "another-device", "poke-in": "an
 const talkBox = (options) => makeTalk({ exclusive, setText, setWaiting, describe, ...options });
 const talk = talkBox({ id: "talk", name: "Conversation", onSend: sendLine, canSendEmpty: () => attachments.hasDraft() });
 let mine = null;
+// The inbox's QR code while it is on its way. It belongs to one inbox and stops when that inbox goes.
+let inboxJob = null;
 let countdown = null;
 // Who the field writes to: a key, an address, or both, and card or post when the next line goes through one of them.
 let peer = null;
@@ -1043,6 +1045,7 @@ function showDevice(view) {
   for (const button of deviceButtons) button.setAttribute("aria-pressed", String(button.dataset.view === view));
   for (const pane of deviceTools.querySelectorAll("[data-pane]")) pane.dataset.active = String(pane.dataset.pane === view);
   placeTalk();
+  syncInboxQr();
 }
 
 function switchDevice(view) {
@@ -1080,21 +1083,29 @@ function startCountdown(expireAt) {
 }
 
 // Only the tab's own, explicitly displayed links may go to the service. Live desk, incoming cards and
-// Share a link stay local. The same preference applies to both views for the lifetime of this page.
+// Share a link stay local. Auto offers no choices (Admin, 22 December 2026: "auto er auto"), so the one for drawing
+// codes here stands in Custom, above Open an inbox, and covers the contact card in Auto too while this page lives.
 const QR_ENDPOINT = "https://aisenseapi.com/services/v1/qrcode_encode";
 const QR_WAIT_MS = 4000;
 const QR_MAX_BYTES = 1024 * 1024;
-const qrChoices = [$("start-local-qr"), $("recv-local-qr")];
-let inboxJob = null;
-for (const choice of qrChoices) {
-  choice.addEventListener("change", () => {
-    for (const other of qrChoices) other.checked = choice.checked;
-    // Opting out also stops a drawing in progress. Opting back in never sends an existing address.
-    if (choice.checked && (inboxJob || $("recv-qr").dataset.source === "service")) {
-      clearInboxQr();
-      syncInboxQr();
-    }
+const qrChoice = $("recv-local-qr");
+qrChoice.addEventListener("change", () => {
+  // Opting out also stops a drawing in progress. Opting back in never sends an existing address.
+  if (qrChoice.checked && (inboxJob || $("recv-qr").dataset.source === "service")) {
+    clearInboxQr();
+    syncInboxQr();
+  }
+});
+
+// The reader is about 250 KB. It starts loading with the click that leads to a code, so it can arrive while the inbox
+// opens. One that fails to load is asked for again the next time.
+let reader = null;
+function loadReader() {
+  reader ??= import("./aamio/qrcode-jsqr-1.4.0/jsQR.js").then(() => typeof window.jsQR === "function", () => {
+    reader = null;
+    return false;
   });
+  return reader;
 }
 
 // Check the actual, flattened pixels before a picture reaches the page. A successful HTTP response
@@ -1145,7 +1156,7 @@ async function serviceQr(text, signal) {
 
 async function qrPicture(text, signal, maySend) {
   // Freeze a local choice before any wait. Recheck the view and the session just before sending.
-  const local = qrChoices[0].checked;
+  const local = qrChoice.checked;
   const remote = new AbortController();
   const stop = () => remote.abort();
   const stopped = new Promise(resolve => remote.signal.addEventListener("abort", () => resolve(null), { once: true }));
@@ -1153,11 +1164,11 @@ async function qrPicture(text, signal, maySend) {
   const deadline = performance.now() + QR_WAIT_MS;
   const timer = setTimeout(stop, QR_WAIT_MS);
   try {
-    // Both paths need the verifier. Never leave the buttons locked on a stalled script or image.
-    const verifier = await Promise.race([import("./aamio/qrcode-jsqr-1.4.0/jsQR.js"), stopped]);
+    // The service's picture is shown only after the reader has read it back, so without the reader in time the service
+    // is not asked. Never leave the buttons locked on a stalled script or image.
+    const ready = await Promise.race([loadReader(), stopped]);
     if (signal.aborted) return null;
-    if (!verifier || typeof window.jsQR !== "function") throw new Error("QR reader unavailable.");
-    if (!local && !qrChoices[0].checked && !document.hidden && maySend() && performance.now() < deadline) {
+    if (ready && !local && !qrChoice.checked && !document.hidden && maySend() && performance.now() < deadline) {
       // Aborting fetch alone cannot interrupt image.decode(). The losing job owns no visible elements.
       try {
         const picture = await Promise.race([serviceQr(text, remote.signal), stopped]);
@@ -1174,6 +1185,12 @@ async function qrPicture(text, signal, maySend) {
   if (signal.aborted) return null;
   const canvas = document.createElement("canvas");
   drawCode(canvas, text, 8);
+  // The tab's own drawing is read back too when the reader is here. On a connection too slow for the reader it is shown
+  // as drawn, as before the reader came in, so the card still comes.
+  if (typeof window.jsQR !== "function") {
+    canvas.dataset.source = "tab";
+    return canvas;
+  }
   return checkedQr(canvas, text, "tab");
 }
 
@@ -1191,21 +1208,21 @@ function inboxVisible() {
   return listening() && !document.hidden && $("recv-way").open && shown($("recv-way"));
 }
 
+// An open address gets its code when it comes into view: opening it, a change of view and a return to the tab all
+// end here, so nobody has to open it again to see the code.
 async function syncInboxQr() {
   const image = $("recv-qr");
-  if (inboxJob || !image.hidden) return;
-  if (!inboxVisible()) {
-    if (listening() && $("recv-way").open) setText($("recv-qr-note"), "Reopen the address to draw its QR code.");
-    return;
-  }
+  if (inboxJob || !image.hidden || !inboxVisible()) return;
   const session = mine;
   const job = inboxJob = new AbortController();
-  const current = () => inboxJob === job && mine === session && inboxVisible();
+  // The service is asked only while the address is on screen. A code that arrives for the same inbox is kept when the
+  // view has changed meanwhile, so it is there on the way back without a second request.
+  const current = () => inboxJob === job && mine === session && listening();
   const note = $("recv-qr-note");
   setWaiting(note, "Making a QR code...");
   try {
-    const canvas = await qrPicture(`${PAGE}#another-device&to=${session.inbox.w}`, job.signal, current);
-    if (!current()) return;
+    const canvas = await qrPicture(`${PAGE}#another-device&to=${session.inbox.w}`, job.signal, () => current() && inboxVisible());
+    if (!canvas || !current()) return;
     image.src = canvas.toDataURL("image/png");
     image.dataset.source = canvas.dataset.source;
     image.hidden = false;
@@ -1213,10 +1230,7 @@ async function syncInboxQr() {
   } catch {
     if (current()) note.textContent = "The QR code could not be drawn here. Copy the address instead.";
   } finally {
-    if (inboxJob === job) {
-      if (!current()) setText(note, "Reopen the address to draw its QR code.");
-      inboxJob = null;
-    }
+    if (inboxJob === job) inboxJob = null;
   }
 }
 
@@ -1325,6 +1339,7 @@ async function startInbox(seconds = INBOX_SECONDS, { keep = false } = {}) {
 
 const openNew = exclusive(async () => {
   home = "inbox";
+  loadReader();
   await startInbox();
 }, (error) => {
   setText($("recv-state"), "Could not open a new inbox. " + describe(error), "is-bad");
@@ -2824,7 +2839,7 @@ initDesk({ reviewPoke, client: tabClient, exclusive, describe, setText, talkBox,
 // other scans it. The card is the signed CZ01 contact a Cardputer plays, in a link. The scanning side reads it here,
 // the key is compared by eye, and the first message is sealed to that key. The card names the tab's inbox, or one
 // opened for it, and ends with that inbox or after ten minutes. Its QR code comes from the AI SENSE QR code service, or
-// is drawn here by choice or as a fallback. Both are checked in this tab before display.
+// is drawn here by choice or as a fallback. A code from the service is read back in this tab before display.
 
 const startOut = $("start-out");
 
@@ -2891,6 +2906,7 @@ async function showCard({ share = false, renew = false } = {}) {
     return;
   }
   home = "start";
+  loadReader();
   const job = cardJob = { stop: new AbortController(), session: null };
   let fresh;
   try {
@@ -2907,7 +2923,7 @@ async function showCard({ share = false, renew = false } = {}) {
       return;
     }
     fresh = shownCard?.session === session && shownCard.expires - Date.now() / 1000 >= MIN_CARD_SECONDS;
-    if (!fresh || (qrChoices[0].checked && $("start-qr").dataset.source !== "tab")) {
+    if (!fresh || (qrChoice.checked && $("start-qr").dataset.source !== "tab")) {
       const expires = fresh ? shownCard.expires : Math.min(Math.floor(session.inbox.expireAt), Math.floor(Date.now() / 1000) + 600);
       const packet = fresh ? shownCard.packet : makeDevicePacket(tabClient.keys, session.inbox.w, expires);
       const link = PAGE + contactFragment(packet);
@@ -3234,7 +3250,10 @@ function checkExpiry() {
 }
 window.addEventListener("pageshow", checkExpiry);
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden) checkExpiry();
+  if (!document.hidden) {
+    checkExpiry();
+    syncInboxQr();
+  }
   if (document.hidden && startCamera) {
     stopScan("Camera stopped.");
     startStep("choose");
