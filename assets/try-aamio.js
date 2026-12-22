@@ -1064,7 +1064,11 @@ function selectRole(role) {
 
 for (const button of deviceButtons) button.addEventListener("click", () => switchDevice(button.dataset.view));
 for (const button of roleButtons) button.addEventListener("click", () => selectRole(button.dataset.role));
-compact.addEventListener("change", () => placeTalk());
+// Turning a phone can show both panes at once, and with them an inbox address whose code was never drawn.
+compact.addEventListener("change", () => {
+  placeTalk();
+  syncInboxQr();
+});
 showDevice("inbox");
 selectRole("listen");
 
