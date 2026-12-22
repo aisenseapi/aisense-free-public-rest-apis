@@ -108,6 +108,16 @@ export function makeAttachments({ talk, current, label, send, add }) {
     }
   }
 
+  // A failed replacement should never leave Send pointing at an earlier file.
+  // An empty picker is a cancellation, not an attempt to replace anything.
+  function rejectReplacement(to, reason) {
+    if (privateLine(to) && to.key === current()?.key && drafts.delete(to.key)) {
+      refresh();
+      reason += " The previous attachment was removed.";
+    }
+    talk.say(reason, "is-bad");
+  }
+
   // Pin the choice to the key shown when opening the picker or clipboard prompt. Neither selecting a
   // file nor switching recipients sends it. A fresh choice always requires fresh storage consent.
   function stage(to, file) {
@@ -121,12 +131,12 @@ export function makeAttachments({ talk, current, label, send, add }) {
       files.nameOnDisk(file.name);
       files.protocol(file.size);
     } catch (error) {
-      talk.say(error.message, "is-bad");
+      rejectReplacement(to, error.message);
       return;
     }
     const otherDrafts = [...drafts].reduce((n, [key, draft]) => key === to.key ? n : n + draft.file.size, 0);
     if (file.size + otherDrafts > CACHE_BYTES) {
-      talk.say("Send or remove another attachment before adding this one.", "is-bad");
+      rejectReplacement(to, "Send or remove another attachment before adding this one.");
       return;
     }
     drafts.set(to.key, { file, approved: false });
@@ -146,6 +156,7 @@ export function makeAttachments({ talk, current, label, send, add }) {
       openMenu(false);
       input.click();
     }));
+    input.oncancel = () => { to = null; };
     input.onchange = () => {
       stage(to || current(), input.files[0]);
       input.value = "";
@@ -171,10 +182,12 @@ export function makeAttachments({ talk, current, label, send, add }) {
     }
   }));
   talk.field.addEventListener("paste", (event) => {
-    const image = [...(event.clipboardData?.files || [])].find((file) => file.type.startsWith("image/"));
-    if (!image) return;
+    const list = event.clipboardData?.files;
+    if (!list?.length) return;
     event.preventDefault();
-    stage(current(), image);
+    if (list.length > 1) rejectReplacement(current(), "Choose one file at a time.");
+    else if (!list[0].type.startsWith("image/")) rejectReplacement(current(), "Paste an image or choose a file.");
+    else stage(current(), list[0]);
   });
   for (const type of ["dragover", "drop"]) talk.element.addEventListener(type, (event) => {
     if (!event.dataTransfer?.types.includes("Files")) return;
@@ -182,7 +195,7 @@ export function makeAttachments({ talk, current, label, send, add }) {
     if (type === "drop") {
       const list = event.dataTransfer.files;
       if (list.length === 1) stage(current(), list[0]);
-      else talk.say("Choose one file at a time.", "is-bad");
+      else if (list.length) rejectReplacement(current(), "Choose one file at a time.");
     }
   });
   refresh();

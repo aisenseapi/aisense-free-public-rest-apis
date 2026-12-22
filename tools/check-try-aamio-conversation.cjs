@@ -433,6 +433,49 @@ const scenarios = {
     return [a, b, c];
   },
 
+  // C and D write while A is away from the chat with B. A chooses which chat to read.
+  async awaySeveral(browser) {
+    const aamio = world();
+    const { a, link } = await cardShown(browser, aamio, 'phone');
+    const [b, c, d] = await Promise.all(['computer', 'small', 'tall'].map(size => device(browser, aamio, size, new URL(link).hash)));
+    await Promise.all([b, c, d].map(page => page.click('#start-write')));
+    await says(b, 'First chat');
+    await reads(a, 'First chat');
+    await a.fill('#talk-text', 'Draft for B');
+    await a.mouse.move(4, 400);
+    await a.mouse.wheel(0, 5000);
+    await a.waitForFunction(() => document.querySelector('#talk').getBoundingClientRect().bottom < 0);
+    const notice = a.locator('#try-notices [data-kind="talk-other"]');
+    const current = () => a.textContent('#talk-recipients [aria-pressed=true]');
+    await says(c, 'Private C');
+    await notice.waitFor();
+    await says(c, 'Again C');
+    await a.waitForSelector('#talk-recipients button:has-text("2 new")');
+    assert.equal(await notice.locator('b').textContent(), 'New message from ' + await myLabel(c) + ' (2)');
+    await says(d, 'Private D');
+    await a.waitForSelector('#talk-recipients button:has-text("1 new")');
+    assert.equal(await notice.locator('b').textContent(), 'New messages in several chats');
+    await says(d, 'Again D');
+    await a.waitForFunction(() => [...document.querySelectorAll('#talk-recipients button')].filter(b => b.textContent.includes('2 new')).length === 2);
+    assert.equal(await notice.count(), 1);
+    assert.equal(await notice.locator('b').textContent(), 'New messages in several chats');
+    assert.equal(await notice.locator('i').textContent(), 'Show chats');
+    assert.doesNotMatch(await notice.innerHTML(), /Private|Again|Draft for B|[A-Za-z0-9_-]{43}/);
+    await notice.locator('button.try-notice-go').click();
+    await a.waitForFunction(() => {
+      const box = document.querySelector('#talk-recipients').getBoundingClientRect();
+      return box.top >= 0 && box.bottom <= innerHeight;
+    });
+    assert.equal(await current(), await myLabel(b));
+    assert.equal(await a.inputValue('#talk-text'), 'Draft for B');
+    assert.doesNotMatch(await a.innerText('#talk-log'), /Private|Again/);
+    await a.locator('#talk-recipients button', { hasText: await myLabel(c) }).click();
+    await reads(a, 'Again C');
+    assert.doesNotMatch(await a.innerText('#talk-log'), /Private D|Again D/);
+    assert.equal(await a.locator('#talk-recipients button:has-text("2 new")').count(), 1);
+    return [a, b, c, d];
+  },
+
   async chatFiles(browser) {
     const aamio = world();
     const { a, link } = await cardShown(browser, aamio, 'small');
@@ -1039,9 +1082,15 @@ const scenarios = {
     await b.fill('#send-text', 'Before');
     await b.click('#send-go');
     await reads(a, 'Before');
+    await a.fill('#talk-text', 'Unsent words');
     aamio.inboxes.delete(first);
     await a.waitForFunction(() => document.querySelector('#talk').dataset.state === 'still');
     assert.match(await a.innerText('#talk-log'), /Before[\s\S]*The inbox has expired. Your next message opens a new one./);
+    assert.equal(await a.inputValue('#talk-text'), 'Unsent words');
+    const about = await a.textContent('#not-a-messaging-app');
+    assert.match(about, /When your inbox expires, it stops receiving messages/);
+    assert.match(about, /You can still see the conversation in this tab/);
+    assert.doesNotMatch(about, /no message history|or when the inbox expires/);
     await says(a, 'After');
     await reads(b, 'After');
     assert.notEqual(await a.textContent('#recv-w'), first);

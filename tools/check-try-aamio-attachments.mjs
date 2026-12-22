@@ -39,7 +39,10 @@ try {
     const b = { key: "B".repeat(42) + "A", w: "b".repeat(20), sealed: true };
     let peer = a;
     const out = [];
-    const talk = makeTalk({ id: "talk", name: "Test", exclusive: (fn) => fn, setText: (node, text) => { node.textContent = text; } });
+    let submitted;
+    const talk = makeTalk({ id: "talk", name: "Test", exclusive: (fn) => () => { submitted = fn(); },
+      canSendEmpty: () => chat.hasDraft(), onSend: () => chat.offer(peer),
+      setText: (node, text) => { node.textContent = text; } });
     document.querySelector("main").append(talk.element);
     talk.element.hidden = false;
     talk.write(true);
@@ -149,6 +152,74 @@ try {
     click("decline");
     talk.element.dispatchEvent(new DragEvent("drop", { dataTransfer: big }));
     check(!document.querySelector("#talk-file-approve").checked, "even the same file needs fresh approval");
+    // A failed replacement must never leave the last file ready to go with the next Send.
+    const choose = (recipient) => { peer = recipient; chat.refresh(); };
+    const dropped = (...files) => {
+      const transfer = new DataTransfer();
+      for (const file of files) transfer.items.add(file);
+      talk.element.dispatchEvent(new DragEvent("drop", { dataTransfer: transfer }));
+    };
+    const approve = () => document.querySelector("#talk-file-approve").click();
+    const old = new File([new Uint8Array(files.LIMIT + 1)], "old.jpg", { type: "image/jpeg" });
+    const small = new File([bytes], "other.txt");
+    const pick = (file) => {
+      const transfer = new DataTransfer();
+      if (file) transfer.items.add(file);
+      const picker = document.querySelector("#talk-file");
+      picker.files = transfer.files;
+      picker.dispatchEvent(new Event("change"));
+    };
+    approve();
+    pick();
+    check(chat.hasDraft() && document.querySelector("#talk-file-approve").checked, "cancel keeps the file and its approval");
+    const plain = new DataTransfer();
+    plain.setData("text/plain", "Hi");
+    const textPaste = new ClipboardEvent("paste", { clipboardData: plain, cancelable: true });
+    talk.field.dispatchEvent(textPaste);
+    check(!textPaste.defaultPrevented && document.querySelector("#talk-file-approve").checked, "plain text paste keeps the draft");
+    choose(a);
+    dropped(small);
+    const picker = document.querySelector("#talk-file");
+    picker.addEventListener("click", (event) => event.preventDefault());
+    picker.nextElementSibling.click();
+    choose(b);
+    pick(new File([bytes], "../bad.txt"));
+    check(draft().includes("large.jpg") && document.querySelector("#talk-file-approve").checked,
+      "a picker opened for a different recipient cannot remove this draft");
+    const pasted = new DataTransfer();
+    pasted.items.add(new File([new Uint8Array(files.MAX_BYTES + 1)], "too-large.png", { type: "image/png" }));
+    talk.field.dispatchEvent(new ClipboardEvent("paste", { clipboardData: pasted, cancelable: true }));
+    const pending = out.length;
+    talk.form.querySelector('[type="submit"]').click();
+    check(submitted instanceof Promise, "the Send handler actually ran");
+    await submitted;
+    check(out.length === pending && !chat.hasDraft() && !draft() && !document.querySelector("#talk-file-approve"),
+      "Send cannot offer the previously approved file after an oversized paste");
+    choose(a);
+    check(draft().includes("other.txt"), "replacement failure leaves another recipient's draft alone");
+    choose(b);
+    dropped(old);
+    check(!document.querySelector("#talk-file-approve").checked, "new choice does not inherit stale approval");
+    approve();
+    pick(new File([bytes], "../bad.txt"));
+    check(!chat.hasDraft(), "invalid picker filename removes the old file");
+    dropped(small);
+    dropped(old, small);
+    check(!chat.hasDraft(), "invalid multiple drop removes the old file");
+    const max = new File([new Uint8Array(files.MAX_BYTES)], "max.bin");
+    for (const letter of ["C", "D", "E"]) {
+      choose({ ...b, key: letter.repeat(42) + "A" });
+      dropped(max);
+    }
+    choose(b);
+    dropped(old);
+    approve();
+    dropped(max);
+    check(!chat.hasDraft() && talk.out.textContent.includes("another attachment"), "over-budget replacement removes the old approval");
+    choose(a);
+    check(draft().includes("other.txt"), "cache rejection leaves the other draft intact");
+    choose(b);
+    dropped(old);
     for (let i = 0; i < 6; i++) frame(await files.offer("file" + i, bytes));
     check(document.querySelectorAll(".try-file-accept").length === 4, "pending offers bounded");
     chat.clear();
