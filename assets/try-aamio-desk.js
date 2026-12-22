@@ -5,6 +5,7 @@ import { hashPrefix, isKey, scopeAddress, verify } from "aamio";
 import { makeCard, readCard, checkCard, PROOF_PREFIX, randomScopeKey } from "./try-aamio-earshot.js?v=20261222f";
 import { encode } from "./aamio/qrcode-qrcast-0.5.0/symbol.js";
 import { wordsOf } from "./try-aamio-talk.js?v=20261222d";
+import { openCamera } from "./try-aamio-camera.js?v=20261223a";
 
 const ADDRESS = /^[a-z2-7]{20}$/;
 const LIMIT = 8;
@@ -60,7 +61,7 @@ export function draw(canvas, text, scale = 8) {
   }));
 }
 
-export function initDesk({ client, exclusive, describe, setText, talkBox, arrive, bring, reviewCard, closeReview, reviewPoke, go, nameOf }) {
+export function initDesk({ client, exclusive, describe, setText, talkBox, arrive, bring, reviewCard, closeReview, reviewPoke, scannedCode, go, nameOf }) {
   const $ = (id) => document.getElementById(id);
   const deskOut = $("desk-out");
   const qrOut = $("qr-out");
@@ -286,12 +287,9 @@ export function initDesk({ client, exclusive, describe, setText, talkBox, arrive
 
   function stopCamera(message = "Camera stopped.") {
     if (!camera) return;
-    clearTimeout(camera.timeout);
-    clearTimeout(camera.next);
-    camera.stream?.getTracks().forEach((track) => track.stop());
+    camera.stop();
     camera = null;
-    video.srcObject = null;
-    video.hidden = $("qr-cancel").hidden = true;
+    $("qr-view").hidden = true;
     $("qr-camera").hidden = false;
     input.readOnly = proof.readOnly = $("qr-check").disabled = false;
     setText(qrOut, message);
@@ -304,75 +302,75 @@ export function initDesk({ client, exclusive, describe, setText, talkBox, arrive
     $("qr-paste").open = true;
   }
 
-  async function scan() {
+  // The picture, its sliders and what to aim at next are on the screen together while the camera runs.
+  function aim(text) {
+    if (qrOut.textContent === text) return;
+    setText(qrOut, text);
+    bring($("qr-scan"));
+  }
+
+  // A contact card, an inbox address and a poke link stand alone. A signed card and its proof are two codes.
+  function seen(code) {
+    if (!input.value && !proof.value) {
+      if (code.startsWith("https://poke.aamio.at/")) {
+        stopCamera();
+        input.value = code;
+        check();
+        return;
+      }
+      const open = scannedCode(code);
+      if (open) {
+        stopCamera("");
+        open();
+        return;
+      }
+    }
+    if (code.startsWith("aamio:scope/") && code.length <= 128) {
+      if (!input.value) {
+        input.value = code;
+        aim("Card read. Aim at the proof.");
+      }
+    } else if (code.startsWith(PROOF_PREFIX) && code.length === 105) {
+      if (!proof.value) {
+        proof.value = code;
+        aim("Proof read. Aim at the card.");
+      }
+    } else {
+      aim("That QR code opens nothing here. Aim at " +
+        (input.value ? "the proof." : proof.value ? "the card." : "a contact card, a poke link or a signed card."));
+    }
+    if (input.value && proof.value) {
+      stopCamera();
+      check();
+    }
+  }
+
+  function scan() {
     if (camera) return;
     resetCheck();
     if (!navigator.mediaDevices?.getUserMedia) {
       paste("Camera access is unavailable. Paste the link or both codes instead.");
       return;
     }
-    const run = {};
-    camera = run;
     $("qr-camera").hidden = true;
-    $("qr-cancel").hidden = false;
+    $("qr-view").hidden = false;
     input.readOnly = proof.readOnly = $("qr-check").disabled = true;
-    setText(qrOut, "Allow camera access or stop and paste the link or both codes.");
-    run.timeout = setTimeout(() => stopCamera("Camera time is up. Scan again or paste the link or both codes."), 45000);
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" } } });
-      if (camera !== run) {
-        stream.getTracks().forEach((track) => track.stop());
-        return;
-      }
-      run.stream = stream;
-      video.srcObject = stream;
-      video.hidden = false;
-      await Promise.all([video.play(), import("./aamio/qrcode-jsqr-1.4.0/jsQR.js")]);
-      if (camera !== run) return;
-      // What to aim at next stands right under the picture, and both are in sight while the camera runs.
-      bring($("qr-scan"));
-      const canvas = document.createElement("canvas");
-      const ctx = canvas.getContext("2d", { willReadFrequently: true });
-      input.value = proof.value = "";
-      setText(qrOut, "Aim at one QR code at a time.");
-      function tick() {
-        if (camera !== run) return;
-        try {
-          if (video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0) {
-            const ratio = Math.min(1, 720 / Math.max(video.videoWidth, video.videoHeight));
-            canvas.width = Math.max(1, Math.floor(video.videoWidth * ratio));
-            canvas.height = Math.max(1, Math.floor(video.videoHeight * ratio));
-            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-            const frame = ctx.getImageData(0, 0, canvas.width, canvas.height);
-            const code = window.jsQR(frame.data, frame.width, frame.height, { inversionAttempts: "dontInvert" })?.data;
-            if (code?.startsWith("https://poke.aamio.at/") && !input.value && !proof.value) {
-              stopCamera();
-              input.value = code;
-              check();
-              return;
-            }
-            if (code?.startsWith("aamio:scope/") && code.length <= 128 && !input.value) {
-              input.value = code;
-              setText(qrOut, "Card read. Aim at the proof.");
-            } else if (code?.startsWith(PROOF_PREFIX) && code.length === 105 && !proof.value) {
-              proof.value = code;
-              setText(qrOut, "Proof read. Aim at the card.");
-            }
-            if (input.value && proof.value) {
-              stopCamera();
-              check();
-              return;
-            }
-          }
-          run.next = setTimeout(tick, 250);
-        } catch {
-          paste("Could not read this frame. Paste the link or both codes instead.");
-        }
-      }
-      tick();
-    } catch {
-      if (camera === run) paste("Could not start the camera. Check permission or paste the link or both codes.");
-    }
+    aim("Allow camera access or stop and paste the link or both codes.");
+    camera = openCamera({
+      video,
+      zoom: $("qr-zoom"),
+      light: $("qr-light"),
+      onReady(withLight) {
+        input.value = proof.value = "";
+        aim("Aim at one QR code at a time. Zoom in on a small one" + (withLight ? ", and turn Light down if the screen glares." : "."));
+      },
+      onCode: seen,
+      onEnd(reason) {
+        if (reason === "time") stopCamera("Camera time is up. Scan again or paste the link or both codes.");
+        else if (reason === "start") paste("Could not start the camera. Check permission or paste the link or both codes.");
+        else paste("Could not read this frame. Paste the link or both codes instead.");
+      },
+    });
   }
 
   function openDesk() {

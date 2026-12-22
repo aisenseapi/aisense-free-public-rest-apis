@@ -41,7 +41,8 @@ import { makeTalk, partyOf, sameParty, nextPeer, draftId, wordsOf, HEARD_TITLE }
 import { makePeople } from "./try-aamio-people.js?v=20261222d";
 import { makeAttachments } from "./try-aamio-attachments.js?v=20261222d";
 import { mountEmoji } from "./try-aamio-emoji.js?v=20261222b";
-import { initDesk, draw as drawCode } from "./try-aamio-desk.js?v=20261222f";
+import { openCamera } from "./try-aamio-camera.js?v=20261223a";
+import { initDesk, draw as drawCode } from "./try-aamio-desk.js?v=20261223a";
 import { mountPoke, parsePartner } from "./try-aamio-poke.js?v=20261222d";
 
 window.__tryAamioLoaded = true;
@@ -116,15 +117,16 @@ function inSight(element) {
   return box.bottom > top && box.bottom <= bottom + 1 && (box.top >= top - 1 || box.height > bottom - top);
 }
 
-// Moves the page just far enough for the element to be read.
-function bring(element) {
+// Moves the page just far enough for the element to be read, down to the last one when two belong together.
+function bring(element, last = element) {
   if (!shown(element)) return;
-  const box = element.getBoundingClientRect();
+  const from = element.getBoundingClientRect().top;
+  const to = last.getBoundingClientRect().bottom;
   const { top, bottom } = readable();
   const floor = bottom - 12 - $("try-notices").offsetHeight;
   let by = 0;
-  if (box.bottom > floor || box.height > floor - top) by = box.bottom - floor;
-  else if (box.top < top + 8) by = box.top - top - 8;
+  if (to > floor || to - from > floor - top) by = to - floor;
+  else if (from < top + 8) by = from - top - 8;
   if (Math.abs(by) > 1) window.scrollBy({ top: by, behavior: calm.matches ? "instant" : "smooth" });
 }
 
@@ -2835,7 +2837,7 @@ function reviewPoke(link) {
   showPokeForm();
 }
 
-initDesk({ reviewPoke, client: tabClient, exclusive, describe, setText, talkBox, arrive, bring, reviewCard, closeReview, go, nameOf: short });
+initDesk({ reviewPoke, scannedCode, client: tabClient, exclusive, describe, setText, talkBox, arrive, bring, reviewCard, closeReview, go, nameOf: short });
 
 // ------------------------------------------------------------------ the start --
 //
@@ -3033,13 +3035,9 @@ $("start-write").addEventListener("click", exclusive(async () => {
 }, (error) => setText(startOut, describe(error), "is-bad")));
 
 function stopScan(said = "") {
-  const run = startCamera;
-  if (!run) return;
+  if (!startCamera) return;
+  startCamera.stop();
   startCamera = null;
-  clearTimeout(run.timeout);
-  clearTimeout(run.next);
-  run.stream?.getTracks().forEach((track) => track.stop());
-  $("start-video").srcObject = null;
   if (said) setText(startOut, said);
 }
 
@@ -3061,63 +3059,45 @@ function scannedCode(code) {
   return null;
 }
 
-async function scanCard() {
+const CAMERA_ENDED = {
+  start: "The camera could not start. Check the permission, or use the phone's camera app.",
+  picture: "The camera picture could not be read. Use the phone's camera app, or open the link from the other device.",
+  time: "The camera stopped after 45 seconds. Press Scan a contact card to try again.",
+};
+
+// Auto reads small and bright codes by itself, so there is nothing to set here. The sliders are in Custom.
+function scanCard() {
   if (startCamera) return;
   scanned = null;
   if (!navigator.mediaDevices?.getUserMedia) {
     setText(startOut, "This browser gives the page no camera. Use the phone's camera app, or open the link from the other device.", "is-bad");
     return;
   }
-  const run = {};
-  startCamera = run;
-  const stop = (said) => {
-    stopScan(said);
-    startStep("choose");
+  // The picture and the words under it are on the screen together, also when longer words come.
+  const say = (text) => {
+    if (startOut.textContent === text) return;
+    setText(startOut, text);
+    bring($("start-camera"), startOut);
   };
   startStep("camera");
-  setText(startOut, "Allow the camera, then point it at the contact card on the other screen.");
-  run.timeout = setTimeout(() => stop("The camera stopped after 45 seconds. Press Scan a contact card to try again."), 45000);
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" } } });
-    if (startCamera !== run) {
-      stream.getTracks().forEach((track) => track.stop());
-      return;
-    }
-    run.stream = stream;
-    const video = $("start-video");
-    video.srcObject = stream;
-    await Promise.all([video.play(), import("./aamio/qrcode-jsqr-1.4.0/jsQR.js")]);
-    if (startCamera !== run) return;
-    bring($("start-camera"));
-    const canvas = document.createElement("canvas");
-    const ctx = canvas.getContext("2d", { willReadFrequently: true });
-    const tick = () => {
-      if (startCamera !== run) return;
-      try {
-        if (video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0) {
-          const ratio = Math.min(1, 720 / Math.max(video.videoWidth, video.videoHeight));
-          canvas.width = Math.max(1, Math.floor(video.videoWidth * ratio));
-          canvas.height = Math.max(1, Math.floor(video.videoHeight * ratio));
-          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-          const frame = ctx.getImageData(0, 0, canvas.width, canvas.height);
-          const code = window.jsQR(frame.data, frame.width, frame.height, { inversionAttempts: "dontInvert" })?.data;
-          const open = code && scannedCode(code);
-          if (open) {
-            stopScan();
-            open();
-            return;
-          }
-          if (code) setText(startOut, "That QR code is not an aamio contact card. Point the camera at the card on the other screen.");
-        }
-        run.next = setTimeout(tick, 250);
-      } catch {
-        stop("The camera picture could not be read. Use the phone's camera app, or open the link from the other device.");
+  say("Allow the camera, then point it at the contact card on the other screen.");
+  startCamera = openCamera({
+    video: $("start-video"),
+    onReady: () => say("Keep the card's QR code in the middle of the picture."),
+    onCode(code) {
+      const open = scannedCode(code);
+      if (!open) {
+        say("That QR code is not an aamio contact card. Point the camera at the card on the other screen.");
+        return;
       }
-    };
-    tick();
-  } catch {
-    if (startCamera === run) stop("The camera could not start. Check the permission, or use the phone's camera app.");
-  }
+      stopScan();
+      open();
+    },
+    onEnd(reason) {
+      stopScan(CAMERA_ENDED[reason]);
+      startStep("choose");
+    },
+  });
 }
 
 const startFailed = (error) => setText(startOut, "Stopped. " + describe(error), "is-bad");

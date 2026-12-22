@@ -349,7 +349,24 @@ html { scroll-behavior: auto; }
 .try-qr-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr)); gap: 12px; margin: 18px 0; }
 .try-qr-pair figure { text-align: center; margin: 0; font-size: 14px; font-weight: 600; }
 .try-qr-pair canvas { display: block; width: min(100%, 245px); height: auto; margin: 0 auto 6px; image-rendering: pixelated; }
-#qr-video { width: 100%; max-height: 300px; background: #111; border-radius: 8px; }
+/* The box shows exactly the part of the camera picture that is read: the middle of it, and less of it with zoom. */
+.try-camera-picture { width: min(100%, 427px, 73vh); aspect-ratio: 4 / 3; overflow: hidden; isolation: isolate; border-radius: 8px; background: #111; }
+.try-camera-picture video { display: block; width: 100%; height: 100%; object-fit: cover; }
+.try-camera { display: grid; grid-template-columns: minmax(0, min(427px, 73vh)) auto; justify-content: start; gap: 4px 8px; margin-top: 14px; }
+.try-camera .try-camera-picture { width: 100%; }
+.try-camera label { margin: 0; font-size: 15px; font-weight: 700; color: var(--ink); }
+.try-camera input { min-width: 0; margin: 0; accent-color: var(--blue); cursor: pointer; }
+.try-camera .try-camera-light { display: flex; flex-direction: column; align-items: center; gap: 6px; min-height: 0; }
+.try-camera .try-camera-light input { flex: 1; width: 44px; min-height: 0; writing-mode: vertical-lr; direction: rtl; }
+.try-camera .try-camera-zoom { grid-column: 1; display: flex; align-items: center; gap: 12px; }
+.try-camera .try-camera-zoom input { flex: 1; height: 44px; }
+.try-camera .try-camera-zoom output { min-width: 2.4em; text-align: right; font-weight: 400; font-variant-numeric: tabular-nums; }
+.try-camera .try-small-button { grid-column: 1; justify-self: start; min-height: 44px; }
+.try-camera .try-camera-light[hidden] { display: none; }
+@media (max-width: 760px) {
+  .try-camera-picture { width: min(100%, 55vh); aspect-ratio: 1; }
+  .try-camera { grid-template-columns: minmax(0, 55vh) auto; }
+}
 #qr-pair > .try-inbox-label, #qr-compare, #qr-paste, #qr-pair > details { margin-top: 14px; }
 #qr-again { margin-top: 18px; min-height: 44px; }
 .try-request + .try-request { margin-top: 18px; padding-top: 6px; border-top: 1px solid var(--border); }
@@ -401,7 +418,6 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
 #start-bands .button { min-height: 44px; margin: 0; padding-inline: 22px; }
 #start-bands .try-small-button[aria-pressed="true"] { border-color: var(--blue); color: var(--blue); font-weight: 700; }
 #start-url { display: block; margin-top: 10px; padding: 10px; border-radius: 8px; background: #18343d; color: #a6e438; font: 13px/1.5 var(--mono); overflow-wrap: anywhere; user-select: all; }
-#start-video { display: block; width: 100%; max-height: 320px; border-radius: 8px; background: #111; }
 #start-out { margin: 12px 0 0; }
 #start-out:empty { display: none; }
 .try-switch { display: inline-flex; gap: 2px; padding: 3px; margin: 0 0 12px; background: var(--tint); border: 1px solid var(--border); border-radius: 12px; scroll-margin-top: calc(var(--device-top, 68px) + 8px); }
@@ -552,7 +568,7 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
     </details>
   </div>
   <div id="start-camera" hidden>
-    <video id="start-video" muted playsinline aria-label="Camera preview"></video>
+    <div class="try-camera-picture"><video id="start-video" muted playsinline aria-label="Camera preview"></video></div>
     <div class="try-controls"><button type="button" class="try-small-button" id="start-camera-stop">Stop camera</button></div>
   </div>
   <div id="start-audio" hidden>
@@ -834,16 +850,20 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
   <p>Two codes make one introduction. The card says where to knock, and the proof shows that the holder of its key signed that exact card.</p>
   <div class="try-grid try-desk-grid">
     <div class="try-card" id="qr-read">
-      <h3>Read a signed card or a poke link</h3>
+      <h3>Read a card or a poke link</h3>
       <div id="qr-start">
-        <p class="try-hint">Scan a Cardputer poke link to review a public invitation, or scan a signed card and its proof in either order. Frames stay in this tab. The camera stops after a link, both codes or 45 seconds.</p>
+        <p class="try-hint">Scan a contact card, a Cardputer poke link to review a public invitation, or a signed card and its proof in either order. Frames stay in this tab. The camera stops when it has read what it needs, or 45 seconds after you last moved a slider.</p>
         <div class="try-controls">
           <button type="button" class="button button-primary" id="qr-camera">Start camera</button>
-          <button type="button" class="try-small-button" id="qr-cancel" hidden>Stop camera</button>
         </div>
       </div>
       <div id="qr-scan">
-        <video id="qr-video" muted playsinline hidden aria-label="Camera preview"></video>
+        <div class="try-camera" id="qr-view" hidden>
+          <div class="try-camera-picture"><video id="qr-video" muted playsinline aria-label="Camera preview"></video></div>
+          <label class="try-camera-light" hidden>Light<input type="range" id="qr-light" aria-orientation="vertical"></label>
+          <label class="try-camera-zoom">Zoom<input type="range" id="qr-zoom" min="1" max="4" step="0.1" value="1"><output for="qr-zoom" aria-hidden="true">1.0x</output></label>
+          <button type="button" class="try-small-button" id="qr-cancel">Stop camera</button>
+        </div>
         <p class="try-note" id="qr-out" role="status"></p>
       </div>
       <div id="qr-review" hidden>
@@ -1081,7 +1101,7 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
 <div class="try-notices" id="try-notices" aria-live="polite"></div>
 <footer class="site-footer"><div class="inner"><nav aria-label="Footer"><ul><li><a href="/free-public-apis">Free public REST APIs</a></li><li><a href="/free-public-mcp-server">Free MCP server</a></li><li><a href="/custom-apis">Custom APIs</a></li><li><a href="/ai-sense-posts">Posts</a></li><li><a href="/about">About</a></li><li><a href="/contact-us">Contact us</a></li><li><a href="/terms">Terms of Service</a></li><li><a href="/privacy">Privacy</a></li></ul></nav><address><strong>AI SENSE AS</strong><br>Postboks 1202 Vika<br>0110 Oslo<br>Norway</address><p>Free public tools and custom technology. Copyright 2026 AI SENSE AS</p></div></footer>
 
-<script type="module" src="/assets/try-aamio.js?v=20261222f"></script>
+<script type="module" src="/assets/try-aamio.js?v=20261223a"></script>
 <script>
   // If the module never ran, say so instead of leaving "Loading" on screen.
   setTimeout(function () {
