@@ -35,6 +35,7 @@ const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAA
 // A small aamio: inboxes, the board with its scopes, and a decoder that hears the card played last.
 function world() {
   const inboxes = new Map();
+  const storage = new Map();
   const posts = [];
   const log = [];
   let card = null;
@@ -54,6 +55,20 @@ function world() {
     }
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
     const headers = req.headers();
+    if (url.origin === 'https://aisenseapi.com' && url.pathname.startsWith('/services/v1/storage/')) {
+      const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
+      if (req.method() === 'POST' && url.pathname === '/services/v1/storage/max_downloads/3') {
+        const form = await new Response(req.postDataBuffer(), { headers }).formData();
+        const object = crypto.randomUUID();
+        const bytes = Buffer.from(await form.get('file').arrayBuffer());
+        storage.set(object, bytes);
+        return json({ storage_id: object, sha256_hash: hash(bytes), bytes: bytes.length });
+      }
+      const [, , , , object, , digest] = url.pathname.split('/');
+      const bytes = storage.get(object);
+      if (!bytes || hash(bytes) !== digest) return route.abort();
+      return route.fulfill({ contentType: 'application/octet-stream', headers: cors, body: bytes });
+    }
     const [, w, action, after] = url.pathname.split('/');
     if (url.origin === 'https://aamio.at') {
       if (req.method() === 'PUT') {
@@ -111,10 +126,10 @@ function world() {
     if (url.pathname.includes('/audio_decode/')) return json({ error: 'No intact data packet found.' }, 422);
     return route.abort();
   }
-  return { route, inboxes, posts, log, put, get card() { return card; } };
+  return { route, inboxes, posts, log, put, storage, get card() { return card; } };
 }
 
-const SCREENS = { computer: [1280, 800], phone: [390, 660], small: [320, 568] };
+const SCREENS = { computer: [1280, 800], phone: [390, 660], small: [320, 568], tall: [1110, 1267] };
 
 async function device(browser, aamio, screen, hash) {
   const [width, height] = SCREENS[screen];
@@ -233,7 +248,7 @@ async function cardShown(browser, aamio, screen) {
   const a = await device(browser, aamio, screen, '');
   assert.equal(await a.evaluate(() => location.hash), '#start');
   assert.ok(await a.isHidden('#try-tabs') && await a.isHidden('#another-device'), 'the start stands alone');
-  await inView(a, ['#start-show', '#start-scan']);
+  await inView(a, ['#try-switch', '#start-show', '#start-scan']);
   assert.deepEqual(aamio.log, [], 'a visit opens nothing');
   await a.click('#start-show');
   await a.waitForSelector('#start-card:visible');
@@ -245,7 +260,187 @@ async function cardShown(browser, aamio, screen) {
   return { a, link, key: await a.textContent('#start-key') };
 }
 
+async function attach(page, file, action = 'Choose file') {
+  await page.click('#talk-attach');
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByText(action, { exact: true }).first().click()]);
+  await chooser.setFiles(file);
+  await page.waitForSelector('#talk-file-draft:visible');
+}
+
+const myLabel = page => page.textContent('#talk-name .try-person');
 const scenarios = {
+  async people(browser) {
+    const aamio = world();
+    const { a, link } = await cardShown(browser, aamio, 'phone');
+    const b = await device(browser, aamio, 'tall', new URL(link).hash);
+    await b.click('#start-write');
+    await b.fill('#talk-text', 'Hello ');
+    await b.click('#talk-emoji');
+    await b.locator('#talk-emojis button', { hasText: '😊' }).click();
+    assert.equal(await b.inputValue('#talk-text'), 'Hello 😊');
+    await b.click('#talk-send');
+    await reads(a, 'Hello 😊');
+    const first = await myLabel(b);
+    assert.match(first, /^[A-Za-z]+ [A-Z]\d{2}$/);
+    assert.equal(await a.textContent('#talk-with'), 'with ' + first);
+    assert.equal(await b.textContent('#talk-with'), 'with ' + await myLabel(a));
+    assert.equal(await b.textContent('#talk-out'), 'Delivered to inbox');
+    await b.click('#talk-keys summary');
+    assert.match(await b.innerText('#talk-receipt'), /Delivered as message.*does not confirm that it was read/);
+    await b.click('#talk-keys summary');
+    assert.ok(await a.isHidden('#talk-recipients'));
+    await a.fill('#talk-text', 'For the first scanner');
+    await attach(a, { name: 'first.txt', mimeType: 'text/plain', buffer: Buffer.from('private') });
+    const c = await device(browser, aamio, 'small', new URL(link).hash);
+    await c.click('#start-write');
+    await says(c, 'Another scanner');
+    await a.waitForSelector('#talk-recipients button:has-text("1 new")');
+    assert.equal(await a.locator('#talk-log .is-theirs:visible').count(), 1);
+    assert.doesNotMatch(await a.innerText('#talk'), /Another scanner/);
+    assert.doesNotMatch(await a.innerText('#try-notices'), /Another scanner/);
+    assert.equal(await a.inputValue('#talk-text'), 'For the first scanner');
+    assert.equal(await a.textContent('#talk-recipients [aria-pressed=true]'), first);
+    assert.match(await a.textContent('#talk-private'), /still write to/);
+    const second = await myLabel(c);
+    await a.click('#talk-recipients button[aria-pressed=false]');
+    assert.match(await a.innerText('#talk-log'), /Another scanner/);
+    assert.doesNotMatch(await a.innerText('#talk-log'), /Hello/);
+    assert.equal(await a.inputValue('#talk-text'), '');
+    assert.ok(await a.isHidden('#talk-file-draft'));
+    await a.fill('#talk-text', 'For the second scanner');
+    await a.click('#mode-custom');
+    assert.ok((await a.textContent('#talk-with')).startsWith('with ' + second + ' · '));
+    assert.equal(await a.locator('#talk-log .is-theirs:visible').count(), 2);
+    await a.locator('#talk-log .try-react').first().click();
+    await a.locator('#talk-emojis button', { hasText: '👍' }).click();
+    await b.waitForSelector('.try-reactions .is-other:has-text("👍")');
+    assert.equal(await c.locator('.try-reactions .is-other:not(:empty)').count(), 0);
+    await a.click('#mode-auto');
+    assert.equal(await a.inputValue('#talk-text'), 'For the second scanner');
+    assert.equal(await a.textContent('#talk-with'), 'with ' + second);
+    assert.deepEqual(await a.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0]);
+    assert.doesNotMatch(await a.innerText('#talk-log'), /Hello|👍/);
+    assert.equal(await a.textContent('#talk-with'), 'with ' + second);
+    await a.click('#talk-send');
+    await reads(c, 'For the second scanner');
+    assert.equal(await a.textContent('#talk-log .is-mine .try-talk-by'), 'You to ' + second);
+    await a.click('#mode-custom');
+    await a.locator('#talk-log').getByRole('button', { name: 'Answer' }).click();
+    await a.click('#mode-auto');
+    assert.match(await a.innerText('#talk-log'), /Hello/);
+    assert.doesNotMatch(await a.innerText('#talk-log'), /For the second/);
+    assert.equal(await a.inputValue('#talk-text'), 'For the first scanner');
+    assert.ok((await a.innerText('#talk-file-draft')).includes('first.txt'));
+    await a.click('#talk-send');
+    await b.waitForSelector('.try-file-accept');
+    await b.click('.try-file-decline');
+    await a.waitForSelector('.try-file-status:has-text("No file content sent")');
+    assert.ok(!(await c.textContent('#talk-log')).includes('first.txt'));
+    assert.equal(aamio.log.filter(item => item === 'open').length, 3);
+    assert.ok(!aamio.log.includes('open text'));
+    return [a, b, c];
+  },
+
+  // Four browsers share one address. Auto shows one sender even when files, reactions and text interleave.
+  async separateChats(browser) {
+    const aamio = world();
+    const { a, link } = await cardShown(browser, aamio, 'small');
+    const [b, c, d] = await Promise.all(['phone', 'computer', 'tall'].map(size => device(browser, aamio, size, new URL(link).hash)));
+    await Promise.all([b, c, d].map(page => page.click('#start-write')));
+    await says(b, 'First chat');
+    await reads(a, 'First chat');
+    await a.fill('#talk-text', 'First draft');
+    const buttons = a.locator('#talk-recipients button');
+    await Promise.all([says(c, 'Second chat'), says(d, 'Third chat')]);
+    await a.waitForFunction(() => document.querySelectorAll('#talk-recipients button').length === 3);
+    assert.equal(await a.inputValue('#talk-text'), 'First draft');
+    assert.match(await a.innerText('#talk-log'), /First chat/);
+    assert.doesNotMatch(await a.innerText('#talk-log'), /Second|Third/);
+    const labelB = await myLabel(b), labelC = await myLabel(c);
+    assert.equal(await a.getAttribute('#talk-send', 'aria-label'), 'Send to ' + labelB);
+    await attach(c, { name: 'second.txt', mimeType: 'text/plain', buffer: Buffer.from('Only for the owner') });
+    await c.click('#talk-send');
+    await a.waitForSelector('#talk-recipients button:has-text("2 new")');
+    assert.ok(await a.isHidden('.try-file-accept'));
+    assert.doesNotMatch(await a.innerText('#talk'), /second.txt/);
+    await buttons.filter({ hasText: labelC }).click();
+    assert.ok(await a.isVisible('.try-file-accept'));
+    assert.equal(await a.inputValue('#talk-text'), '');
+    assert.doesNotMatch(await a.innerText('#talk-log'), /First chat|Third chat/);
+    await a.click('.try-file-accept');
+    await a.waitForSelector('.try-file-download');
+    await a.fill('#talk-text', 'Second draft');
+    await b.locator('.try-react').first().click();
+    await b.locator('#talk-emojis button', { hasText: '👍' }).click();
+    await a.waitForFunction(() => document.querySelectorAll('#talk-recipients button[aria-pressed=false]').length === 2
+      && [...document.querySelectorAll('#talk-recipients button[aria-pressed=false]')].every(button => button.textContent.includes('1 new')));
+    assert.doesNotMatch(await a.innerText('#talk-log'), /👍/);
+    assert.equal(await a.inputValue('#talk-text'), 'Second draft');
+    await buttons.filter({ hasText: labelB }).click();
+    assert.ok(await a.isHidden('.try-file-download'));
+    assert.match(await a.innerText('#talk-log'), /👍/);
+    assert.equal(await a.inputValue('#talk-text'), 'First draft');
+    await a.press('#talk-text', 'Enter');
+    await reads(b, 'First draft');
+    assert.doesNotMatch(await c.textContent('#talk-log'), /First draft/);
+    assert.doesNotMatch(await d.textContent('#talk-log'), /First draft|second.txt/);
+    await buttons.filter({ hasText: labelC }).click();
+    assert.equal(await a.inputValue('#talk-text'), 'Second draft');
+    assert.ok(await a.isVisible('.try-file-download'));
+    assert.equal(aamio.log.filter(event => event === 'open').length, 4);
+    return [a, b, c, d];
+  },
+
+  async chatFiles(browser) {
+    const aamio = world();
+    const { a, link } = await cardShown(browser, aamio, 'small');
+    const b = await device(browser, aamio, 'phone', new URL(link).hash);
+    await b.click('#start-write');
+    await a.evaluate(() => { window.showDirectoryPicker = undefined; });
+    const download = async (name, bytes) => {
+      await b.click('#talk-send');
+      await a.waitForSelector('.try-file-accept');
+      await inView(a, ['.try-file-accept', '.try-file-decline', '#talk-text']);
+      const offer = a.locator('.is-theirs:has(.try-file-accept)');
+      assert.ok(await offer.evaluate(line => {
+        const log = line.parentElement.getBoundingClientRect();
+        const first = line.querySelector('.try-talk-by').getBoundingClientRect();
+        return first.top >= Math.max(log.top, document.querySelector('.site-header').getBoundingClientRect().bottom) - 1
+          && line.getBoundingClientRect().bottom <= Math.min(log.bottom, innerHeight) + 1;
+      }), 'sender, file name and decisions are visible together');
+      assert.equal(aamio.storage.size, 0, 'no upload before acceptance');
+      await a.click('.try-file-accept');
+      const line = a.locator('.is-theirs').filter({ hasText: name });
+      const [file] = await Promise.all([a.waitForEvent('download'), line.locator('.try-file-download').click()]);
+      assert.equal(file.suggestedFilename(), name);
+      assert.ok(fs.readFileSync(await file.path()).equals(bytes));
+      await b.locator('.is-mine').filter({ hasText: name }).getByText('Received and checked.').waitFor();
+    };
+    const photo = Buffer.from(pixel, 'base64');
+    await attach(b, { name: 'camera.png', mimeType: 'image/png', buffer: photo }, 'Take photo');
+    assert.equal(await b.getAttribute('#talk-photo', 'capture'), 'environment');
+    await download('camera.png', photo);
+    assert.equal(aamio.storage.size, 0);
+    await a.locator('.is-theirs .try-react').click();
+    await a.locator('#talk-emojis button', { hasText: '❤️' }).click();
+    await b.waitForSelector('.is-mine .try-reactions .is-other:has-text("❤️")');
+    await b.locator('#talk-text').evaluate(field => {
+      const data = new DataTransfer();
+      data.items.add(new File([new Uint8Array(20000).fill(42)], 'pasted.png', { type: 'image/png' }));
+      field.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+    });
+    await b.click('#talk-send');
+    await b.waitForSelector('#talk-out.is-bad:has-text("Approve")');
+    assert.equal(aamio.storage.size, 0);
+    await b.check('#talk-file-approve');
+    const pasted = Buffer.alloc(20000, 42);
+    await download('pasted.png', pasted);
+    assert.equal(aamio.storage.size, 1);
+    assert.ok(![...aamio.storage.values()][0].includes(pasted.subarray(0, 100)));
+    assert.ok(!aamio.log.includes('open text'));
+    return [a, b];
+  },
+
   // The start: one shows the contact card, the other opens its link, compares the key and writes. Everything is sealed,
   // the first message too, and the conversation takes the card's place.
   async start(browser, shower = 'computer', scanner = 'phone') {
@@ -371,7 +566,11 @@ const scenarios = {
     const { a, key } = await cardShown(browser, aamio, 'computer');
     const b = await device(browser, aamio, 'phone', '');
     await b.click('#start-sound');
-    await b.waitForSelector('#earshot-listen:visible');
+    await inView(b, ['#start-listen']);
+    assert.equal(await b.evaluate(() => location.hash), '#start', 'listening stays in Auto');
+    assert.ok(await b.isHidden('#earshot'));
+    await b.click('#start-listen');
+    await b.waitForSelector('#start-meter:visible');
     // Play as sound opens the bands right under it, and plays nothing before one is chosen (Admin: "kan man ikke trykke
     // på den, så velg?", with Audible as the clear blue choice).
     let encoded = 0;
@@ -389,17 +588,103 @@ const scenarios = {
     await a.waitForFunction(() => /played in the Ultra band/.test(document.getElementById('start-out').textContent));
     assert.equal(await a.inputValue('#earshot-band'), 'ultrasound', 'one band for the tab');
     assert.equal(aamio.card.length, 124);
-    await b.click('#earshot-listen');
-    await pause(700);
-    await b.locator('#earshot-listen-stop').click({ timeout: 1000 }).catch(() => {});
-    await b.waitForSelector('#device-write:visible');
-    assert.equal(await b.textContent('#device-owner'), key);
-    await b.click('#device-write');
+    await b.click('#start-listen-stop');
+    await b.waitForSelector('#start-review:visible');
+    assert.equal(await b.textContent('#start-owner'), key);
+    await inView(b, ['#start-owner', '#start-write']);
+    assert.deepEqual(aamio.log, ['open'], 'the listener has not contacted the sender before checking the key');
+    await b.click('#start-write');
     await says(b, 'Hørte deg');
     await reads(a, 'Hørte deg');
     await says(a, 'Fint');
     await reads(b, 'Fint');
     assert.deepEqual(aamio.log, ['open', 'open', 'sealed', 'sealed']);
+    assert.equal(await b.evaluate(() => location.hash), '#start');
+    return [a, b];
+  },
+
+  // No microphone before the explicit listening click, no recording sent on cancellation or navigation.
+  async startSoundCancel(browser) {
+    const aamio = world();
+    const b = await device(browser, aamio, 'small', '#start');
+    let uploads = 0;
+    b.on('request', (request) => { if (request.url().includes('/audio_decode/')) uploads++; });
+    await b.evaluate(() => {
+      const media = navigator.mediaDevices;
+      const open = media.getUserMedia.bind(media);
+      media.getUserMedia = async (options) => {
+        window.micRequested = true;
+        const stream = await open(options);
+        window.mic = stream.getAudioTracks()[0];
+        return stream;
+      };
+    });
+    await b.click('#start-sound');
+    await inView(b, ['#start-listen']);
+    assert.ok(!await b.evaluate(() => window.micRequested));
+    const start = async () => {
+      await b.click('#start-listen');
+      await b.waitForSelector('#start-meter:visible');
+      await inView(b, ['#start-listen-cancel', '#start-meter', '#start-out']);
+      assert.equal(await b.evaluate(() => window.mic.readyState), 'live');
+    };
+    const stopped = async () => {
+      await b.waitForFunction(() => window.mic.readyState === 'ended');
+      assert.ok(await b.isHidden('#start-meter'));
+      assert.equal(uploads, 0);
+    };
+    await start();
+    await b.click('#start-listen-cancel');
+    await stopped();
+    assert.match(await b.textContent('#start-out'), /Cancelled/);
+    await start();
+    await b.evaluate(() => window.putAway(true));
+    await stopped();
+    await b.evaluate(() => window.putAway(false));
+    await start();
+    await b.evaluate(() => { location.hash = '#earshot'; });
+    await stopped();
+    await b.waitForSelector('#earshot-listen:visible');
+    // Returning from a late permission prompt must not restart a discarded capture or expose a new stream.
+    await b.evaluate(() => {
+      const media = navigator.mediaDevices;
+      const open = media.getUserMedia;
+      window.mic = null;
+      media.getUserMedia = (options) => new Promise((resolve) => {
+        window.grant = () => resolve(open(options));
+      });
+      location.hash = '#start';
+    });
+    await b.click('#start-sound');
+    await b.click('#start-listen');
+    await b.waitForFunction(() => !!window.grant);
+    await b.click('#start-back');
+    await b.evaluate(() => window.grant());
+    await b.waitForFunction(() => !!window.mic);
+    await stopped();
+    assert.ok(await b.isVisible('#start-choose'));
+    assert.deepEqual(aamio.log, []);
+    return [b];
+  },
+
+  // A decoded packet needs the same signature as the QR card, even if the decoder reports success.
+  async startSoundChanged(browser) {
+    const aamio = world();
+    const { a } = await cardShown(browser, aamio, 'computer');
+    await a.click('#start-play');
+    await a.click('#start-bands [data-band=audible]');
+    await a.waitForFunction(() => /has played/.test(document.getElementById('start-out').textContent));
+    aamio.card[70] ^= 1;
+    const b = await device(browser, aamio, 'phone', '');
+    await b.click('#start-sound');
+    await b.click('#start-listen');
+    await b.waitForFunction(() => parseFloat(document.getElementById('start-elapsed').textContent) > 0);
+    await b.click('#start-listen-stop');
+    await b.waitForSelector('#start-out.is-bad');
+    assert.match(await b.textContent('#start-out'), /signature/);
+    assert.ok(await b.isHidden('#start-review'));
+    assert.ok(await b.isVisible('#start-listen'));
+    assert.deepEqual(aamio.log, ['open']);
     return [a, b];
   },
 
@@ -679,6 +964,7 @@ const scenarios = {
     assert.ok(await a.isHidden('#recv-qr'), 'the QR code has done its work');
     await says(a, 'Hello from the computer');
     await reads(b, 'Hello from the computer');
+    assert.ok(await b.isHidden('#talk-recipients'), 'learning the key for the address does not add a second recipient');
     assert.ok(await b.isHidden('#send-form') && await b.isHidden('#send-to'), 'one field to write in, and it is under the conversation');
     await b.click('button[data-view=inbox]');
     await says(b, 'From the other view');

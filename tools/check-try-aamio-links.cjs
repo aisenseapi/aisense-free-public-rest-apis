@@ -234,21 +234,46 @@ async function run(browser, width) {
   });
   page.setDefaultTimeout(5000);
   await page.route('**/*', serve);
-  // With no fragment the page starts with two buttons, and the views wait behind More options. #proof-of-work still
+  // With no fragment the page starts in Auto, and the views wait behind Custom. #proof-of-work still
   // opens Inside aamio.
   await page.goto(origin + '/try-aamio');
   const mobile = width <= 760;
   await page.locator('#start-show').waitFor({ state: 'visible' });
   await page.waitForURL(origin + '/try-aamio#start');
-  for (const hidden of ['#try-tabs', '#try-restart', '#another-device', '#proof-of-work', '#round-trip', '#ask-a-model']) assert.ok(await page.isHidden(hidden), hidden);
+  for (const hidden of ['#try-tabs', '#another-device', '#proof-of-work', '#round-trip', '#ask-a-model']) assert.ok(await page.isHidden(hidden), hidden);
+  assert.equal(await page.getAttribute('#mode-auto', 'aria-pressed'), 'true');
   await page.waitForLoadState('load');
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  assert.ok(await page.evaluate(() => ['start-show', 'start-scan'].every((id) => {
+  assert.ok(await page.evaluate(() => ['mode-auto', 'mode-custom', 'start-show', 'start-scan', 'start-solo'].every((id) => {
     const box = document.getElementById(id).getBoundingClientRect();
-    return box.top >= document.querySelector('.site-header').getBoundingClientRect().bottom && box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth;
-  })), 'both buttons are in sight on arrival');
-  // More options opens Messages. The tabs stay below the site header, and the heading of Messages below them.
-  await page.click('#start-more');
+    return box.height > 0 && box.top >= document.querySelector('.site-header').getBoundingClientRect().bottom && box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth;
+  })), 'the mode switch, both card buttons and the one-device option are in sight on arrival');
+  // The one-device shortcuts only navigate. Sending a question or opening a test inbox is a separate action.
+  const calls = [];
+  const track = (request) => { if (['fetch', 'xhr'].includes(request.resourceType())) calls.push(request.method()); };
+  page.on('request', track);
+  assert.ok(await page.isHidden('#start-ask') && await page.isHidden('#start-trip'));
+  await page.click('#start-solo summary');
+  await inSight(page, '#start-solo summary', '#start-ask', '#start-trip');
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'one-device choices fit');
+  for (const [shortcut, hash, action, tab] of [
+    ['#start-ask', 'ask-a-model', '#ask-send', '#tab-ask-a-model'],
+    ['#start-trip', 'round-trip', '#trip-run', '#tab-inside'],
+  ]) {
+    await page.click(shortcut);
+    await page.waitForURL(origin + '/try-aamio#' + hash);
+    assert.equal(await page.getAttribute('#mode-custom', 'aria-pressed'), 'true');
+    assert.equal(await page.getAttribute(tab, 'aria-selected'), 'true');
+    assert.ok(await page.isVisible(action) && await page.isEnabled(action), 'the visitor can start ' + hash);
+    await page.goBack();
+    await page.waitForSelector('#start-solo[open]:visible');
+    assert.equal(await page.getAttribute('#mode-auto', 'aria-pressed'), 'true');
+  }
+  await page.click('#start-solo summary');
+  page.off('request', track);
+  assert.deepEqual(calls, [], 'opening the options sends nothing');
+  // Custom opens Messages. The tabs stay below the site header, and the heading of Messages below them.
+  await page.click('#mode-custom');
   await page.locator('#another-device #recv-open').waitFor({ state: 'visible' });
   await page.waitForURL(origin + '/try-aamio#another-device');
   assert.equal(await page.isVisible('#send-to'), !mobile);
@@ -261,16 +286,16 @@ async function run(browser, width) {
     const header = document.querySelector('.site-header').getBoundingClientRect();
     const heading = document.querySelector('#another-device h2').getBoundingClientRect();
     return tabs.top >= header.bottom - 1 && heading.top >= tabs.bottom && heading.bottom <= innerHeight;
-  }), 'More options keeps the tabs in sight');
-  // Back leads to the start, and so does the small link by the tabs.
+  }), 'Custom keeps the tabs in sight');
+  // Back leads to the start, and so does Auto.
   await page.goBack();
   await page.waitForSelector('#start-show:visible');
   assert.ok(await page.isHidden('#try-tabs'));
   await page.goForward();
-  await page.waitForSelector('#try-restart:visible');
-  await page.click('#try-restart a');
+  await page.waitForSelector('#mode-custom[aria-pressed=true]');
+  await page.click('#mode-auto');
   await page.waitForSelector('#start-show:visible');
-  await page.click('#start-more');
+  await page.click('#mode-custom');
   await page.waitForSelector('#try-tabs:visible');
   const tab = await page.locator('#tab-another-device').boundingBox();
   assert.ok(tab && tab.x >= 0 && tab.x + tab.width <= width, 'the open tab is in view');
@@ -444,7 +469,8 @@ async function run(browser, width) {
     assert.match(card, /^aamio:scope\/[a-z2-7]{20}\?n=try-aamio&t=\d{10}&k=[A-Za-z0-9_-]{43}$/);
     assert.deepEqual(earshotSeen.encode, { data: card, input_encoding: 'utf8', mode: 'high' });
     assert.ok((await page.innerText('#talk-log')).includes('Hello from the test'));
-    assert.equal(await page.textContent('#talk-with'), `with ${poster.slice(0, 8)}...`);
+    assert.match(await page.textContent('#talk-with'), /^with [A-Za-z]+ [A-Z]\d{2} · /);
+    assert.ok((await page.textContent('#talk-with')).endsWith(poster.slice(0, 8) + '...'));
     await page.fill('#talk-text', 'Answer from the player');
     await page.click('#talk-send');
     await page.locator('#talk-log .is-mine').waitFor({ state: 'visible' });
@@ -563,7 +589,7 @@ async function run(browser, width) {
     assert.equal(openCount, 2, 'replay after expiry opens a fresh inbox');
     assert.notEqual(replyInbox, listenerInbox);
     assert.equal(await page.textContent('#earshot-card'), originalCard);
-    assert.equal(await page.textContent('#talk-with'), `with ${poster.slice(0, 8)}...`, 'the field writes to whoever heard this card, not to someone from before');
+    assert.ok((await page.textContent('#talk-with')).endsWith(poster.slice(0, 8) + '...'), 'the field writes to whoever heard this card, not to someone from before');
     // An answer after the inbox has ended keeps the card's key and opens a new inbox, so nobody gets a dead address.
     expireInbox = true;
     await page.waitForFunction(() => document.getElementById('talk').dataset.state === 'still');
@@ -727,7 +753,7 @@ async function run(browser, width) {
 // A link into the page keeps the tabs below the site header in any window, also when the modules come late. A tall window
 // showed them under the header until 21 December 2026: the line about loading went, and everything moved up.
 async function arrivals(browser) {
-  const sizes = [[1110, 1267], [981, 1119], [1280, 800], [768, 1024], [390, 760]];
+  const sizes = [[1110, 1267], [981, 1119], [1280, 800], [768, 1024], [390, 760], [320, 568]];
   await Promise.all(sizes.map(async ([width, height]) => {
     for (const hash of ['#earshot', '#live-desk', '#qrcast', '', '#start']) {
       const page = await browser.newPage({ viewport: { width, height }, serviceWorkers: 'block' });
@@ -740,6 +766,7 @@ async function arrivals(browser) {
       await page.waitForTimeout(150);
       // A view's tabs, or the start's two buttons when the link names no view.
       const target = ['', '#start'].includes(hash) ? '.try-start-actions' : '#try-tabs';
+      if (target === '.try-start-actions') await inSight(page, '#try-switch', '#start-show', '#start-scan');
       const seen = await page.evaluate((selector) => {
         const tabs = document.querySelector(selector).getBoundingClientRect();
         return [Math.round(tabs.top), Math.round(document.querySelector('.site-header').getBoundingClientRect().bottom), Math.round(tabs.bottom), innerHeight];

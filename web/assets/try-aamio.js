@@ -2,7 +2,7 @@
 //
 // A visit without a view in the link starts with two buttons: show your
 // contact card, or scan one. The six views stay mounted in the same document
-// behind More options. Links, including old QR codes, only select a view and
+// in Custom. Links, including old QR codes, only select a view and
 // prepare fields. They never send or open an inbox.
 // Each visitor keeps their private keys in this tab. Use textContent for
 // all fields that can come from a partner, a model or a service.
@@ -37,7 +37,10 @@ import {
 import * as aamioFiles from "./try-aamio-files.js?v=20261221a";
 import { makeCard, readCard, usableCard, decodedBytes, decodedText, makeDevicePacket, readDevicePacket, meterValue, toneState, randomScopeKey, wavFromChunks, checkCard, proofBand, pokeFields,
   firstAnswer, PROOF_PREFIX, CARD_SLACK_SECONDS, CONTACT_TEXT, CONTACT_SECONDS, CONTACT_FRAGMENT, contactFragment, readContactFragment } from "./try-aamio-earshot.js?v=20261221g";
-import { makeTalk, partyOf, sameParty, nextPeer, draftId, wordsOf, HEARD_TITLE } from "./try-aamio-talk.js?v=20261221d";
+import { makeTalk, partyOf, sameParty, nextPeer, draftId, wordsOf, HEARD_TITLE } from "./try-aamio-talk.js?v=20261222b";
+import { makePeople } from "./try-aamio-people.js?v=20261222b";
+import { makeAttachments } from "./try-aamio-attachments.js?v=20261222b";
+import { mountEmoji } from "./try-aamio-emoji.js?v=20261222b";
 import { initDesk, draw as drawCode } from "./try-aamio-desk.js?v=20261221g";
 import { mountPoke, parsePartner } from "./try-aamio-poke.js?v=20261221d";
 
@@ -303,15 +306,26 @@ let shownCard = null;
 let cardClock = null;
 let scanned = null;
 let startCamera = null;
+let startAudio = null;
 
-// The start stands alone, and the tabs come with More options. Leaving it stops its camera.
+// Auto and Custom share one conversation. A link can switch the view without starting a new session.
 function showStart(on) {
+  emoji.close();
+  if (on) dismiss("talk");
   $("start").hidden = !on;
   $("try-tabs").hidden = $("try-wire").hidden = on;
-  $("try-restart").hidden = on;
-  if (!on && startCamera) {
+  $("mode-auto").setAttribute("aria-pressed", String(on));
+  $("mode-custom").setAttribute("aria-pressed", String(!on));
+  if (on) home = "start";
+  else if (home === "start") home = "inbox";
+  showPeer();
+  if (lastDelivery && [lastDelivery, DELIVERED].includes(talk.out.textContent)) {
+    talk.say(on ? DELIVERED : lastDelivery, "is-ok");
+  }
+  if (!on && (startCamera || !$("start-audio").hidden)) {
     stopScan();
     startStep("choose");
+    setText(startOut, "");
   }
 }
 
@@ -759,13 +773,35 @@ if (header && window.ResizeObserver) {
 const PLACES = { inbox: "another-device", send: "another-device", "poke-in": "another-device", "poke-out": "another-device",
   play: "earshot", listen: "earshot", start: "start" };
 const talkBox = (options) => makeTalk({ exclusive, setText, setWaiting, describe, ...options });
-const talk = talkBox({ id: "talk", name: "Conversation", onSend: sendLine });
+const talk = talkBox({ id: "talk", name: "Conversation", onSend: sendLine, canSendEmpty: () => attachments.hasDraft() });
 let mine = null;
 let countdown = null;
 // Who the field writes to: a key, an address, or both, and card or post when the next line goes through one of them.
 let peer = null;
 let home = "inbox";
 let newLetter = false;
+let lastDelivery = "";
+const DELIVERED = "Delivered to inbox";
+let displayedPeer = "";
+const people = makePeople({ talk, own: tabKeys.public, select: choosePeer });
+const attachments = makeAttachments({
+  talk, current: () => peer, label: people.label, send: sendControl,
+  add: ({ mine, party, text, at, id }) => {
+    if (!mine) return heardLine({ party, text, at, id, how: "sealed", attachment: true });
+    const line = outgoing(party, text, "sealed", id);
+    talk.say("");
+    return line;
+  },
+});
+const emojiButton = document.createElement("button");
+emojiButton.type = "button";
+emojiButton.id = "talk-emoji";
+emojiButton.className = "try-talk-tool";
+emojiButton.title = "Insert emoji";
+emojiButton.setAttribute("aria-label", emojiButton.title);
+emojiButton.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M8.5 10h.2m6.6 0h.2M8 14a4.5 4.5 0 0 0 8 0"/></svg>';
+talk.field.after(emojiButton);
+const emoji = mountEmoji({ talk, button: emojiButton, send: sendControl, describe });
 
 const writable = (to) => Boolean(to && (to.w || to.card));
 
@@ -797,22 +833,36 @@ function placeTalk(at = null) {
   sweepNotices();
 }
 
-function showPeer({ draft = "", help = "", same = false } = {}) {
-  talk.write(writable(peer), { draft, help, same, recipientId: draftId(peer),
-    whom: !peer ? "" : peer.card && !peer.w ? "with the card's owner" : peer.key ? `with ${short(peer.key)}` : `with ${peer.w}` });
-  // Only the newest line from someone else offers Answer.
-  const met = [peer];
-  for (const line of talk.lines().reverse()) {
-    if (!line.answer) continue;
-    line.answer.hidden = met.some((party) => sameParty(party, line.party));
-    met.push(line.party);
+function choosePeer(party) {
+  peer = people.latest(party);
+  talk.say("");
+  showPeer();
+  dismiss("talk");
+  if (!talk.form.hidden) {
+    readyToWrite(talk);
+    bring(talk.form);
   }
+}
+
+function showPeer({ draft = "", help = "", same = false, newcomer } = {}) {
+  if (displayedPeer !== draftId(peer)) {
+    emoji.close();
+    dismiss("talk");
+    displayedPeer = draftId(peer);
+    lastDelivery = "";
+  }
+  const custom = $("start").hidden;
+  const available = custom ? writable(peer) : Boolean(peer?.sealed && peer.key && peer.w);
+  talk.write(available, { draft, help, same, recipientId: draftId(peer),
+    whom: peer && !peer.w ? peer.card ? "with the card's owner" : "with " + people.label(peer) : "" });
+  people.show(peer, custom, newcomer);
+  attachments.refresh();
 }
 
 // Start with someone, or go on: the box comes to that place, and the field writes to them once they can be reached.
 function converse(at, to, { note = "", opening = null, draft = "", help = "" } = {}) {
-  if (note) talk.note(note);
-  if (opening) talk.add(opening);
+  if (note) talk.note(note).party = to;
+  if (opening) talk.add(opening).party = to;
   // Someone who was asked to answer may have done so already, and then their address is known.
   peer = !to.w && !to.card && sameParty(peer, to) ? { ...to, w: peer.w, sealed: peer.sealed } : to;
   talk.say("");
@@ -828,28 +878,37 @@ function readyToWrite(box) {
 }
 
 // A line from someone else goes into the conversation, and the conversation into sight.
-function heardLine({ who, text, how, at, party = null, post = null }) {
-  const line = talk.add({ who, text, how, at, answer: party ? () => {
-    peer = party;
-    showPeer();
-    talk.field.focus();
-  } : null });
-  line.party = party;
+function heardLine({ who, text, how, at, party = null, post = null, id, attachment = false }) {
   // Someone who alone has this inbox's address is who writes to it, also from an address or a key not seen before.
   // Agents often answer from an inbox of their own for the conversation.
   const alone = peer && !peer.key && mine?.given.size === 1 && mine.given.has(draftId(peer));
   const chosen = alone && party ? party : nextPeer(peer, party, post);
+  const hidden = !$("start").hidden && (!party || draftId(party) !== draftId(chosen));
+  const line = talk.add({ who, text, how, at, hidden, answer: party ? () => choosePeer(party) : null });
+  line.party = party;
+  if (party?.sealed && !party.post) line.classList.add("is-private");
+  emoji.bind(line, party, id);
   const same = Boolean(peer) && chosen !== peer;
   if (chosen !== peer) talk.say("");
+  const newcomer = people.received(party, chosen, peer);
   peer = chosen;
-  showPeer({ same });
+  showPeer({ same, newcomer });
   if (party) poke.answered(party.key);
   if (!party && !writable(peer)) talk.say("There is no address to answer in this message.");
   // The QR code has done its work. It opens again with a click, for one more device.
   if (talk.lines().length === 1) $("recv-way").open = $("start-card-way").open = false;
   placeTalk();
-  arrive("talk", { tab: PLACES[home], title: `New message from ${who}`, words: text, action: "Open",
+  // A background conversation only updates its badge. Never echo its content in a different chat.
+  if (line.hidden) {
+    if (document.visibilityState !== "visible") document.title = `(${++unseen}) ${pageTitle}`;
+    return line;
+  }
+  const notify = () => arrive("talk", { tab: PLACES[home], title: `New message from ${party ? people.label(party) : who}`, words: text, action: "Open",
     element: talk.element, end: talk.form.hidden ? line : [line, talk.form], go: openTalk });
+  // Measure after the offer has its accept and decline controls.
+  if (attachment) queueMicrotask(notify);
+  else notify();
+  return line;
 }
 
 function openTalk() {
@@ -862,8 +921,11 @@ function openTalk() {
   readyToWrite(talk);
 }
 
+// Replies to file offers and reactions can run alongside a text send. On expiry they share one new inbox.
+let openingForReplies = null;
+
 // Every way to write in this tab ends here. An inbox opens first when none listens, so there is always a way to answer.
-async function deliver(to, text, wait) {
+async function deliver(to, text, wait, control = null) {
   const client = tabClient;
   const own = client.keys.public;
   if (to.card && !usableCard(to.card).ok) throw new Error("The card's end passed more than two minutes ago, so it is not used. Listen for a new card.");
@@ -873,10 +935,12 @@ async function deliver(to, text, wait) {
     wait("Opening an inbox for the answers...");
     // An answer to a card may come for as long as the card lasts.
     const left = to.card ? Math.floor((to.card.expires_at ?? 0) - Date.now() / 1000) : 0;
-    await startInbox(Math.min(CARD_SECONDS, Math.max(INBOX_SECONDS, left)), { keep: true });
+    openingForReplies ??= startInbox(Math.min(CARD_SECONDS, Math.max(INBOX_SECONDS, left)), { keep: true })
+      .finally(() => { openingForReplies = null; });
+    await openingForReplies;
   }
   mine.given.add(draftId(to));
-  const useWasm = $("send-wasm").checked && Boolean(wasmSolver);
+  const useWasm = (!$("start").hidden || $("send-wasm").checked) && Boolean(wasmSolver);
   if (to.card && !to.w) {
     setWorkSolver(useWasm ? wasmSolver : null);
     wait("Posting through the card, with the work the board advises...");
@@ -894,28 +958,54 @@ async function deliver(to, text, wait) {
   }
   const started = performance.now();
   // A sealed line says whose key it is from, and a first answer names the post it answers, as the aamio core writes them.
-  const body = { ...(to.sealed ? { from: hashPrefix(own) } : {}), text, ...(to.post ? { post: to.post.id } : {}), reply_to: mine.inbox.w };
+  const id = to.sealed && !control ? newId() : null;
+  const body = { ...(to.sealed ? { from: hashPrefix(own) } : {}), ...(control || { text }), ...(id ? { chat_id: id } : {}),
+    ...(to.post ? { post: to.post.id } : {}), reply_to: mine.inbox.w };
   if (to.device) checkDeviceTime(to.device);
   const sent = await client.send(to.w, body, { encryptTo: to.sealed ? to.key : null });
   const took = performance.now() - started;
   const work = bits
     ? `It asked for ${bits} bits, the work was done in ${useWasm ? "WebAssembly" : "JavaScript"}, and aamio.at counted pow ${sent.met?.pow ?? 0}.`
     : "It asks for no work.";
-  return { how: to.sealed ? "sealed" : "signed", to: to.device ? to : { key: to.key, w: to.w, sealed: to.sealed },
+  return { id, how: to.sealed ? "sealed" : "signed", to: to.device ? to : { key: to.key, w: to.w, sealed: to.sealed },
     said: `Delivered as message ${sent.seq}, signed as ${short(own)}, ${fmt(took)} in all. ${work}` };
+}
+
+// File and reaction frames always go to the key of their own line, even after a recipient change.
+async function sendControl(party, body) {
+  const to = body.reaction ? people.latest(party) : party;
+  if (!party?.sealed || !to.sealed || !to.key || to.key !== party.key || !ADDRESS.test(to.w)) {
+    throw new Error("Choose a private conversation first.");
+  }
+  await deliver(to, "", () => {}, body);
+}
+
+function outgoing(to, text, how, id, delivery) {
+  const line = talk.add({ mine: true, text, how, hidden: !$("start").hidden && draftId(to) !== draftId(peer) });
+  line.delivery = delivery;
+  line.party = to;
+  if (to.sealed) line.classList.add("is-private");
+  emoji.bind(line, to, id);
+  showPeer();
+  placeTalk(shown(talk.element) ? talk.element.parentElement.dataset.talk : null);
+  return line;
 }
 
 async function sendLine(text) {
   const to = peer;
   if (!writable(to)) throw new Error("There is no one to write to yet.");
-  const { how, to: next, waiting, said } = await deliver(to, text, talk.wait);
+  const auto = !$("start").hidden;
+  if (auto && !(to.sealed && to.key && to.w)) throw new Error("Choose a private conversation first.");
+  if (attachments.hasDraft()) await attachments.offer(to);
+  if (!text) return;
+  const { id, how, to: next, waiting, said } = await deliver(to, text, auto ? () => talk.wait("Sending...") : talk.wait);
   // An answer can arrive while the line is on its way, and then it says better than this where the next one goes.
   if (peer === to) peer = next;
-  talk.add({ mine: true, text, how });
-  showPeer({ same: true });
+  outgoing(to, text, how, id, said);
+  if (draftId(peer) !== draftId(next)) return;
+  lastDelivery = said || "";
   if (waiting && peer === next) talk.wait("Sent. Waiting for an answer...");
-  else talk.say(said || "", "is-ok");
-  placeTalk(shown(talk.element) ? talk.element.parentElement.dataset.talk : null);
+  else talk.say(auto ? DELIVERED : lastDelivery, "is-ok");
 }
 
 // The same forms and sessions stay mounted on a phone. Views change only on a tap or a link, never because a message
@@ -992,7 +1082,7 @@ function inboxEnded(session, why = "") {
   $("recv-left").textContent = why ? "offline" : "expired";
   const text = why ? "Stopped listening. " + why : "The inbox has expired.";
   talk.still(text);
-  if (talk.lines().length) talk.note(text + (writable(peer) ? " Your next message opens a new one." : ""));
+  if (talk.lines().length) talk.note(text + (writable(peer) ? " Your next message opens a new one." : "")).sessionNote = true;
   else setText($("recv-state"), text + " Open a new one to go on.", why ? "is-bad" : "");
   // A box nobody wrote in has nothing left to show.
   placeTalk();
@@ -1003,8 +1093,17 @@ async function listenTo(session) {
     for await (const message of session.client.listen(session.inbox, { wait: 25, signal: session.stop.signal })) {
       if (mine !== session) return;
       const party = partyOf(message);
+      if (attachments.receive(message, party)) continue;
+      if (message.json && Object.hasOwn(message.json, "reaction")) {
+        if (party?.sealed && emoji.receive(party, message.json.reaction) && draftId(party) !== draftId(peer)) {
+          people.received(party, peer);
+          people.show(peer, $("start").hidden);
+        }
+        continue;
+      }
       heardLine({ who: message.from ? short(message.from) : party ? `unsigned, ${short(party.w)}` : "unsigned",
-        text: message.error ? `(${message.error})` : textOf(message), how: howOf(message), at: message.at, party, post: message.json?.post });
+        text: message.error ? `(${message.error})` : textOf(message), how: howOf(message), at: message.at, party,
+        post: message.json?.post, id: message.json?.chat_id?.length === 26 ? message.json.chat_id : null });
     }
   } catch (error) {
     if (session.stop.signal.aborted) return;
@@ -1033,6 +1132,10 @@ async function startInbox(seconds = INBOX_SECONDS, { keep = false } = {}) {
   clearInterval(countdown);
   if (!keep) {
     peer = null;
+    lastDelivery = "";
+    people.clear();
+    emoji.close();
+    attachments.clear();
     talk.clear();
     dismiss("talk");
   }
@@ -1114,9 +1217,9 @@ $("send-go").addEventListener("click", exclusive(async () => {
   $("send-to").value = $("send-text").value = "";
   newLetter = false;
   setText(out, "");
-  talk.add({ mine: true, text, how });
+  outgoing(to, text, how, null, said);
   talk.say(said, "is-ok");
-  showPeer();
+  lastDelivery = said;
   placeTalk("send");
   bring(talk.element);
 }, (error) => setText($("send-out"), "Stopped. " + describe(error), "is-bad")));
@@ -1592,6 +1695,9 @@ $("earshot-player").addEventListener("keydown", (event) => {
 
 async function audioRequest(path, options) {
   const controller = new AbortController();
+  const cancel = () => controller.abort();
+  if (options.signal?.aborted) cancel();
+  options.signal?.addEventListener("abort", cancel, { once: true });
   const timer = setTimeout(() => controller.abort(), 30000);
   try {
     const response = await fetch(AUDIO + path, { ...options, signal: controller.signal, credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer" });
@@ -1608,6 +1714,7 @@ async function audioRequest(path, options) {
     return response;
   } finally {
     clearTimeout(timer);
+    options.signal?.removeEventListener("abort", cancel);
   }
 }
 
@@ -1867,7 +1974,10 @@ $("earshot-stop").addEventListener("click", () => {
 
 // The microphone through the capture worklet of the audio pages: it stops by itself a moment after
 // the tones end, and the PCM goes to the decoder as WAV. Nothing is recorded before the click.
-async function recordCard(out) {
+async function recordCard(out, prefix = "earshot", signal) {
+  const control = (part) => $(prefix + "-" + part);
+  const stop = control("listen-stop");
+  const cancel = control("listen-cancel");
   const AudioContextClass = window.AudioContext || window.webkitAudioContext;
   if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia || !AudioContextClass || !window.AudioWorkletNode) {
     throw new Error("Listening needs HTTPS and a browser that lets a page record from the microphone.");
@@ -1879,11 +1989,19 @@ async function recordCard(out) {
     context = new AudioContextClass();
   }
   let stream = null;
+  const release = () => {
+    if (stream) for (const track of stream.getTracks()) track.stop();
+    if (context.state !== "closed") context.close().catch(() => {});
+  };
+  signal?.addEventListener("abort", release, { once: true });
   try {
     await context.resume();
     await context.audioWorklet.addModule("/assets/audio-capture-worklet.js?v=20261215a");
+    if (signal?.aborted) return null;
     setText(out, "Allow the microphone. Listening starts when the browser is ready.");
     stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false }, video: false });
+    // The visitor can leave Auto while the browser's permission prompt is still open.
+    if (signal?.aborted) return null;
     const rate = context.sampleRate;
     if (rate !== 44100 && rate !== 48000) throw new Error("This microphone does not give 44.1 or 48 kHz audio.");
     const node = new AudioWorkletNode(context, "audio-data-capture", { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], processorOptions: { method: "fsk", mode: "auto" } });
@@ -1897,37 +2015,38 @@ async function recordCard(out) {
     let samples = 0;
     let heardState = "none";
     const showTones = (state) => {
-      $("earshot-tones").dataset.state = state;
-      $("earshot-tones").textContent = { none: "No tones yet", hearing: "Hearing tones", pause: "Waiting for more tones", ended: "Tones ended" }[state];
+      control("tones").dataset.state = state;
+      control("tones").textContent = { none: "No tones yet", hearing: "Hearing tones", pause: "Waiting for more tones", ended: "Tones ended" }[state];
     };
-    $("earshot-level").value = 0;
-    $("earshot-elapsed").textContent = `0.0 / ${LISTEN_SECONDS} s`;
+    control("level").value = 0;
+    control("elapsed").textContent = `0.0 / ${LISTEN_SECONDS} s`;
     showTones("none");
-    $("earshot-meter").hidden = false;
+    control("meter").hidden = false;
     const cancelled = await new Promise((resolve) => {
       let done = false;
-      const finish = (cancel) => {
+      const finish = (discard) => {
         if (done) return;
         done = true;
         clearTimeout(timer);
-        $("earshot-listen-stop").removeEventListener("click", stopHere);
-        $("earshot-listen-cancel").removeEventListener("click", cancelHere);
-        resolve(cancel);
+        stop.removeEventListener("click", stopHere);
+        cancel.removeEventListener("click", cancelHere);
+        signal?.removeEventListener("abort", cancelHere);
+        resolve(discard);
       };
       const stopHere = () => finish(false);
       const cancelHere = () => finish(true);
       const timer = setTimeout(stopHere, LISTEN_SECONDS * 1000);
-      $("earshot-listen-stop").addEventListener("click", stopHere);
-      $("earshot-listen-cancel").addEventListener("click", cancelHere);
-      $("earshot-listen-stop").hidden = false;
-      $("earshot-listen-cancel").hidden = false;
+      stop.addEventListener("click", stopHere);
+      cancel.addEventListener("click", cancelHere);
+      signal?.addEventListener("abort", cancelHere);
+      stop.hidden = cancel.hidden = false;
       node.port.onmessage = (event) => {
         if (event.data.limit) return finish(false);
         if (done || !event.data.pcm) return;
         chunks.push(event.data.pcm);
         samples += event.data.pcm.length;
-        $("earshot-level").value = meterValue(event.data.level || 0);
-        $("earshot-elapsed").textContent = `${(samples / rate).toFixed(1)} / ${LISTEN_SECONDS} s`;
+        control("level").value = meterValue(event.data.level || 0);
+        control("elapsed").textContent = `${(samples / rate).toFixed(1)} / ${LISTEN_SECONDS} s`;
         const state = toneState(event.data.toneSamples, event.data.lastToneSample, samples, rate, QUIET_SECONDS);
         if (state !== heardState) {
           heardState = state;
@@ -1938,6 +2057,7 @@ async function recordCard(out) {
         if (ended || samples >= rate * LISTEN_SECONDS) finish(false);
       };
       setWaiting(out, "Listening. Play the card on the other device now...");
+      if (prefix === "start") bring(out);
     });
     node.port.onmessage = null;
     source.disconnect();
@@ -1947,11 +2067,16 @@ async function recordCard(out) {
     if (!samples) throw new Error("Nothing was recorded.");
     return wavFromChunks(chunks, rate);
   } finally {
-    $("earshot-listen-stop").hidden = true;
-    $("earshot-listen-cancel").hidden = true;
-    if (stream) for (const track of stream.getTracks()) track.stop();
-    context.close().catch(() => {});
+    if (!signal?.aborted) stop.hidden = cancel.hidden = true;
+    signal?.removeEventListener("abort", release);
+    release();
   }
+}
+
+const decodeHeaders = { "Content-Type": "audio/wav", Accept: "application/json" };
+async function decodeRecording(wav, signal) {
+  const response = await audioRequest("audio_decode/auto", { method: "POST", headers: decodeHeaders, body: wav, signal });
+  return response.json();
 }
 
 function heardSummary(card) {
@@ -2016,9 +2141,7 @@ $("earshot-listen").addEventListener("click", exclusive(async () => {
     return;
   }
   setWaiting(out, "Reading the card...");
-  const decodeHeaders = { "Content-Type": "audio/wav", Accept: "application/json" };
-  const response = await audioRequest("audio_decode/auto", { method: "POST", headers: decodeHeaders, body: wav });
-  const answer = await response.json();
+  const answer = await decodeRecording(wav);
   const bytes = decodedBytes(answer);
   const device = readDevicePacket(bytes, verify, tabClient.keys.public);
   if (device) {
@@ -2525,7 +2648,7 @@ initDesk({ reviewPoke, client: tabClient, exclusive, describe, setText, talkBox,
 // other scans it. The card is the signed CZ01 contact a Cardputer plays, in a link. The scanning side reads it here,
 // the key is compared by eye, and the first message is sealed to that key. The card names the tab's inbox, or one
 // opened for it, and ends with that inbox or after ten minutes. Its QR code is drawn in this tab, and the rest of the
-// page is one click away under More options.
+// page is one click away in Custom.
 
 const startOut = $("start-out");
 
@@ -2533,8 +2656,9 @@ const startOut = $("start-out");
 let pendingCard = null;
 
 function startStep(step) {
-  for (const [id, on] of [["start-choose", "choose"], ["start-card", "card"], ["start-camera", "camera"], ["start-review", "review"]]) {
-    $(id).hidden = step !== on;
+  if (step !== "audio") stopStartAudio();
+  for (const name of ["choose", "card", "camera", "audio", "review"]) {
+    $("start-" + name).hidden = step !== name;
   }
   $("start-back").hidden = step === "choose";
   $("start-confirm").hidden = true;
@@ -2590,7 +2714,7 @@ async function showCard({ share = false, renew = false } = {}) {
   // Showing the card again, or a new one, keeps whom the field writes to: someone new who scans it never takes over.
   if (writable(peer)) {
     mine.given.add("anyone");
-    if (!fresh && talk.lines().length) talk.note("You showed a new contact card.");
+    if (!fresh && talk.lines().length) talk.note("You showed a new contact card.").sessionNote = true;
     placeTalk("start");
   } else {
     awaitListener("start");
@@ -2624,8 +2748,9 @@ function readContact(fragment) {
   stopScan();
   scanned = null;
   $("start-owner").textContent = "";
+  let contact;
   try {
-    scanned = { ...readContactFragment(fragment, verify, tabClient.keys.public), scanned: true };
+    contact = readContactFragment(fragment, verify, tabClient.keys.public);
   } catch (error) {
     // A card under review or the camera gives way. A card this tab shows stays on the screen.
     if ($("start-card").hidden) startStep(talk.lines().length ? "talk" : "choose");
@@ -2633,9 +2758,15 @@ function readContact(fragment) {
     bring(startOut);
     return;
   }
-  $("start-owner").textContent = scanned.key;
+  reviewContact(contact);
+}
+
+// A signed contact from sound needs the same visual key check as a scanned card.
+function reviewContact(contact, fromSound = false) {
+  scanned = { ...contact, scanned: true, fromSound };
+  $("start-owner").textContent = contact.key;
   startStep("review");
-  setText(startOut, `The card is signed by this key and works until ${clockTime(scanned.expires_at)}. Nothing has been sent.`, "is-ok");
+  setText(startOut, `The card is signed by this key and works until ${clockTime(contact.expires_at)}. No message has been sent.`, "is-ok");
   bring($("start-review"));
 }
 
@@ -2647,7 +2778,7 @@ $("start-write").addEventListener("click", exclusive(async () => {
   setText(startOut, "");
   startStep("talk");
   converse("start", { key: card.key, w: card.address, sealed: true, device: card }, {
-    note: talk.lines().length ? "You scanned a contact card." : "",
+    note: talk.lines().length ? (card.fromSound ? "You heard a contact card." : "You scanned a contact card.") : "",
     help: "Your message is sealed to this key. The other device gets an address for your replies." });
 }, (error) => setText(startOut, describe(error), "is-bad")));
 
@@ -2742,6 +2873,11 @@ async function scanCard() {
 const startFailed = (error) => setText(startOut, "Stopped. " + describe(error), "is-bad");
 $("start-show").addEventListener("click", exclusive(() => showCard(), startFailed));
 $("start-link").addEventListener("click", exclusive(() => showCard({ share: true }), startFailed));
+$("start-solo").addEventListener("toggle", () => {
+  if ($("start-solo").open) bring($("start-solo"));
+});
+$("start-ask").addEventListener("click", () => go("ask-a-model"));
+$("start-trip").addEventListener("click", () => go("round-trip"));
 $("start-confirm-yes").addEventListener("click", exclusive(() => showCard({ ...pendingCard, renew: true }), startFailed));
 $("start-confirm-no").addEventListener("click", () => {
   $("start-confirm").hidden = true;
@@ -2753,8 +2889,59 @@ $("start-camera-stop").addEventListener("click", () => {
   stopScan("Camera stopped.");
   startStep("choose");
 });
-$("start-sound").addEventListener("click", () => go("earshot"));
-$("start-more").addEventListener("click", () => go("another-device"));
+
+function stopStartAudio() {
+  if (!startAudio) return;
+  startAudio.abort();
+  startAudio = null;
+  $("start-meter").hidden = $("start-listen-stop").hidden = $("start-listen-cancel").hidden = true;
+  $("start-listen").hidden = false;
+}
+
+$("start-sound").addEventListener("click", () => {
+  startStep("audio");
+  setText(startOut, "");
+  $("start-listen").focus({ preventScroll: true });
+  bring($("start-audio"));
+});
+$("start-listen-cancel").addEventListener("click", () => {
+  stopStartAudio();
+  setText(startOut, "Cancelled. The recording was discarded here.");
+  $("start-listen").focus({ preventScroll: true });
+});
+$("start-listen").addEventListener("click", async () => {
+  if (startAudio) return;
+  const run = new AbortController();
+  startAudio = run;
+  $("start-listen").hidden = true;
+  $("start-listen-cancel").hidden = false;
+  setWaiting(startOut, "Starting the microphone...");
+  try {
+    const wav = await recordCard(startOut, "start", run.signal);
+    if (!wav || run.signal.aborted) return;
+    setWaiting(startOut, "Reading the contact card...");
+    const answer = await decodeRecording(wav, run.signal);
+    if (run.signal.aborted) return;
+    const contact = readDevicePacket(decodedBytes(answer), verify, tabClient.keys.public);
+    if (!contact) throw new Error("Use Play as sound on a contact card. For other cards, use QR & Sound in Custom.");
+    reviewContact(contact, true);
+  } catch (error) {
+    if (run.signal.aborted) return;
+    setText(startOut, error.name === "NotAllowedError" ? "Allow the microphone to listen, or scan the contact card instead." : describe(error), "is-bad");
+    bring(startOut);
+  } finally {
+    if (startAudio === run) stopStartAudio();
+  }
+});
+for (const [id, tab] of [["mode-auto", "start"], ["mode-custom", "another-device"]]) {
+  $(id).addEventListener("click", () => {
+    if ($(id).getAttribute("aria-pressed") === "true") return;
+    selectTab(tab);
+    if (shown(talk.element) && writable(peer)) bring(talk.element);
+    else $("try-switch").scrollIntoView({ block: "start", behavior: "instant" });
+    catchUp();
+  });
+}
 $("start-back").addEventListener("click", () => {
   stopScan();
   scanned = null;
@@ -2810,8 +2997,15 @@ document.addEventListener("visibilitychange", () => {
     stopScan("Camera stopped.");
     startStep("choose");
   }
+  if (document.hidden && startAudio) {
+    stopStartAudio();
+    setText(startOut, "Listening stopped when you left the page.");
+  }
 });
-window.addEventListener("pagehide", () => stopScan());
+window.addEventListener("pagehide", () => {
+  stopScan();
+  stopStartAudio();
+});
 
 function followHash({ scroll }) {
   if (busy) {
@@ -2852,7 +3046,7 @@ function followHash({ scroll }) {
   // A visit without a view in the link starts with the two buttons.
   if (!name || name === "start") {
     selectTab("start", { replace: true });
-    if (scroll && name) $("start").scrollIntoView({ block: "start", behavior: "instant" });
+    if (scroll) $("try-switch").scrollIntoView({ block: "start", behavior: "instant" });
     catchUp();
     return;
   }
@@ -2877,10 +3071,11 @@ followHash({ scroll: true });
 // Native fragment scrolling on a cold load can run after the module, and what stands above the tabs can still change its
 // height. The tabs keep their place below the site header until the visitor does something.
 function alignTabs() {
-  if (!initialHash || ![...TABS, ...LAB, "qrcast", "messages", "desk"].includes(initialHash.slice(1).split("&")[0])) return;
+  const auto = !initialHash || initialHash === "#start";
+  if (!auto && ![...TABS, ...LAB, "qrcast", "messages", "desk"].includes(initialHash.slice(1).split("&")[0])) return;
   requestAnimationFrame(() => {
-    if (location.hash !== initialHash || busy || touchedAt > 0 || document.activeElement !== document.body) return;
-    $("try-tabs").scrollIntoView({ block: "start", behavior: "instant" });
+    if (location.hash !== (initialHash || "#start") || busy || touchedAt > 0 || document.activeElement !== document.body) return;
+    $("try-switch").scrollIntoView({ block: "start", behavior: "instant" });
     if ($("send-form").dataset.linked === "true" && !inSight($("send-go"))) bring($("send-form"));
   });
 }

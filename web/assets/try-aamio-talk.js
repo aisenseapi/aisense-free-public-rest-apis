@@ -56,7 +56,7 @@ export function wordsOf(post) {
 const element = (tag, className, props = {}) => Object.assign(document.createElement(tag), { className, ...props });
 const clock = (at) => new Date(at * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 
-export function makeTalk({ id, name, placeholder = "Write a message", onSend, exclusive, setText, setWaiting, describe }) {
+export function makeTalk({ id, name, placeholder = "Write a message", onSend, canSendEmpty = () => false, exclusive, setText, setWaiting, describe }) {
   const box = element("section", "try-talk", { id, hidden: true });
   const head = element("div", "try-talk-head");
   const title = element("span", "try-inbox-label", { id: id + "-name", textContent: name });
@@ -122,15 +122,16 @@ export function makeTalk({ id, name, placeholder = "Write a message", onSend, ex
   }
 
   function append(line, mine = false) {
-    if (log.clientHeight) reading = !mine && aboveEnd();
+    if (log.clientHeight && !line.hidden) reading = !mine && aboveEnd();
     if (log.childElementCount >= MOST_LINES) {
       // The oldest line goes without moving the ones someone reads, also in a browser without scroll anchoring.
-      const kept = log.children[1];
+      const kept = log.querySelector(":scope > :not(:first-child):not([hidden])") || log.children[1];
       const top = kept.getBoundingClientRect().top;
       log.firstElementChild.remove();
       if (reading) log.scrollTop += kept.getBoundingClientRect().top - top;
     }
     log.append(line);
+    if (line.hidden) return line;
     box.dataset.empty = "false";
     latest.hidden = !reading;
     settle();
@@ -138,13 +139,17 @@ export function makeTalk({ id, name, placeholder = "Write a message", onSend, ex
     return line;
   }
 
-  function add({ mine = false, who = "", text, how = "", at = Date.now() / 1000, answer = null }) {
-    const line = element("div", mine ? "is-mine" : "is-theirs");
+  function add({ mine = false, who = "", text, how = "", at = Date.now() / 1000, answer = null, hidden = false }) {
+    const line = element("div", mine ? "is-mine" : "is-theirs", { hidden });
     const value = String(text ?? "");
     const words = element("div", "try-talk-words", {
       textContent: value.length > LONGEST_TEXT ? `${value.slice(0, LONGEST_TEXT)} ... (${value.length - LONGEST_TEXT} more characters)` : value,
     });
-    line.append(element("span", "try-talk-how", { textContent: [clock(at), mine ? "You" : who, how].filter(Boolean).join(" · ") }), words);
+    const meta = element("span", "try-talk-how", { textContent: clock(at) });
+    line.by = element("span", "try-talk-by", { textContent: mine ? "You" : who });
+    meta.append(" · ", line.by);
+    if (how) meta.append(element("span", "try-talk-detail", { textContent: " · " + how }));
+    line.append(meta, words);
     if (answer) {
       const reply = element("button", "try-small-button", { type: "button", textContent: "Answer" });
       reply.addEventListener("click", answer);
@@ -173,7 +178,7 @@ export function makeTalk({ id, name, placeholder = "Write a message", onSend, ex
   const submit = exclusive(async () => {
     const to = recipient;
     const typed = field.value;
-    if (!typed.trim()) {
+    if (!typed.trim() && !canSendEmpty()) {
       say("Write a message first.", "is-bad");
       field.focus();
       return;
@@ -194,12 +199,12 @@ export function makeTalk({ id, name, placeholder = "Write a message", onSend, ex
   });
 
   return {
-    element: box, field, form, out, latest, settle, jump, say, add,
+    element: box, field, form, out, latest, settle, jump, holdField, say, add,
     wait: (text) => setWaiting(out, text),
     note: (text) => append(element("div", "is-note", { textContent: text })),
     lines: () => [...log.children],
     // Where the newest words are, for telling whether they can be seen.
-    tail: () => log.lastElementChild || frame,
+    tail: () => [...log.children].reverse().find(line => !line.hidden) || frame,
     clear() {
       log.replaceChildren();
       jump();
@@ -213,7 +218,7 @@ export function makeTalk({ id, name, placeholder = "Write a message", onSend, ex
     listening(words, ends = null) {
       box.dataset.state = "listening";
       empty.textContent = words;
-      until.textContent = ends ? "until " + clock(ends) : "";
+      until.textContent = ends ? (id === "talk" ? "Inbox until " : "until ") + clock(ends) : "";
     },
     still(words = "") {
       box.dataset.state = "still";

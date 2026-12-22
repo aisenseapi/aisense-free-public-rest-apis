@@ -176,6 +176,27 @@ async function run(browser, width) {
       talk.latest?.click();
       await tick();
       ok.latest = talk.latest?.hidden === true && log.scrollHeight - log.clientHeight - log.scrollTop <= 2;
+
+      // Two different keys with the same full short name. Neither a label nor an initial can route a reply.
+      const seeded = async i => {
+        const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('label-test-' + i));
+        return btoa(String.fromCharCode(...new Uint8Array(digest))).replaceAll('+', '-').replaceAll('/', '_').slice(0, 43);
+      };
+      const left = { ...a, key: await seeded(52) }, right = { ...b, key: await seeded(143) };
+      document.getElementById('mode-auto').click();
+      receive(left, 'A shared label');
+      talk.lines().at(-1).answer.click();
+      talk.field.value = 'Only the first person';
+      receive(right, 'The same label');
+      const buttons = [...document.querySelectorAll('#talk-recipients button')].filter(button => button.textContent.includes('Saga A86'));
+      ok.collision = buttons.length === 2 && buttons.every((button, index) =>
+        button.textContent.startsWith('Saga A86 · ' + [left, right][index].key.slice(0, 8)));
+      ok.collisionWarning = document.getElementById('talk-private').textContent.includes('share a name');
+      buttons[1].click();
+      ok.collisionDraft = talk.field.value === '';
+      [...document.querySelectorAll('#talk-recipients button')].find(button => button.textContent.includes(left.key.slice(0, 8))).click();
+      ok.collisionReturn = talk.field.value === 'Only the first person';
+      talk.field.value = '';
     } catch (error) { ok['integration: ' + error.message] = false; }
     return ok;
   }));
