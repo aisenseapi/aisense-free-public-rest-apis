@@ -41,8 +41,8 @@ import { makeTalk, partyOf, sameParty, nextPeer, draftId, wordsOf, HEARD_TITLE }
 import { makePeople } from "./try-aamio-people.js?v=20261223a";
 import { makeAttachments } from "./try-aamio-attachments.js?v=20261222d";
 import { mountEmoji } from "./try-aamio-emoji.js?v=20261222b";
-import { openCamera } from "./try-aamio-camera.js?v=20261223a";
-import { initDesk, draw as drawCode } from "./try-aamio-desk.js?v=20261223a";
+import { openCamera } from "./try-aamio-camera.js?v=20261223b";
+import { initDesk, draw as drawCode } from "./try-aamio-desk.js?v=20261223b";
 import { mountPoke, parsePartner } from "./try-aamio-poke.js?v=20261222d";
 
 window.__tryAamioLoaded = true;
@@ -117,6 +117,12 @@ function inSight(element) {
   return box.bottom > top && box.bottom <= bottom + 1 && (box.top >= top - 1 || box.height > bottom - top);
 }
 
+// To a place, and not by a distance: Safari adds a distance to wherever its own scrolling has come, so two close
+// together would go too far.
+function move(by) {
+  if (Math.abs(by) > 1) window.scrollTo({ top: scrollY + by, behavior: calm.matches ? "instant" : "smooth" });
+}
+
 // Moves the page just far enough for the element to be read, down to the last one when two belong together.
 function bring(element, last = element) {
   if (!shown(element)) return;
@@ -127,7 +133,7 @@ function bring(element, last = element) {
   let by = 0;
   if (to > floor || to - from > floor - top) by = to - floor;
   else if (from < top + 8) by = from - top - 8;
-  if (Math.abs(by) > 1) window.scrollBy({ top: by, behavior: calm.matches ? "instant" : "smooth" });
+  move(by);
 }
 
 // Places where something has arrived. Someone who has seen one and scrolled away from it by hand is not pulled back.
@@ -2989,7 +2995,7 @@ function bringCard() {
   let by = 0;
   if (bottom > floor) by = Math.min(bottom - floor, top - view.top - 8);
   else if (top < view.top + 8) by = top - view.top - 8;
-  if (Math.abs(by) > 1) window.scrollBy({ top: by, behavior: calm.matches ? "instant" : "smooth" });
+  move(by);
 }
 
 // A card from a link or the camera. Nothing is sent and nothing opens until the visitor has compared the key and writes.
@@ -3040,6 +3046,12 @@ function stopScan(said = "") {
   startCamera = null;
   if (said) setText(startOut, said);
 }
+// What it says, and the button that starts it again, are on the screen together.
+function endScan(said) {
+  stopScan(said);
+  startStep("choose");
+  bring($("start-scan"), startOut);
+}
 
 // What the camera may open: a contact card, an address from Messages, or a Cardputer's poke link. Nothing else.
 function scannedCode(code) {
@@ -3074,16 +3086,18 @@ function scanCard() {
     return;
   }
   // The picture and the words under it are on the screen together, also when longer words come.
+  const bringCamera = () => bring($("start-camera"), startOut);
   const say = (text) => {
     if (startOut.textContent === text) return;
     setText(startOut, text);
-    bring($("start-camera"), startOut);
+    bringCamera();
   };
   startStep("camera");
   say("Allow the camera, then point it at the contact card on the other screen.");
   startCamera = openCamera({
     video: $("start-video"),
     onReady: () => say("Keep the card's QR code in the middle of the picture."),
+    onTurn: bringCamera,
     onCode(code) {
       const open = scannedCode(code);
       if (!open) {
@@ -3093,10 +3107,7 @@ function scanCard() {
       stopScan();
       open();
     },
-    onEnd(reason) {
-      stopScan(CAMERA_ENDED[reason]);
-      startStep("choose");
-    },
+    onEnd: (reason) => endScan(CAMERA_ENDED[reason]),
   });
 }
 
@@ -3115,10 +3126,7 @@ $("start-confirm-no").addEventListener("click", () => {
   $("start-show").focus({ preventScroll: true });
 });
 $("start-scan").addEventListener("click", () => { if (!busy) scanCard(); });
-$("start-camera-stop").addEventListener("click", () => {
-  stopScan("Camera stopped.");
-  startStep("choose");
-});
+$("start-camera-stop").addEventListener("click", () => endScan("Camera stopped."));
 
 function stopStartAudio() {
   if (!startAudio) return;
@@ -3238,10 +3246,7 @@ document.addEventListener("visibilitychange", () => {
     checkExpiry();
     syncInboxQr();
   }
-  if (document.hidden && startCamera) {
-    stopScan("Camera stopped.");
-    startStep("choose");
-  }
+  if (document.hidden && startCamera) endScan("Camera stopped.");
   if (document.hidden && startAudio) {
     stopStartAudio();
     setText(startOut, "Listening stopped when you left the page.");

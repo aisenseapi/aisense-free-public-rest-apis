@@ -1859,6 +1859,13 @@ const scenarios = {
   // The picture, the sliders, Stop and what to do next are on the screen together, on every size of it.
   async cameraFit(browser) {
     const aamio = world();
+    // On an iPhone vh is more than the screen shows while Safari's bars are there, and no browser here tells them apart.
+    const rules = fs.readFileSync(path.join(web, 'try-aamio.html'), 'utf8').match(/^.*\.try-camera.*\{.*\}$/gm);
+    assert.ok(rules.length > 10 && rules.some((rule) => rule.includes('var(--screen)')));
+    assert.deepEqual(rules.filter((rule) => /\dvh/.test(rule)), [], 'the camera is measured with the bars on the screen');
+    // Safari goes too far when two of these come close together.
+    const script = fs.readFileSync(path.join(web, 'assets/try-aamio.js'), 'utf8');
+    assert.ok(!script.includes('scrollBy('), 'the page is scrolled to a place, not by a distance');
     const pages = [];
     for (const screen of ['small', 'phone', 'side', 'computer', 'tall']) {
       const page = await device(browser, aamio, screen, '#qrcast');
@@ -1868,18 +1875,52 @@ const scenarios = {
       await page.waitForFunction(() => document.getElementById('qr-out').textContent.startsWith('Aim at'));
       await inView(page, ['#qr-view .try-camera-picture', '#qr-light', '#qr-zoom', '#qr-view output', '#qr-cancel', '#qr-out']);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), screen + ': nothing sticks out');
+      // After Stop the words and the button that starts it again are on the screen, also when the page has been moved.
+      await page.evaluate(() => scrollBy(0, 100));
       await page.click('#qr-cancel');
       await cameraIsOff(page);
-      assert.ok(await page.isHidden('#qr-view') && await page.isVisible('#qr-camera'));
+      assert.ok(await page.isHidden('#qr-view'));
+      await inView(page, ['#qr-camera', '#qr-out']);
       await page.click('#mode-auto');
       await page.click('#start-scan');
       await page.waitForFunction(() => document.getElementById('start-out').textContent.startsWith('Keep the card'));
       await inView(page, ['#start-camera .try-camera-picture', '#start-camera-stop', '#start-out']);
       await page.click('#start-camera-stop');
       await cameraIsOff(page);
+      // On its side the phone has just too little room for both, so the words are what counts.
+      await inView(page, screen === 'side' ? ['#start-out'] : ['#start-scan', '#start-out']);
       pages.push(page);
     }
     return pages;
+  },
+
+  // Turning the phone while the camera runs moves the page away under it, and the picture comes back on the screen.
+  async cameraTurn(browser) {
+    const aamio = world();
+    const page = await device(browser, aamio, 'phone', '#qrcast');
+    await phoneCamera(page, { text: '', tall: true });
+    const turn = (screen) => page.setViewportSize({ width: SCREENS[screen][0], height: SCREENS[screen][1] });
+    for (const [view, start, words, stop, parts] of [
+      ['#mode-custom', '#qr-camera', '#qr-out', '#qr-cancel', ['#qr-view .try-camera-picture', '#qr-zoom', '#qr-cancel', '#qr-out']],
+      ['#mode-auto', '#start-scan', '#start-out', '#start-camera-stop', ['#start-camera .try-camera-picture', '#start-camera-stop', '#start-out']],
+    ]) {
+      if (view === '#mode-auto') await page.click(view);
+      await page.click(start);
+      await page.waitForFunction((id) => /^(Aim at one|Keep the card)/.test(document.querySelector(id).textContent), words);
+      for (const screen of ['side', 'phone', 'side', 'phone']) {
+        await turn(screen);
+        await inView(page, parts);
+      }
+      await page.click(stop);
+      await cameraIsOff(page);
+      // With the camera off the page is left alone.
+      const place = await page.evaluate(() => { scrollTo(0, 0); return scrollY; });
+      await turn('side');
+      await turn('phone');
+      await page.waitForTimeout(700);
+      assert.equal(await page.evaluate(() => scrollY), place);
+    }
+    return [page];
   },
 
   // A refused camera leaves a way on in both views, and one that is allowed after Stop is let go at once. A code from
