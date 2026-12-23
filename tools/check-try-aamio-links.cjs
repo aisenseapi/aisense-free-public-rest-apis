@@ -363,6 +363,15 @@ async function run(browser, width) {
     const links = body.locator('a[href="/try-aamio#files"]');
     assert.equal(await links.count(), 2);
     const text = await body.innerText();
+    const start = text.indexOf('From the tab to the terminal.');
+    const end = text.indexOf('From the terminal to the tab.');
+    assert.ok(start >= 0 && end > start, 'both terminal directions are documented');
+    const offer = text.slice(start, end).replace(/\s+/g, ' ');
+    assert.match(offer, /Accept and save this file\? \[y\/N\].*type y, yes or ja and press Enter/);
+    assert.match(offer, /Skriv ja, type ja and press Enter/);
+    assert.match(offer, /To decline at either prompt, just press Enter\./);
+    assert.ok(offer.includes('--accept-if name=rapport.csv,max-bytes=16384'));
+    assert.doesNotMatch(offer, /Norwegian for yes/i);
     const key = text.indexOf('aamio whoami');
     const wait = text.indexOf('Wait for an offer', key);
     const ready = text.indexOf('your partner can find this tab now', wait);

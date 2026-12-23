@@ -133,7 +133,11 @@ aamio partner add tab FULL_PUBLIC_KEY_OF_THE_TAB
 aamio addon enable files
 aamio-files receive tab .</code></pre>
 
-<p><strong>From the tab to the terminal.</strong> Paste the public key printed by <code>aamio whoami</code> into <strong>Your partner's key</strong>. Once the terminal is listening, pick a file of up to 16 KiB and press <strong>Review file</strong>. Check the name, size and full partner key, then press <strong>Offer the file</strong>. The program shows the offer. Answer <code>ja</code>, Norwegian for yes, to save it. To accept only a file named <code>rapport.csv</code> of up to 16 KiB automatically, add <code>--accept-if name=rapport.csv,max-bytes=16384</code> to the receive command. Other offers are declined.</p>
+<p><strong>From the tab to the terminal.</strong> Paste the public key printed by <code>aamio whoami</code> into <strong>Your partner's key</strong>. Once the terminal is listening, pick a file of up to 16 KiB and press <strong>Review file</strong>. Check the name, size and full partner key, then press <strong>Offer the file</strong>.</p>
+
+<p>In the terminal, check the sender, file name and size. When you see <code>Accept and save this file? [y/N]</code>, type <code>y</code>, <code>yes</code> or <code>ja</code> and press Enter to save the file. If your version says <code>Skriv ja</code>, type <code>ja</code> and press Enter. To decline at either prompt, just press Enter.</p>
+
+<p>To accept only a file named <code>rapport.csv</code> of up to 16 KiB automatically, add <code>--accept-if name=rapport.csv,max-bytes=16384</code> to the receive command. Other offers are declined.</p>
 
 <p><strong>From the terminal to the tab.</strong> With the same keys in place, press <strong>Choose a folder</strong>, then <strong>Wait for an offer</strong> in the tab. Wait until you see "your partner can find this tab now". The tab skips earlier offers. Now run the following command in a folder containing <code>rapport.csv</code> (up to 16 KiB).</p>
 
