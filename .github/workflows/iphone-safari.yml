@@ -19,11 +19,12 @@ jobs:
     timeout-minutes: 150
     strategy:
       fail-fast: false
+      # GitHub has few of these machines, and calls a job off that has waited a quarter of an hour for one.
+      max-parallel: 1
       matrix:
         include:
           # The newest Safari, on machines that GitHub offers for Xcode 27.
           - { check: which driver, machine: xcode-27, ios: '27.2', phone: iPhone Air }
-          - { check: finger, machine: xcode-27, ios: '27.2', phone: iPhone Air }
           - { check: finger, machine: xcode-27, ios: '27.2', phone: iPhone 17e }
     env:
       PHONE: ${{ matrix.phone }}
