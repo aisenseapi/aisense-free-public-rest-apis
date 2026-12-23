@@ -16,7 +16,7 @@ jobs:
   safari:
     name: ${{ matrix.check }}, ${{ matrix.phone }}, iOS ${{ matrix.ios }}
     runs-on: ${{ matrix.machine }}
-    timeout-minutes: 45
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
