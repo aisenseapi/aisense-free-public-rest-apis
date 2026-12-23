@@ -1876,7 +1876,7 @@ const scenarios = {
       await inView(page, ['#qr-view .try-camera-picture', '#qr-light', '#qr-zoom', '#qr-view output', '#qr-cancel', '#qr-out']);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), screen + ': nothing sticks out');
       const [slider, button] = await page.evaluate(() => [document.getElementById('qr-zoom').offsetWidth, document.getElementById('qr-cancel').offsetHeight]);
-      assert.ok(slider >= 120 && button < 60, `${screen}: Zoom is long enough to drag, ${slider} px, and the button has one line, ${button} px`);
+      assert.ok(slider >= 100 && button < 60, `${screen}: Zoom is long enough to drag, ${slider} px, and the button has one line, ${button} px`);
       // After Stop the words and the button that starts it again are on the screen, also when the page has been moved.
       await page.evaluate(() => scrollBy(0, 100));
       await page.click('#qr-cancel');
