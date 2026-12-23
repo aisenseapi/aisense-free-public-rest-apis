@@ -170,7 +170,7 @@ function world() {
   return { route, inboxes, posts, log, put, storage, qr, get card() { return card; } };
 }
 
-const SCREENS = { computer: [1280, 800], phone: [390, 660], small: [320, 568], tall: [1110, 1267] };
+const SCREENS = { computer: [1280, 800], phone: [390, 660], small: [320, 568], side: [667, 331], tall: [1110, 1267] };
 
 async function device(browser, aamio, screen, hash) {
   const [width, height] = SCREENS[screen];
@@ -1860,7 +1860,7 @@ const scenarios = {
   async cameraFit(browser) {
     const aamio = world();
     const pages = [];
-    for (const screen of ['small', 'phone', 'computer', 'tall']) {
+    for (const screen of ['small', 'phone', 'side', 'computer', 'tall']) {
       const page = await device(browser, aamio, screen, '#qrcast');
       await phoneCamera(page, { stops: 2, tall: screen === 'small' || screen === 'phone' });
       await page.click('#qr-camera');
