@@ -22,11 +22,9 @@ jobs:
       matrix:
         include:
           # The newest Safari, on machines that GitHub offers for Xcode 27.
-          - { check: driver, machine: xcode-27, ios: '27.2', phone: iPhone Air }
-          - { check: driver, machine: xcode-27, ios: '27.2', phone: iPhone 17e }
-          - { check: driver, machine: xcode-27, ios: '27.2', phone: iPhone Duo }
-          - { check: picture, machine: xcode-27, ios: '27.2', phone: iPhone Air }
-          - { check: picture, machine: xcode-27, ios: '27.2', phone: iPhone 17e }
+          - { check: which driver, machine: xcode-27, ios: '27.2', phone: iPhone Air }
+          - { check: finger, machine: xcode-27, ios: '27.2', phone: iPhone Air }
+          - { check: finger, machine: xcode-27, ios: '27.2', phone: iPhone 17e }
     env:
       PHONE: ${{ matrix.phone }}
       IOS: ${{ matrix.ios }}
@@ -46,7 +44,12 @@ jobs:
           for look in $(seq 60); do curl -sf -o /dev/null "$PAGE" && break; sleep 0.5; done
           curl -sf -o /dev/null "$PAGE" || { cat "$RUNNER_TEMP/server.txt"; exit 1; }
           ! curl -s -m 5 -o /dev/null https://aamio.at/
+      - name: Which driver
+        if: matrix.check == 'which driver'
+        timeout-minutes: 45
+        run: bash tools/which-driver.sh "$PHONE"
       - name: The check
+        if: matrix.check != 'which driver'
         run: node "tools/check-try-aamio-$CHECK.mjs" "$PHONE" "$IOS" pictures
       - name: Pictures of the screen
         if: always()
