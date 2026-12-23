@@ -22,7 +22,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { machine: macos-15, ios: '18.5', first: iPhone SE (3rd generation), second: iPhone 16 Pro Max }
+          - { machine: macos-15-intel, ios: '18.5', first: iPhone SE (3rd generation), second: iPhone 16 Pro Max }
           - { machine: macos-26, ios: '26.5', first: iPhone 17, second: iPhone Air }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

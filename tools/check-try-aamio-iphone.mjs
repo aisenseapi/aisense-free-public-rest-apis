@@ -37,10 +37,11 @@ let driver = process.env.DRIVER;
 let own = null;
 let device = null;
 let session = "";
+let silent = false;
 
 async function ask(method, path, body) {
-  const answer = await fetch(driver + path, { method, headers: { "content-type": "application/json" }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(180_000) })
-    .catch((error) => { throw new Error(`the driver gave no answer to ${method} ${path}: ${error.cause?.code || error.cause?.message || error.message}`); });
+  const answer = await fetch(driver + path, { method, headers: { "content-type": "application/json" }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(path === "/session" ? 180_000 : 90_000) })
+    .catch((error) => { silent = true; throw new Error(`the driver gave no answer to ${method} ${path}: ${error.cause?.code || error.cause?.message || error.message}`); });
   const { value } = await answer.json();
   if (!answer.ok) throw new Error(`${value?.error}: ${value?.message}`.slice(0, 300));
   return value;
@@ -62,9 +63,27 @@ async function until(what, seconds, fn, ...args) {
     await pause(100);
   }
 }
+// A finger on something, until the page hears it: Safari shows a tip of its own on a new phone, and a tip takes the tap.
 async function tap(selector) {
-  const found = await go("POST", "/element", { using: "css selector", value: selector });
-  await go("POST", `/element/${Object.values(found)[0]}/click`, {});
+  const press = async (name) => {
+    await run((one) => {
+      window.heard = false;
+      document.addEventListener("click", (event) => { window.heard = Boolean(event.target.closest(one)); }, { once: true, capture: true });
+    }, name);
+    const found = await go("POST", "/element", { using: "css selector", value: name });
+    await go("POST", `/element/${Object.values(found)[0]}/click`, {});
+    for (let i = 0; i < 30; i++) {
+      if (await run(() => window.heard)) return true;
+      await pause(100);
+    }
+    return false;
+  };
+  for (let left = 4; !(await press(selector)); left--) {
+    if (!left) throw new Error("the page never heard the tap on " + selector);
+    note(`something lies over ${selector}: a tap on the heading, then once more`);
+    await press("h1");
+    await pause(1000);
+  }
 }
 // The page as the driver sees it, and the whole screen with Safari's own bars.
 async function picture(name) {
@@ -77,12 +96,20 @@ async function picture(name) {
   }
 }
 async function turn(side) {
+  const turned = () => until(side ? "the phone lies on its side" : "the phone stands", 15, (wide) => (innerWidth > innerHeight) === wide, side);
   if (process.env.DRIVER) await go("POST", "/orientation", { orientation: side ? "LANDSCAPE" : "PORTRAIT" });
   else {
-    command("open", "-a", "Simulator");
-    command("osascript", "-e", `tell application "System Events" to tell process "Simulator" to click menu item "Rotate ${side ? "Left" : "Right"}" of menu 1 of menu bar item "Device" of menu bar 1`);
+    const press = (what) => {
+      command("open", "-a", "Simulator");
+      command("osascript", "-e", `tell application "System Events" to tell process "Simulator" to ${what}`);
+    };
+    press(`click menu item "Rotate ${side ? "Left" : "Right"}" of menu 1 of menu bar item "Device" of menu bar 1`);
+    await turned().catch((error) => {
+      note(error.message + ", now with the keys");
+      press(`key code ${side ? 123 : 124} using command down`);
+    });
   }
-  await until(side ? "the phone lies on its side" : "the phone stands", 15, (wide) => (innerWidth > innerHeight) === wide, side);
+  await turned();
   await pause(1200);
 }
 
@@ -184,7 +211,14 @@ async function look(where, drawn) {
   if (drawn) await run(draw, drawn.text, drawn.square);
   await tap(where === "Auto" ? "#start-scan" : "#qr-camera");
 }
-const ready = (where) => (where === "Auto" ? until("the camera is ready", 25, starts, "start-out", "Keep the card") : until("the camera is ready", 25, starts, "qr-out", "Aim at one"));
+async function ready(where) {
+  const [id, words] = where === "Auto" ? ["start-out", "Keep the card"] : ["qr-out", "Aim at one"];
+  try {
+    await until("the camera is ready", 25, starts, id, words);
+  } catch (error) {
+    throw new Error(`${error.message}. The page says: ${await run((one) => document.getElementById(one).textContent, id)}`);
+  }
+}
 async function onScreen(where) {
   await pause(600);
   const got = await run(places, where === "Auto" ? AUTO : CUSTOM);
@@ -257,6 +291,7 @@ function driverLog() {
 
 const results = [];
 async function step(name, work) {
+  if (silent) return;
   const began = Date.now();
   try {
     const said = await work();
@@ -306,6 +341,7 @@ try {
       const { left, top, width, height } = document.getElementById("qr-zoom").getBoundingClientRect();
       return { x: Math.round(left), y: Math.round(top + height / 2), width, scroll: scrollY, looks: window.looks };
     });
+    assert.ok(before.width > 100, "the slider is there: " + before.width);
     const move = (part, duration) => ({ type: "pointerMove", duration, origin: "viewport", x: Math.round(before.x + 14 + (before.width - 28) * part), y: before.y });
     await go("POST", "/actions", { actions: [{ type: "pointer", id: "finger", parameters: { pointerType: "touch" }, actions: [
       move(0, 0), { type: "pointerDown", button: 0 }, ...[0.15, 0.3, 0.45, 0.6].map((part) => move(part, 250)), { type: "pause", duration: 600 }, { type: "pointerUp", button: 0 }] }] });
@@ -407,11 +443,11 @@ try {
 } catch (error) {
   results.push(false);
   console.log("FAIL  " + error.message.slice(0, 1800));
-  if (own) driverLog();
+  if (own && !session) driverLog();
 } finally {
-  if (session) await go("DELETE", "").catch(() => {});
+  if (session && !silent) await go("DELETE", "").catch(() => {});
   own?.kill();
-  if (device) command("xcrun", "simctl", "shutdown", device);
+  if (device) command("/bin/bash", "-c", `xcrun simctl shutdown ${device}; pkill -x Simulator; true`);
 }
 console.log(`${results.filter(Boolean).length} of ${results.length} steps passed`);
 process.exit(results.length && results.every(Boolean) ? 0 : 1);
