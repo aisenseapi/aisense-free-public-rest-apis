@@ -1911,6 +1911,24 @@ const scenarios = {
         await turn(screen);
         await inView(page, parts);
       }
+      // Safari drops every wish to scroll until the phone has turned, and a slow phone takes longer.
+      await page.evaluate(() => {
+        const [real, from] = [window.scrollTo, Date.now()];
+        window.scrollTo = (...where) => { if (Date.now() - from > 1300) real.apply(window, where); };
+        window.scrollAsBefore = () => { window.scrollTo = real; };
+      });
+      await turn('side');
+      // A thumb that slips while the phone is turned changes nothing.
+      await page.waitForTimeout(150);
+      await page.evaluate(() => dispatchEvent(new Event('touchmove')));
+      await inView(page, parts);
+      await page.evaluate(() => window.scrollAsBefore());
+      // A finger that moves the page afterwards decides.
+      await turn('phone');
+      await page.waitForTimeout(800);
+      const moved = await page.evaluate(() => { dispatchEvent(new Event('touchmove')); scrollTo(0, 0); return scrollY; });
+      await page.waitForTimeout(1200);
+      assert.equal(await page.evaluate(() => scrollY), moved, 'the page stays where the finger left it');
       await page.click(stop);
       await cameraIsOff(page);
       // With the camera off the page is left alone.
