@@ -1983,6 +1983,54 @@ const scenarios = {
     return [page];
   },
 
+  // Safari on a busy phone can fail to give a picture. The camera goes on and reads the next one, and stops with words
+  // that help only when none can be read.
+  async cameraMiss(browser) {
+    const aamio = world();
+    const { a, link, key } = await cardShown(browser, aamio, 'computer');
+    const page = await device(browser, aamio, 'phone', '#qrcast');
+    await phoneCamera(page, { text: '', tall: true });
+    await page.evaluate(() => {
+      const real = CanvasRenderingContext2D.prototype.getImageData;
+      // Of eleven pictures in a row, this many fail.
+      window.bad = 9;
+      let turn = 0;
+      CanvasRenderingContext2D.prototype.getImageData = function (...rest) {
+        if (turn++ % 11 < window.bad) {
+          window.misses++;
+          throw new DOMException('Unable to get image data from canvas', 'InvalidStateError');
+        }
+        return real.apply(this, rest);
+      };
+    });
+    for (const [view, start, box, out, stop, words] of [
+      ['#mode-custom', '#qr-camera', '#qr-view', '#qr-out', '#qr-cancel', 'The camera picture could not be read. Paste the link'],
+      ['#mode-auto', '#start-scan', '#start-camera', '#start-out', '#start-camera-stop', "The camera picture could not be read. Use the phone's camera app"],
+    ]) {
+      await page.click(view);
+      await page.evaluate(() => { window.bad = 9; window.misses = 0; });
+      await page.click(start);
+      await page.waitForFunction(() => window.misses > 20);
+      assert.ok(await page.isVisible(box), `${view}: the camera goes on`);
+      await page.click(stop);
+      await cameraIsOff(page);
+      await page.evaluate(() => { window.bad = 11; });
+      await page.click(start);
+      await page.waitForFunction(([name, text]) => document.querySelector(name).textContent.startsWith(text), [out, words], { timeout: 6000 });
+      await cameraIsOff(page);
+      assert.ok(await page.isHidden(box) && await page.isVisible(start), `${view}: the camera is off, and can be started again`);
+      await inView(page, [start, out]);
+    }
+    // A card is read from the pictures that do come.
+    await phoneCamera(page, { text: link, square: 3, tall: true });
+    await page.evaluate(() => { window.bad = 9; });
+    await page.click('#start-scan');
+    await page.waitForSelector('#start-review:visible');
+    assert.equal(await page.textContent('#start-owner'), key);
+    await cameraIsOff(page);
+    return [a, page];
+  },
+
   // The camera stops after 45 seconds, counted from the last touch of a slider. The clock runs faster here.
   async cameraTime(browser) {
     const aamio = world();
