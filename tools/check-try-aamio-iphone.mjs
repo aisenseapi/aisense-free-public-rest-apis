@@ -11,6 +11,10 @@
 //   node tools/check-try-aamio-iphone.mjs "iPhone 17" 26.5 [folder for pictures]
 //
 // PAGE is the page to try, the live one unless it is set. DRIVER is a WebDriver that already runs, without a simulator.
+//
+// Xcode 27 has no Simulator, and Safari's driver finds no phone with it. There the page does the work itself, one script
+// at a time from tools/serve-web.mjs, so PAGE has to come from that server. Safari has no camera then, and every camera is
+// a drawn one.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -18,7 +22,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { setTimeout as pause } from "node:timers/promises";
 import { contactFragment, makeDevicePacket } from "../web/assets/try-aamio-earshot.js";
-import { finish, folderOf, hasSimulator, light, note, picture as photograph, rotate, rotateByCommand, rotateByKey, show, step, turnOn } from "./iphone.mjs";
+import { command, finish, folderOf, hasSimulator, light, note, picture as photograph, rotate, rotateByCommand, rotateByKey, show, step, turnOn } from "./iphone.mjs";
 
 const PAGE = process.env.PAGE || "https://aisense.no/try-aamio";
 const [phone, version, pictures = "pictures"] = process.argv.slice(2);
@@ -41,6 +45,8 @@ let own = null;
 let device = null;
 let session = "";
 let silent = false;
+let byPage = false; // The page does the work, without a driver.
+let turns = true; // The phone can be turned here.
 
 // Each command has a connection of its own: one that has been idle may be closed at the other end.
 const send = (method, path, body) => new Promise((resolve, reject) => {
@@ -62,7 +68,39 @@ async function ask(method, path, body) {
   if (!answer.ok) throw new Error(`${value?.error}: ${value?.message}`.slice(0, 300));
   return value;
 }
-const go = (method, path, body) => ask(method, `/session/${session}${path}`, body);
+const go = async (method, path, body) => (byPage ? inPage[`${method} ${path}`]?.(body) : ask(method, `/session/${session}${path}`, body));
+
+// What a driver does, for the page that does the work itself. Each page has a number of its own.
+let number = 0;
+let address = "";
+async function openInSafari(where) {
+  for (let left = 3; ;) {
+    try {
+      return command("xcrun", "simctl", "openurl", device, where);
+    } catch (error) {
+      note("the phone did not open the address: " + error.message.slice(0, 200));
+      if (!--left) throw error;
+      await pause(10_000);
+    }
+  }
+}
+const give = (script, args = [], seconds = 120) => ask("POST", `/drive/do?page=${number}&seconds=${seconds}`, { script, args });
+const inPage = {
+  "POST /execute/async": ({ script, args }) => give(script, args),
+  "POST /url": async ({ url }) => {
+    const [page, hash = ""] = url.split("#");
+    const same = page === address;
+    address = page;
+    if (page === "about:blank") return; // The next address is loaded anew.
+    if (same) return void await give("location.hash = arguments[0]; arguments[1]();", [hash]);
+    const next = `${page}?drive=${Date.now()}${hash && "#" + hash}`;
+    // A page that is gone says so at once. One that goes to the next address never answers.
+    const gone = !number || await Promise.race([give("location.replace(arguments[0]);", [next]).catch(() => true), pause(2000)]);
+    if (gone) await openInSafari(next);
+    number = new URL(next).searchParams.get("drive");
+    await give("arguments[0]();", [], 180);
+  },
+};
 
 // Runs a function in the page and waits for its answer.
 async function run(fn, ...args) {
@@ -93,8 +131,10 @@ async function turn(side) {
   // A slow machine takes long. Asked twice, the phone would turn twice.
   const turned = () => until(side ? "the phone lies on its side" : "the phone stands", 60, (wide) => (innerWidth > innerHeight) === wide, side);
   if (process.env.DRIVER) await go("POST", "/orientation", { orientation: side ? "LANDSCAPE" : "PORTRAIT" });
-  else if (!hasSimulator()) rotateByCommand(side, device);
-  else {
+  else if (byPage) {
+    turns = false;
+    rotateByCommand(side, device);
+  } else {
     await show(device);
     rotate(side);
     await turned().catch((error) => {
@@ -103,6 +143,7 @@ async function turn(side) {
     });
   }
   await turned();
+  turns = true;
 }
 
 // ---- In the page ----
@@ -183,7 +224,11 @@ async function draw(text, square) {
       if (canvas.width !== width) Object.assign(canvas, { width, height });
       ctx.fillStyle = "#282c34";
       ctx.fillRect(0, 0, width, height);
-      if (!window.code) return;
+      if (!window.code) {
+        // Something light that is never quite still.
+        ctx.fillStyle = "#e1e4eb";
+        return ctx.fillRect(width / 2 - 60 + (Math.random() - 0.5) * 6, height / 2 - 60, 120, 120);
+      }
       const { picture, side } = window.code;
       const [x, y] = [width, height].map((all) => all / 2 - side / 2 + (Math.random() - 0.5) * 6);
       ctx.fillStyle = "#e1e4eb";
@@ -219,15 +264,17 @@ async function shown(name) {
   const seen = [];
   for (let left = 3; left; left--) {
     seen.push(await picture(name));
-    if (seen.at(-1) > EMPTY) break;
+    if (isCamera(seen.at(-1))) break;
     await pause(3000);
   }
   if (seen.length > 1) note(`${name}: how light the camera's place was: ${seen}`);
-  assert.ok(seen.at(-1) > EMPTY, `the camera picture is on the screen, and not only in the page: ${seen}`);
+  assert.ok(isCamera(seen.at(-1)), `the camera picture is on the screen, and not only in the page: ${seen}`);
 }
 
 // ---- The steps ----
+// The empty box is 17 and the cameras 44 to 130. Far more is a white page, or something of Safari's own that lies over it.
 const EMPTY = Number(process.env.EMPTY || 25);
+const isCamera = (seen) => seen > EMPTY && seen < 200;
 const VIEWS = {
   Custom: { hash: "#qrcast", tab: "#mode-custom", start: "#qr-camera", stop: "#qr-cancel", out: "#qr-out", words: "Aim at one",
     parts: ["#qr-view .try-camera-picture", "#qr-zoom", "#qr-view output", "#qr-cancel", "#qr-out"] },
@@ -322,14 +369,14 @@ async function shows(trial) {
   ];
   const look = async (name, video) => {
     let seen = await picture(name);
-    if (seen > EMPTY) return String(seen);
+    if (isCamera(seen)) return String(seen);
     const said = [`EMPTY ${seen}`];
     for (const [what, work] of tries) {
       await work(video);
       await pause(1500);
       seen = await picture(`${name}-${said.length}`);
       said.push(`${what}: ${seen}`);
-      if (seen > EMPTY) break;
+      if (isCamera(seen)) break;
     }
     return said.join(", ");
   };
@@ -362,6 +409,7 @@ async function shows(trial) {
           await until("the camera is off", 10, stopped);
           await clean();
           all.push(...seen);
+          assert.ok(!seen.some((one) => one.includes("EMPTY")), "the camera picture is on the screen, and not only in the page: " + seen.join("; "));
           return seen.join("; ");
         });
       }
@@ -372,6 +420,12 @@ async function shows(trial) {
 
 // Safari's driver first, while the machine is idle.
 async function start() {
+  if (!hasSimulator()) {
+    device = await turnOn(phone, version);
+    driver = new URL(PAGE).origin;
+    byPage = true;
+    return;
+  }
   own = spawn("safaridriver", ["-p", "4455"], { stdio: "inherit" });
   own.on("error", (error) => note("the driver: " + error.message));
   driver = "http://127.0.0.1:4455";
@@ -398,15 +452,20 @@ async function openSafari() {
     }
   }
 }
-const trial = (name, work) => (silent ? note("left out, since the driver is silent: " + name) : step(name, work, (number) => picture("fail-" + number)));
+const trial = (name, work, possible = true) => {
+  if (silent || !possible) return note(`left out, since ${silent ? "the driver is silent" : "the phone cannot be turned here"}: ${name}`);
+  return step(name, work, (number) => picture("fail-" + number));
+};
 try {
   if (!driver) await start();
-  await openSafari();
+  if (byPage) note(`${phone}: the page does the work, and every camera is a drawn one`);
+  else await openSafari();
   await go("POST", "/timeouts", { script: 120_000, pageLoad: 180_000 });
 
   // Both views on one visit, since a slow machine takes long to load a page.
   await trial("the page starts", async () => {
     await visit("#qrcast");
+    if (byPage) await run(draw, "", 2.5);
     return run(() => [navigator.userAgent.match(/Version\/[\d.]+/)?.[0], `${innerWidth}x${innerHeight}`, "safe: " + isSecureContext].join(", "));
   });
   if (process.env.ONLY === "picture") {
@@ -415,7 +474,7 @@ try {
   }
   for (const where of ["Custom", "Auto"]) {
     const { tab, start, stop, out } = VIEWS[where];
-    await trial(`${where} with Safari's own test camera, everything on the screen`, async () => {
+    await trial(`${where} with ${byPage ? "a drawn camera" : "Safari's own test camera"}, everything on the screen`, async () => {
       await press(tab);
       await press(start);
       await ready(where);
@@ -447,7 +506,7 @@ try {
         const said = await onScreen(where);
         await (side ? picture : shown)(where.toLowerCase() + (side ? "-side" : "-again"));
         return `${said}, camera ${before} and ${await run(() => window.last.video.join("x"))}`;
-      });
+      }, turns);
     }
     if (where === "Custom") await trial("Zoom: the number, the picture and what is read", async () => {
       await run(() => {
@@ -523,7 +582,7 @@ try {
       await reading();
       await run((text) => window.hold(text), card());
       return reads("the card is read");
-    });
+    }, turns);
   }
   await trial("a camera that is refused", async () => {
     await go("POST", "/apple/permissions", { permissions: { getUserMedia: false } });

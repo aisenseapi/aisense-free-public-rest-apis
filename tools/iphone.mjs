@@ -11,7 +11,8 @@ export const note = (words) => console.log(`${String(Math.round((Date.now() - be
 
 const busy = () => {
   try {
-    return command("ps", "-Arco", "pcpu,comm").trim().split("\n").slice(1, 9).map((line) => line.trim().replace(/ +/, " % ")).join(", ");
+    const free = command("memory_pressure", "-Q").match(/free percentage: *(\d+)/)?.[1];
+    return command("ps", "-Arco", "pcpu,comm").trim().split("\n").slice(1, 9).map((line) => line.trim().replace(/ +/, " % ")).join(", ") + `. Memory: ${free} % free`;
   } catch { return "not known"; }
 };
 // Waits until the machine has time to spare: after its start a new phone keeps every processor busy for minutes.
@@ -41,7 +42,7 @@ export async function turnOn(phone, version) {
   if (found.state === "Booted") return found.udid;
   command("xcrun", "simctl", "bootstatus", found.udid, "-b");
   note("the phone is on");
-  await settle();
+  await settle(hasSimulator() ? 240 : 900); // iOS 27 has far more to do after its first start.
   command("xcrun", "simctl", "launch", found.udid, "com.apple.mobilesafari");
   await pause(15_000);
   command("xcrun", "simctl", "terminate", found.udid, "com.apple.mobilesafari");
@@ -66,9 +67,9 @@ export async function show(device) {
 const simulator = (what) => command("osascript", "-e", `tell application "System Events" to tell process "Simulator" to ${what}`);
 export const rotate = (side) => simulator(`click menu item "Rotate ${side ? "Left" : "Right"}" of menu 1 of menu bar item "Device" of menu bar 1`);
 export const rotateByKey = (side) => simulator(`key code ${side ? 123 : 124} using command down`);
-// Xcode 27 has no Simulator, and a command that turns the phone instead.
+// Xcode 27 has no Simulator, and a command that turns the phone instead. It must not take ten minutes to say no.
 export const hasSimulator = () => existsSync(command("xcode-select", "-p").trim() + "/Applications/Simulator.app");
-export const rotateByCommand = (side, device) => command("xcrun", "devicectl", "device", "orientation", "set", "--device", device, side ? "landscapeLeft" : "portrait");
+export const rotateByCommand = (side, device) => execFileSync("xcrun", ["devicectl", "device", "orientation", "set", "--device", device, side ? "landscapeLeft" : "portrait"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 120_000 });
 
 export const folderOf = (pictures, phone) => {
   const folder = `${pictures}/${(phone || "browser").toLowerCase().replaceAll(/[^a-z0-9]+/g, "-").replace(/-$/, "")}`;

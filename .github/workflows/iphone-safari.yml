@@ -19,18 +19,19 @@ jobs:
     timeout-minutes: 150
     strategy:
       fail-fast: false
-      # GitHub has few of these machines, and calls a job off that has waited a quarter of an hour for one.
-      max-parallel: 1
       matrix:
         include:
-          # The newest Safari, on machines that GitHub offers for Xcode 27.
-          - { check: which driver, machine: xcode-27, ios: '27.2', phone: iPhone Air }
+          # The newest Safari. Its machines come with Xcode 27, where Safari's driver finds no phone, so the page does the
+          # work itself. They are few and small: a job that has waited a quarter of an hour for one is called off.
+          - { check: page, machine: xcode-27, ios: '27.2', phone: iPhone Air }
     env:
       PHONE: ${{ matrix.phone }}
       IOS: ${{ matrix.ios }}
       CHECK: ${{ matrix.check == 'finger' && 'finger' || 'iphone' }}
-      ONLY: ${{ startsWith(matrix.check, 'picture') && 'picture' || '' }}
       PAGE: http://localhost:8461/try-aamio
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,18 +45,32 @@ jobs:
           for look in $(seq 60); do curl -sf -o /dev/null "$PAGE" && break; sleep 0.5; done
           curl -sf -o /dev/null "$PAGE" || { cat "$RUNNER_TEMP/server.txt"; exit 1; }
           ! curl -s -m 5 -o /dev/null https://aamio.at/
-      - name: Which driver
-        if: matrix.check == 'which driver'
-        timeout-minutes: 140
-        run: bash tools/which-driver.sh "$PHONE"
+          mkdir -p pictures/log outside/log
       - name: The check
-        if: matrix.check != 'which driver'
-        run: node "tools/check-try-aamio-$CHECK.mjs" "$PHONE" "$IOS" pictures
+        timeout-minutes: 80
+        run: node "tools/check-try-aamio-$CHECK.mjs" "$PHONE" "$IOS" pictures 2>&1 | tee pictures/log/check.txt
+      # What a machine has sent is safe when it is lost later on.
       - name: Pictures of the screen
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.check }}, ${{ matrix.phone }}, iOS ${{ matrix.ios }}
           path: pictures
+          retention-days: 7
+          if-no-files-found: ignore
+      # Safari 27 shows a video only while it is inside the screen, so there the camera is started outside it as well.
+      - name: The camera starts outside the screen
+        if: ${{ !cancelled() && matrix.check == 'page' }}
+        timeout-minutes: 50
+        env:
+          ONLY: picture
+          ROUNDS: 1
+        run: node tools/check-try-aamio-iphone.mjs "$PHONE" "$IOS" outside 2>&1 | tee outside/log/check.txt
+      - name: Pictures of that
+        if: ${{ always() && matrix.check == 'page' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: outside, ${{ matrix.phone }}, iOS ${{ matrix.ios }}
+          path: outside
           retention-days: 7
           if-no-files-found: ignore

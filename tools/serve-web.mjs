@@ -5,6 +5,9 @@
 // repeats it. ?camera=drawn: the page also gets a drawn camera in place of the browser's own, with a mark that moves.
 // With either, the page lets a camera be on for fifteen minutes and not 45 seconds.
 //
+// ?drive=<number> on a page: the page asks this server what to do, does it and tells the answer. It is for a check on a
+// phone that Safari's own driver does not find. The check sends its script to /drive/do?page=<number>.
+//
 //   node tools/serve-web.mjs 8461
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -68,6 +71,64 @@ function tell() {
   };
 }
 
+async function driven() {
+  const page = new URLSearchParams(location.search).get("drive");
+  const tell = (path, body) => fetch(`/drive/${path}&page=${page}`, { method: "POST", body });
+  if (document.readyState !== "complete") await new Promise((done) => addEventListener("load", done, { once: true }));
+  for (let first = 1; ;) {
+    try {
+      const work = await tell("next?first=" + first);
+      first = 0;
+      if (work.status !== 200) continue;
+      const { id, script, args } = await work.json();
+      const answer = await new Promise((done) => new Function(script).apply(null, [...args, (value) => done({ value })])).catch((error) => ({ error: String(error) }));
+      await tell("done?id=" + id, JSON.stringify(answer));
+    } catch {
+      await new Promise((done) => setTimeout(done, 300));
+    }
+  }
+}
+
+// One piece of work at a time goes to a page, and its answer goes back in the words a WebDriver uses.
+const pages = new Map();
+const asked = new Map();
+let count = 0;
+function drive(what, { searchParams: said }, words, response) {
+  const number = said.get("page");
+  const page = pages.get(number) || { starts: 0, work: [], idle: null };
+  pages.set(number, page);
+  const give = (to, value, status = 200) => to.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(value));
+  const answer = (id, { value = null, error }) => {
+    const to = asked.get(id);
+    asked.delete(id);
+    if (to) give(to, { value: error ? { error: "page", message: error } : value }, error ? 500 : 200);
+  };
+  const again = { error: `Safari loaded page ${number} again by itself` };
+  if (what === "do") {
+    const id = String(++count);
+    asked.set(id, response);
+    if (page.starts > 1) return answer(id, again);
+    page.work.push({ ...JSON.parse(words), id });
+    page.last = id;
+    const seconds = Number(said.get("seconds")) || 120;
+    setTimeout(answer, seconds * 1000, id, { error: `no answer from page ${number} in ${seconds} seconds` });
+  } else if (what === "next") {
+    page.idle = response;
+    if (said.get("first") === "1" && ++page.starts > 1) {
+      page.work = [];
+      answer(page.last, again);
+    }
+    setTimeout(() => { if (page.idle === response) { page.idle = null; response.writeHead(204).end(); } }, 20_000);
+  } else {
+    answer(said.get("id"), JSON.parse(words));
+    response.writeHead(204).end();
+  }
+  if (page.idle && page.work.length) {
+    give(page.idle, page.work.shift());
+    page.idle = null;
+  }
+}
+
 createServer(async (request, response) => {
   const url = new URL(request.url, "http://localhost");
   const path = normalize(decodeURIComponent(url.pathname)).replaceAll("\\", "/");
@@ -78,13 +139,19 @@ createServer(async (request, response) => {
     said.push(words.slice(0, 600));
     return void response.writeHead(204).end();
   }
+  if (request.method === "POST" && /^\/drive\/(do|next|done)$/.test(path)) {
+    let words = "";
+    for await (const part of request.setEncoding("utf8")) words += part;
+    return void drive(path.slice(7), url, words, response);
+  }
   const file = root + (extname(path) ? path : path + ".html");
   const camera = url.searchParams.get("camera");
+  const scripts = [...(camera ? [patient] : []), ...(camera === "drawn" ? [drawn] : []), ...(camera ? [tell] : []), ...(url.searchParams.has("drive") ? [driven] : [])];
   try {
     if (path.includes("..")) throw new Error("outside");
     let body = await readFile(file);
-    if (camera && file.endsWith(".html")) {
-      const script = (camera === "drawn" ? [patient, drawn, tell] : [patient, tell]).map((one) => `(${one})();`).join("\n");
+    if (scripts.length && file.endsWith(".html")) {
+      const script = scripts.map((one) => `(${one})();`).join("\n");
       body = body.toString().replace("<head>", () => `<head>\n<script>\n${script}\n</script>`);
     }
     response.writeHead(200, { "content-type": TYPES[extname(file)] || "application/octet-stream" }).end(body);
