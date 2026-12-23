@@ -76,8 +76,9 @@ export function smaller(file) {
   command("sips", "-s", "format", "jpeg", "-s", "formatOptions", "60", "-Z", "1200", file, "--out", file.replace(/png$/, "jpg"));
   command("rm", file);
 }
-// How light the camera's place on a standing phone is, from 0 to 255. The empty box is 17, and any camera picture is more.
-export function light(file) {
+// A part of the camera's place on a standing phone, from a picture of its screen: how light each dot is, 0 to 255. The part
+// is told in shares of the screen, from the left and the top. This one is clear of Safari's own tip.
+export function cameraPlace(file, [left, top, right, bottom] = [0.12, 0.33, 0.6, 0.5]) {
   const png = readFileSync(file);
   const parts = [];
   let width, height, step, bytes;
@@ -95,21 +96,26 @@ export function light(file) {
   const raw = inflateSync(Buffer.concat(parts));
   const line = width * step;
   let above = Buffer.alloc(line);
-  let sum = 0, count = 0;
-  for (let y = 0; y < Math.round(height * 0.5); y++) {
+  const dots = [];
+  for (let y = 0; y < Math.round(height * bottom); y++) {
     const how = raw[y * (line + 1)];
     const row = raw.subarray(y * (line + 1) + 1, (y + 1) * (line + 1));
     for (let x = 0; x < line; x++) {
-      const [left, up, corner] = [x < step ? 0 : row[x - step], above[x], x < step ? 0 : above[x - step]];
-      const [a, b, c] = [Math.abs(up - corner), Math.abs(left - corner), Math.abs(left + up - 2 * corner)];
-      row[x] += [0, left, up, (left + up) >> 1, a <= b && a <= c ? left : b <= c ? up : corner][how];
+      const [before, up, corner] = [x < step ? 0 : row[x - step], above[x], x < step ? 0 : above[x - step]];
+      const [a, b, c] = [Math.abs(up - corner), Math.abs(before - corner), Math.abs(before + up - 2 * corner)];
+      row[x] += [0, before, up, (before + up) >> 1, a <= b && a <= c ? before : b <= c ? up : corner][how];
     }
     above = row;
-    if (y < height * 0.33) continue;
-    for (let x = Math.round(width * 0.12); x < width * 0.6; x++, count++) sum += row[x * step + bytes];
+    if (y < height * top) continue;
+    for (let x = Math.round(width * left); x < width * right; x++) dots.push(row[x * step + bytes]);
   }
-  return Math.round(sum / count);
+  return Buffer.from(dots);
 }
+// The empty box is 17, and any camera picture is lighter.
+export const light = (file) => {
+  const dots = cameraPlace(file);
+  return Math.round(dots.reduce((sum, one) => sum + one, 0) / dots.length);
+};
 
 // The whole screen with Safari's own bars. It says how light the camera's place is.
 export function picture(device, file) {

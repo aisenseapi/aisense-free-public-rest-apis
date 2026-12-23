@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { command, finish, folderOf, note, picture, rotate, show, smaller, step, turnOn } from "./iphone.mjs";
+import { cameraPlace, command, finish, folderOf, note, picture, rotate, show, smaller, step, turnOn } from "./iphone.mjs";
 
 const PAGE = process.env.PAGE || "http://localhost:8461/try-aamio";
 const [phone, version, pictures = "pictures"] = process.argv.slice(2);
@@ -152,22 +152,25 @@ async function open(view) {
 }
 const on = async () => { if (!find(see(), Custom.ready)) await open(Custom); };
 const said = () => `Safari asked the person ${asked} time${asked === 1 ? "" : "s"}, and ${told("the camera is given").at(-1)}`;
-// Two pictures of a camera that is on are never the same, and nothing else on the screen moves for long. So two in a row
-// that differ show that it is on, and two that are the same show that it is off.
-async function twoPictures(same, seconds) {
-  const look = () => { take(); return readFileSync(shot); };
+// Two pictures of a camera that is on are never the same. On a standing phone only the camera's own place counts, since
+// Safari has things that move as well. It has to change twice in a row: the page itself may still be on its way there.
+const MIDDLE = [0.1, 0.31, 0.82, 0.57];
+async function changes(wanted, times, seconds) {
+  const look = () => { take(); return wanted && screen.width < screen.height ? cameraPlace(shot, MIDDLE) : readFileSync(shot); };
   let last = look();
+  let row = 0;
   const end = Date.now() + seconds * 1000;
-  for (let left = 6; left > 0 || Date.now() < end; left--) {
+  for (let left = 8; left > 0 || Date.now() < end; left--) {
     await pause(1000);
     const next = look();
-    if (last.equals(next) === same) return true;
+    row = last.equals(next) === wanted ? 0 : row + 1;
+    if (row === times) return true;
     last = next;
   }
   return false;
 }
-const moves = () => twoPictures(false, 15);
-const rests = () => twoPictures(true, 20);
+const moves = () => changes(true, 2, 15);
+const rests = () => changes(false, 1, 20);
 // Drags Zoom from where its round handle stands to this part of its length. The number follows, and the page stays.
 const NUMBER = /^\d[.,]?\dx$/i;
 const valueOf = (line) => Number(line.words.replace(/\D/g, "")) / 10;
