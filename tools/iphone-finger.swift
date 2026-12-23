@@ -53,7 +53,7 @@ case "drag":
   mouse(.mouseMoved, from)
   usleep(200_000)
   mouse(.leftMouseDown, from)
-  usleep(80_000)
+  usleep(40_000)
   for i in 0..<steps {
     let part = Double(i + 1) / Double(steps)
     mouse(.leftMouseDragged, CGPoint(x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part))

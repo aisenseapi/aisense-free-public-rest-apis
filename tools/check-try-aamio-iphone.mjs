@@ -87,7 +87,8 @@ async function picture(name) {
   else writeFileSync(png, Buffer.from(await go("GET", "/screenshot"), "base64"));
 }
 async function turn(side) {
-  const turned = () => until(side ? "the phone lies on its side" : "the phone stands", 15, (wide) => (innerWidth > innerHeight) === wide, side);
+  // A slow machine takes long. Asked twice, the phone would turn twice.
+  const turned = () => until(side ? "the phone lies on its side" : "the phone stands", 60, (wide) => (innerWidth > innerHeight) === wide, side);
   if (process.env.DRIVER) await go("POST", "/orientation", { orientation: side ? "LANDSCAPE" : "PORTRAIT" });
   else {
     await show(device);
@@ -98,7 +99,6 @@ async function turn(side) {
     });
   }
   await turned();
-  await pause(1200);
 }
 
 // ---- In the page ----
@@ -131,7 +131,7 @@ function watch() {
 // The drawn camera. The picture stands when the phone stands, and a hand is never quite still.
 async function draw(text, square) {
   const { encode } = await import("/assets/aamio/qrcode-qrcast-0.5.0/symbol.js");
-  window.hold = (value) => {
+  window.hold = async (value) => {
     const rows = encode(value).rows();
     const code = Object.assign(document.createElement("canvas"), { width: rows.length * 8, height: rows.length * 8 });
     const pen = code.getContext("2d");
@@ -139,10 +139,14 @@ async function draw(text, square) {
     pen.fillRect(0, 0, code.width, code.height);
     pen.fillStyle = "#181a1e";
     rows.forEach((row, y) => row.forEach((dark, x) => { if (dark) pen.fillRect(x * 8, y * 8, 8, 8); }));
-    window.code = { picture: code, side: rows.length * square };
+    // An image, since Safari may empty a canvas that is painted once.
+    const picture = new Image();
+    picture.src = code.toDataURL();
+    await picture.decode();
+    window.code = { picture, side: rows.length * square };
   };
   window.code = null;
-  if (text) window.hold(text);
+  if (text) await window.hold(text);
   navigator.mediaDevices.getUserMedia = async () => {
     const canvas = document.body.appendChild(document.createElement("canvas"));
     canvas.style.cssText = "position:fixed;top:0;left:0;width:1px;height:1px;opacity:.01;pointer-events:none";
@@ -215,9 +219,15 @@ async function ready(where) {
   }
   await reading();
 }
+// The page scrolls by itself, for some seconds on a slow machine. Then all of it is there and stays.
 async function onScreen(where, parts = VIEWS[where].parts) {
-  await pause(1500);
-  const got = await run(places, parts);
+  let got;
+  for (let left = 12, quiet = 0; left && quiet < 3; left--) {
+    await pause(700);
+    const before = got?.picture;
+    got = await run(places, parts);
+    quiet = !got.outside.length && got.picture === before ? quiet + 1 : 0;
+  }
   assert.deepEqual(got.outside, [], `${where}, all on the screen: ${JSON.stringify(got)}`);
   assert.ok(got.sideways <= 0, `${where}, nothing sticks out: ${got.sideways} px`);
   return `${got.seen}, header to ${got.header}, ${got.picture}`;
@@ -353,16 +363,16 @@ try {
       return said;
     });
   }
-  await trial("turned under way, then a small card", async () => {
-    await open("Auto", { text: "", square: 2.5 });
-    await ready("Auto");
-    await turn(true);
-    await reading();
-    await run((text) => window.hold(text), card());
-    const said = await reads("the card is read");
-    await turn(false);
-    return said;
-  });
+  for (const side of [true, false]) {
+    await trial(`${side ? "laid on its side" : "stood up"} under way, then a small card`, async () => {
+      await open("Auto", { text: "", square: 2.5 });
+      await ready("Auto");
+      await turn(side);
+      await reading();
+      await run((text) => window.hold(text), card());
+      return reads("the card is read");
+    });
+  }
   await trial("a camera that is refused", async () => {
     await go("POST", "/apple/permissions", { permissions: { getUserMedia: false } });
     await open("Auto");
