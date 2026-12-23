@@ -18,7 +18,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { setTimeout as pause } from "node:timers/promises";
 import { contactFragment, makeDevicePacket } from "../web/assets/try-aamio-earshot.js";
-import { finish, folderOf, light, note, picture as photograph, rotate, rotateByKey, show, step, turnOn } from "./iphone.mjs";
+import { finish, folderOf, hasSimulator, light, note, picture as photograph, rotate, rotateByCommand, rotateByKey, show, step, turnOn } from "./iphone.mjs";
 
 const PAGE = process.env.PAGE || "https://aisense.no/try-aamio";
 const [phone, version, pictures = "pictures"] = process.argv.slice(2);
@@ -93,6 +93,7 @@ async function turn(side) {
   // A slow machine takes long. Asked twice, the phone would turn twice.
   const turned = () => until(side ? "the phone lies on its side" : "the phone stands", 60, (wide) => (innerWidth > innerHeight) === wide, side);
   if (process.env.DRIVER) await go("POST", "/orientation", { orientation: side ? "LANDSCAPE" : "PORTRAIT" });
+  else if (!hasSimulator()) rotateByCommand(side, device);
   else {
     await show(device);
     rotate(side);
