@@ -3,7 +3,8 @@
 // computer: the menu must close, the page must not load again, and the place must come into view below the header
 // with nothing over it. Then Shortcuts, which has no page of its own: its word opens the menu on a phone and a computer,
 // and its links open their pages. Then the keyboard path, and that each fragment a menu link names exists once on its
-// page. Serves web/ (or the folder in MENU_WEB) and nothing else: no request leaves the machine.
+// page. On phones also that the header fits, and that the open menu ends on the screen with every level open.
+// Serves web/ (or the folder in MENU_WEB) and nothing else: no request leaves the machine.
 'use strict';
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -108,6 +109,22 @@ async function followSamePageLinks(page, device, pathname) {
   return same.length;
 }
 
+// The header is no wider than the phone, and the menu with every level open ends on the screen and scrolls to its last link.
+async function fits(page, device) {
+  const { width } = device.options.viewport;
+  await page.goto(origin + '/');
+  assert.equal(await page.evaluate(() => innerWidth), width, `${device.name}: the header makes the page wider than the screen`);
+  await page.click('.site-menu-button');
+  const [bottom, last, height] = await page.evaluate(() => {
+    const menu = document.querySelector('.site-menu-links');
+    for (const level of menu.querySelectorAll('.nav-sub-toggle')) level.checked = true;
+    menu.scrollTop = menu.scrollHeight;
+    const links = [...menu.querySelectorAll('a')].filter((link) => link.getClientRects().length);
+    return [menu.getBoundingClientRect().bottom, links.at(-1).getBoundingClientRect().bottom, innerHeight];
+  });
+  assert.ok(bottom <= height && last <= bottom, `${device.name}: the menu ends at ${bottom} and its last link at ${last} of ${height}`);
+}
+
 // The word Shortcuts opens its list and loads nothing. A link in the list opens its page, and on a computer a click
 // elsewhere closes the list.
 async function shortcutsWord(page, device) {
@@ -150,6 +167,9 @@ async function keyboard(page, device) {
 
 (async () => {
   const pages = fragments();
+  // On an iPhone vh is more than the screen shows while Safari's bars are there, and no browser here tells them apart.
+  const heights = fs.readFileSync(path.join(root, 'assets/aisense.css'), 'utf8').match(/max-height: calc\(100d?vh - 90px\);/g);
+  assert.deepEqual(heights?.map((rule) => rule.includes('dvh')), [false, true, false, true], 'the menu is measured with what the phone shows now');
   const browser = await chromium.launch({ executablePath: process.env.BROWSER_BIN || undefined, headless: true });
   let followed = 0;
   try {
@@ -163,6 +183,7 @@ async function keyboard(page, device) {
       let here = 0;
       for (const pathname of pages) here += await followSamePageLinks(page, device, pathname);
       followed += here;
+      if (device.panel) await fits(page, device);
       await shortcutsWord(page, device);
       if (!device.panel) await keyboard(page, device);
       assert.deepEqual(errors, [], `${device.name}: no page errors`);

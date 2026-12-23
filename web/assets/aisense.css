@@ -1338,7 +1338,7 @@ td code { white-space: nowrap; }
 
   .site-menu-links { display: none; }
 
-  /* Tall enough for every level opened at once; the panel scrolls inside. */
+  /* Tall enough for every level opened at once; the panel scrolls inside. vh alone ends it below Safari's own bar. */
   .site-menu-toggle:checked ~ .site-menu-links {
     display: flex;
     flex-direction: column;
@@ -1425,6 +1425,12 @@ td code { white-space: nowrap; }
   .nav-panel-label { padding: 0 12px; }
   .nav-panel-foot { margin: 2px 0 0; }
   .nav-panel-foot a { display: block; padding: 10px 12px; color: var(--blue); font-weight: 600; }
+}
+
+/* The narrowest phones, also an iPhone SE set to larger text: the header has room without making the page wider. */
+@media (max-width: 343px) {
+  .site-nav { gap: 10px; padding-right: 10px; }
+  .site-menu-button { gap: 7px; padding-inline: 10px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

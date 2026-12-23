@@ -374,7 +374,7 @@ export function initDesk({ client, exclusive, describe, setText, talkBox, arrive
       onEnd(reason) {
         if (reason === "time") stopCamera("Camera time is up. Scan again or paste the link or both codes.");
         else if (reason === "start") paste("Could not start the camera. Check permission or paste the link or both codes.");
-        else paste("Could not read this frame. Paste the link or both codes instead.");
+        else paste("The camera picture could not be read. Paste the link or both codes instead.");
       },
     });
   }
