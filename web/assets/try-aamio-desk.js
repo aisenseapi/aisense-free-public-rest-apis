@@ -5,7 +5,7 @@ import { hashPrefix, isKey, scopeAddress, verify } from "aamio";
 import { makeCard, readCard, checkCard, PROOF_PREFIX, randomScopeKey } from "./try-aamio-earshot.js?v=20261222f";
 import { encode } from "./aamio/qrcode-qrcast-0.5.0/symbol.js";
 import { wordsOf } from "./try-aamio-talk.js?v=20261222d";
-import { openCamera } from "./try-aamio-camera.js?v=20261223a";
+import { openCamera } from "./try-aamio-camera.js?v=20261223b";
 
 const ADDRESS = /^[a-z2-7]{20}$/;
 const LIMIT = 8;
@@ -365,6 +365,7 @@ export function initDesk({ client, exclusive, describe, setText, talkBox, arrive
         aim("Aim at one QR code at a time. Zoom in on a small one" + (withLight ? ", and turn Light down if the screen glares." : "."));
       },
       onCode: seen,
+      onTurn: () => bring($("qr-scan")),
       onEnd(reason) {
         if (reason === "time") stopCamera("Camera time is up. Scan again or paste the link or both codes.");
         else if (reason === "start") paste("Could not start the camera. Check permission or paste the link or both codes.");

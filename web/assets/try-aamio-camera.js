@@ -42,9 +42,10 @@ export function readPart(part, turn) {
 }
 
 // Opens the camera and reads until stop(). onCode gets every code that is read, onReady is told whether there is light
-// to turn, and onEnd says why the camera stopped by itself: "start", "picture" or "time". zoom and light are the two
-// sliders, each in its own label.
-export function openCamera({ video, zoom = null, light = null, onReady, onCode, onEnd }) {
+// to turn, and onEnd says why the camera stopped by itself: "start", "picture" or "time". onTurn comes when the phone
+// has been turned, since the page then moves away under the picture. zoom and light are the two sliders, each in its own
+// label.
+export function openCamera({ video, zoom = null, light = null, onReady, onCode, onEnd, onTurn }) {
   const box = video.parentElement;
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
@@ -165,6 +166,10 @@ export function openCamera({ video, zoom = null, light = null, onReady, onCode, 
     light.closest("label").hidden = true;
     light.addEventListener("input", () => { shine(light.valueAsNumber); wait(); }, { signal: open.signal });
   }
+  // The browser moves the page itself while the phone turns, so this waits until that is over.
+  matchMedia("(orientation: portrait)").addEventListener("change", () => {
+    setTimeout(() => { if (running()) onTurn(); }, 500);
+  }, { signal: open.signal });
   wait();
   (async () => {
     try {
