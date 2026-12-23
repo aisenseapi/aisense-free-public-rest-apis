@@ -139,17 +139,29 @@ function keep(element, close) {
   if (above) move(end() - from, true);
 }
 
+// Safari drops a wish to scroll while it fits the page to its own bars, and says nothing. So the way is measured and
+// asked for again while the page has not moved at all, for ten seconds or until someone moves or presses something.
+let again = 0;
+function seek(way, tries = 20) {
+  clearTimeout(again);
+  const by = way();
+  const stood = scrollY;
+  move(by);
+  if (Math.abs(by) > 1 && tries) again = setTimeout(() => { if (Math.abs(scrollY - stood) < 2) seek(way, tries - 1); }, 500);
+}
+addEventListener("pointerdown", () => clearTimeout(again), { capture: true, passive: true });
+
 // Moves the page just far enough for the element to be read, down to the last one when two belong together.
 function bring(element, last = element) {
-  if (!shown(element)) return;
-  const from = element.getBoundingClientRect().top;
-  const to = last.getBoundingClientRect().bottom;
-  const { top, bottom } = readable();
-  const floor = bottom - 12 - $("try-notices").offsetHeight;
-  let by = 0;
-  if (to > floor || to - from > floor - top) by = to - floor;
-  else if (from < top + 8) by = from - top - 8;
-  move(by);
+  if (shown(element)) seek(() => {
+    if (!shown(element)) return 0;
+    const from = element.getBoundingClientRect().top;
+    const to = last.getBoundingClientRect().bottom;
+    const { top, bottom } = readable();
+    const floor = bottom - 12 - $("try-notices").offsetHeight;
+    if (to > floor || to - from > floor - top) return to - floor;
+    return from < top + 8 ? from - top - 8 : 0;
+  });
 }
 
 // Places where something has arrived. Someone who has seen one and scrolled away from it by hand is not pulled back.
@@ -157,7 +169,10 @@ const places = new Map();
 let touchedAt = -1e4;
 let scrolledAt = -1e4;
 let byHand = false;
-const touched = () => { touchedAt = performance.now(); };
+const touched = () => {
+  touchedAt = performance.now();
+  clearTimeout(again);
+};
 addEventListener("wheel", touched, { passive: true });
 addEventListener("touchmove", touched, { passive: true });
 addEventListener("keydown", (event) => {
@@ -3003,15 +3018,16 @@ async function showCard({ share = false, renew = false } = {}) {
 // The code and the key are what the other person needs, so both come into sight, the code first. The buttons below
 // them may stay under the edge of a small phone.
 function bringCard() {
-  const boxes = [$("start-qr"), $("start-key")].map((part) => part.getBoundingClientRect());
-  const top = Math.min(...boxes.map((box) => box.top));
-  const bottom = Math.max(...boxes.map((box) => box.bottom));
-  const view = readable();
-  const floor = view.bottom - 12 - $("try-notices").offsetHeight;
-  let by = 0;
-  if (bottom > floor) by = Math.min(bottom - floor, top - view.top - 8);
-  else if (top < view.top + 8) by = top - view.top - 8;
-  move(by);
+  seek(() => {
+    if (!shown($("start-qr"))) return 0;
+    const boxes = [$("start-qr"), $("start-key")].map((part) => part.getBoundingClientRect());
+    const top = Math.min(...boxes.map((box) => box.top));
+    const bottom = Math.max(...boxes.map((box) => box.bottom));
+    const view = readable();
+    const floor = view.bottom - 12 - $("try-notices").offsetHeight;
+    if (bottom > floor) return Math.min(bottom - floor, top - view.top - 8);
+    return top < view.top + 8 ? top - view.top - 8 : 0;
+  });
 }
 
 // A card from a link or the camera. Nothing is sent and nothing opens until the visitor has compared the key and writes.
