@@ -120,9 +120,10 @@ function watch() {
       window.last = { ctx: this, video: [source.videoWidth, source.videoHeight], part: rest.slice(0, 4).map(Math.round) };
     }
   };
-  const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
-  navigator.mediaDevices.getUserMedia = async (wanted) => {
-    const stream = await real(wanted);
+  // The prototype, since Safari may throw away navigator.mediaDevices while nobody holds it, with what was put on it.
+  const real = MediaDevices.prototype.getUserMedia;
+  MediaDevices.prototype.getUserMedia = async function (wanted) {
+    const stream = await real.call(this, wanted);
     const track = window.track = stream.getVideoTracks()[0];
     const change = track.applyConstraints.bind(track);
     track.applyConstraints = (...what) => { window.changes++; return change(...what); };
@@ -148,7 +149,7 @@ async function draw(text, square) {
   };
   window.code = null;
   if (text) await window.hold(text);
-  navigator.mediaDevices.getUserMedia = async () => {
+  MediaDevices.prototype.getUserMedia = async () => {
     const canvas = document.body.appendChild(document.createElement("canvas"));
     canvas.style.cssText = "position:fixed;top:0;left:0;width:1px;height:1px;opacity:.01;pointer-events:none";
     const ctx = canvas.getContext("2d");

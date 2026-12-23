@@ -15,9 +15,10 @@ const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; ch
   ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".woff2": "font/woff2", ".wasm": "application/wasm", ".wav": "audio/wav", ".mp3": "audio/mpeg" };
 const said = [];
 
-// These two run in the page, before its own scripts.
+// These two run in the page, before its own scripts. They change the prototype, since Safari may throw away
+// navigator.mediaDevices while nobody holds it, with everything that was put on it.
 function drawn() {
-  navigator.mediaDevices.getUserMedia = async () => {
+  MediaDevices.prototype.getUserMedia = async () => {
     const canvas = document.body.appendChild(Object.assign(document.createElement("canvas"), { width: 720, height: 1280 }));
     canvas.style.cssText = "position:fixed;top:0;left:0;width:1px;height:1px;opacity:.01;pointer-events:none";
     const pen = canvas.getContext("2d");
@@ -40,13 +41,15 @@ function drawn() {
   };
 }
 function tell() {
-  const ask = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
-  const say = (words) => navigator.sendBeacon("/said", words);
-  navigator.mediaDevices.getUserMedia = async (wanted) => {
+  const say = (words) => fetch("/said", { method: "POST", body: words, keepalive: true }).catch(() => {});
+  say(`the page is open, ${isSecureContext ? "" : "not "}secure, and ${navigator.mediaDevices ? "may" : "may not"} ask for a camera`);
+  if (!navigator.mediaDevices) return;
+  const ask = MediaDevices.prototype.getUserMedia;
+  MediaDevices.prototype.getUserMedia = async function (wanted) {
     const began = Date.now();
     say("the page asks for the camera");
     try {
-      const stream = await ask(wanted);
+      const stream = await ask.call(this, wanted);
       say(`the camera is given after ${Date.now() - began} ms: ${stream.getVideoTracks()[0].label.slice(0, 40) || "no name"}`);
       return stream;
     } catch (error) {

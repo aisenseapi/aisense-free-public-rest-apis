@@ -25,6 +25,7 @@ const shot = join(work, "screen.png");
 const READY = /^Aim at one QR code/;
 const START = /^Start camera$/;
 const STOP = /^Stop camera$/;
+const NOT = /could not start/i;
 let device;
 let screen;
 let camera = "own";
@@ -92,7 +93,7 @@ async function press(words) {
   }
 }
 // What the page has told the server about the camera.
-const told = (words) => command("curl", "-s", new URL("/said", PAGE).href).split("\n").filter((line) => line.startsWith(words));
+const told = (words = "") => command("curl", "-s", new URL("/said", PAGE).href).split("\n").filter((line) => line.startsWith(words));
 // Presses the button that starts the camera, and says yes when Safari asks for it. On a slow machine a press may become a
 // long one, which marks the words and starts nothing, so it is repeated while the page has not asked for the camera.
 let asked = 0;
@@ -107,8 +108,11 @@ async function start(button, ready) {
       asked++;
       touch(yes.x + yes.w - 20, yes.cy);
       await pause(800);
-    } else if (no.length > noes) throw Object.assign(new Error(no.at(-1)), { refused: true });
-    else if (told("the page asks").length === asks && Date.now() - pressed > 12_000) {
+    } else if (no.length > noes || find(lines, NOT)) {
+      await pause(3000);
+      const why = told("no camera").slice(noes).at(-1) || `it says "${find(see(), NOT)?.words}", and the page has told: ${told().slice(-4).join(" / ")}`;
+      throw Object.assign(new Error(why), { refused: true });
+    } else if (told("the page asks").length === asks && Date.now() - pressed > 12_000) {
       note("pressed once more");
       await press(button);
       pressed = Date.now();
@@ -122,18 +126,21 @@ async function go(hash, words) {
   await pause(3000);
   await waitFor(words, 90);
 }
-// Two pictures of a camera that is on are never the same, and nothing else on the screen moves.
-async function moves(seconds = 15) {
+// Two pictures of a camera that is on are never the same, and nothing else on the screen moves for long. So two in a row
+// that differ show that it is on, and two that are the same show that it is off.
+async function twoPictures(same, seconds) {
   const look = () => { take(); return readFileSync(shot); };
   let last = look();
   for (const end = Date.now() + seconds * 1000; Date.now() < end;) {
     await pause(1000);
     const next = look();
-    if (!last.equals(next)) return true;
+    if (last.equals(next) === same) return true;
     last = next;
   }
   return false;
 }
+const moves = () => twoPictures(false, 15);
+const rests = () => twoPictures(true, 20);
 // Drags Zoom from where its round handle stands to this part of its length. The number follows, and the page stays.
 const NUMBER = /^\d[.,]?\dx$/i;
 const valueOf = (line) => Number(line?.words.replace(/\D/g, "")) / 10;
@@ -227,8 +234,7 @@ try {
     await on();
     await press(STOP);
     await waitFor([/^Camera stopped/, START], 45);
-    await pause(3000);
-    assert.ok(!await moves(4), "nothing moves with the camera off");
+    assert.ok(await rests(), "nothing moves with the camera off");
   }, failed);
   await step("a finger starts and stops the camera in Auto", async () => {
     asked = 0;
