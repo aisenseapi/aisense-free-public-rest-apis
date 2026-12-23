@@ -21,10 +21,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { check: driver, machine: macos-15-intel, ios: '18.5', phone: iPhone SE (3rd generation) }
-          - { check: driver, machine: macos-15-intel, ios: '18.5', phone: iPhone 16 Pro Max }
+          # GitHub has room for these at once. macos-15-intel, with iOS 18.5, got a machine in one case of three.
+          - { check: driver, machine: macos-26-intel, ios: '26.5', phone: iPhone SE (3rd generation) }
           - { check: driver, machine: macos-26-intel, ios: '26.5', phone: iPhone Air }
-          - { check: finger, machine: macos-15-intel, ios: '18.5', phone: iPhone SE (3rd generation) }
+          - { check: finger, machine: macos-26-intel, ios: '26.5', phone: iPhone SE (3rd generation) }
           - { check: finger, machine: macos-26-intel, ios: '26.5', phone: iPhone Air }
     env:
       PHONE: ${{ matrix.phone }}

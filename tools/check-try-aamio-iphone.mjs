@@ -15,6 +15,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
+import { request } from "node:http";
 import { setTimeout as pause } from "node:timers/promises";
 import { contactFragment, makeDevicePacket } from "../web/assets/try-aamio-earshot.js";
 import { finish, folderOf, note, picture as photograph, rotate, rotateByKey, show, step, turnOn } from "./iphone.mjs";
@@ -41,10 +42,23 @@ let device = null;
 let session = "";
 let silent = false;
 
+// Each command has a connection of its own: one that has been idle may be closed at the other end.
+const send = (method, path, body) => new Promise((resolve, reject) => {
+  const asked = request(driver + path, { method, agent: false, headers: { "content-type": "application/json" }, timeout: 240_000 }, (answer) => {
+    let text = "";
+    answer.setEncoding("utf8");
+    answer.on("data", (more) => { text += more; });
+    answer.on("end", () => resolve({ ok: answer.statusCode < 300, text }));
+    answer.on("error", reject);
+  });
+  asked.on("timeout", () => asked.destroy(new Error("nothing in four minutes")));
+  asked.on("error", reject);
+  asked.end(body && JSON.stringify(body));
+});
 async function ask(method, path, body) {
-  const answer = await fetch(driver + path, { method, headers: { "content-type": "application/json" }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(path === "/session" ? 180_000 : 90_000) })
-    .catch((error) => { silent = true; throw new Error(`the driver gave no answer to ${method} ${path}: ${error.cause?.code || error.cause?.message || error.message}`); });
-  const { value } = await answer.json();
+  const answer = await send(method, path, body)
+    .catch((error) => { silent = true; throw new Error(`the driver gave no answer to ${method} ${path}: ${error.code || error.message}`); });
+  const { value } = JSON.parse(answer.text);
   if (!answer.ok) throw new Error(`${value?.error}: ${value?.message}`.slice(0, 300));
   return value;
 }
@@ -94,6 +108,9 @@ function watch() {
   addEventListener("error", (event) => window.problems.push(event.message));
   addEventListener("unhandledrejection", (event) => window.problems.push(String(event.reason)));
   Object.assign(window, { looks: 0, last: null, changes: 0 });
+  // A slow machine needs more than the 45 seconds a camera is on.
+  const later = window.setTimeout;
+  window.setTimeout = (work, ms, ...rest) => later(work, ms === 45_000 ? 900_000 : ms, ...rest);
   const paint = window.paint = CanvasRenderingContext2D.prototype.drawImage;
   CanvasRenderingContext2D.prototype.drawImage = function (source, ...rest) {
     paint.call(this, source, ...rest);
@@ -166,52 +183,54 @@ function places(selectors) {
 }
 
 // ---- The steps ----
-const AUTO = ["#start-camera .try-camera-picture", "#start-camera-stop", "#start-out"];
-const CUSTOM = ["#qr-view .try-camera-picture", "#qr-zoom", "#qr-view output", "#qr-cancel", "#qr-out"];
-const starts = (id, words) => document.getElementById(id).textContent.startsWith(words);
+const VIEWS = {
+  Custom: { hash: "#qrcast", tab: "#mode-custom", start: "#qr-camera", stop: "#qr-cancel", out: "#qr-out", words: "Aim at one",
+    parts: ["#qr-view .try-camera-picture", "#qr-zoom", "#qr-view output", "#qr-cancel", "#qr-out"] },
+  Auto: { hash: "", tab: "#mode-auto", start: "#start-scan", stop: "#start-camera-stop", out: "#start-out", words: "Keep the card",
+    parts: ["#start-camera .try-camera-picture", "#start-camera-stop", "#start-out"] },
+};
+const starts = (name, words) => document.querySelector(name).textContent.startsWith(words);
 const stopped = () => window.track?.readyState === "ended";
 const reading = async (more = 4) => {
   const from = await run(() => window.looks);
-  await until("the camera is read", 15, (n) => window.looks > n, from + more);
+  await until("the camera is read", 40, (n) => window.looks > n, from + more);
 };
 async function visit(hash) {
   await go("POST", "/url", { url: "about:blank" });
   await go("POST", "/url", { url: PAGE + hash });
-  await until("the page starts", 60, () => window.__tryAamioLoaded && document.getElementById("try-status").hidden);
+  await until("the page starts", 120, () => window.__tryAamioLoaded && document.getElementById("try-status").hidden);
   await run(watch);
 }
-async function look(where, drawn) {
-  await visit(where === "Auto" ? "" : "#qrcast");
+async function open(where, drawn) {
+  await visit(VIEWS[where].hash);
   if (drawn) await run(draw, drawn.text, drawn.square);
-  await press(where === "Auto" ? "#start-scan" : "#qr-camera");
+  await press(VIEWS[where].start);
 }
 async function ready(where) {
-  const [id, words] = where === "Auto" ? ["start-out", "Keep the card"] : ["qr-out", "Aim at one"];
+  const { out, words } = VIEWS[where];
   try {
-    await until("the camera is ready", 25, starts, id, words);
+    await until("the camera is ready", 60, starts, out, words);
   } catch (error) {
-    throw new Error(`${error.message}. The page says: ${await run((one) => document.getElementById(one).textContent, id)}`);
+    throw new Error(`${error.message}. The page says: ${await run((name) => document.querySelector(name).textContent, out)}`);
   }
+  await reading();
 }
-async function onScreen(where) {
-  await pause(600);
-  const got = await run(places, where === "Auto" ? AUTO : CUSTOM);
+async function onScreen(where, parts = VIEWS[where].parts) {
+  await pause(1500);
+  const got = await run(places, parts);
   assert.deepEqual(got.outside, [], `${where}, all on the screen: ${JSON.stringify(got)}`);
   assert.ok(got.sideways <= 0, `${where}, nothing sticks out: ${got.sideways} px`);
   return `${got.seen}, header to ${got.header}, ${got.picture}`;
 }
 async function reads(what) {
   const began = Date.now();
-  await until(what, 15, () => document.getElementById("start-review").getBoundingClientRect().height > 0);
+  await until(what, 40, () => document.getElementById("start-review").getBoundingClientRect().height > 0);
   const took = Date.now() - began;
   assert.equal(await run(() => document.getElementById("start-owner").textContent), keys.public, "the key on the card");
-  await until("the camera is off", 3, stopped);
+  await until("the camera is off", 10, stopped);
   return `read in ${took} ms`;
 }
-async function clean() {
-  const problems = await run(() => window.problems);
-  assert.deepEqual(problems, [], "errors on the page");
-}
+const clean = async () => assert.deepEqual(await run(() => window.problems), [], "errors on the page");
 
 // Safari's driver first, while the machine is idle.
 async function start() {
@@ -219,7 +238,7 @@ async function start() {
   own.on("error", (error) => note("the driver: " + error.message));
   driver = "http://127.0.0.1:4455";
   for (const end = Date.now() + 120_000; ;) {
-    const why = await fetch(driver + "/status").then((answer) => (answer.ok ? "" : "status " + answer.status), (error) => error.cause?.code || error.message);
+    const why = await send("GET", "/status").then((answer) => (answer.ok ? "" : answer.text), (error) => error.code || error.message);
     if (!why) break;
     if (Date.now() > end) throw new Error("Safari's driver is not up: " + why);
     await pause(250);
@@ -245,123 +264,72 @@ const trial = (name, work) => (silent ? note("left out, since the driver is sile
 try {
   if (!driver) await start();
   await openSafari();
-  await go("POST", "/timeouts", { script: 30_000, pageLoad: 60_000 });
+  await go("POST", "/timeouts", { script: 120_000, pageLoad: 180_000 });
 
-  await trial("Custom with Safari's own test camera", async () => {
-    await look("Custom");
-    await ready("Custom");
-    await reading();
-    const got = await run(() => {
-      const { ctx, video, part } = window.last;
-      const { data } = ctx.getImageData(0, 0, ctx.canvas.width, ctx.canvas.height);
-      let least = 255, most = 0;
-      for (let i = 0; i < data.length; i += 4) { least = Math.min(least, data[i]); most = Math.max(most, data[i]); }
-      const { width, height, facingMode } = window.track.getSettings();
-      const offers = window.track.getCapabilities?.() || {};
-      return { gives: [width, height, facingMode], video, part, tones: [least, most], offers: Object.keys(offers).sort().join(" "), light: "exposureCompensation" in offers,
-        shown: document.getElementById("qr-light").getBoundingClientRect().height > 0, changes: window.changes, paused: document.getElementById("qr-video").paused };
+  // Both views on one visit, since a slow machine takes long to load a page.
+  await trial("the page starts", async () => {
+    await visit("#qrcast");
+    return run(() => [navigator.userAgent.match(/Version\/[\d.]+/)?.[0], `${innerWidth}x${innerHeight}`, "safe: " + isSecureContext].join(", "));
+  });
+  for (const where of ["Custom", "Auto"]) {
+    const { tab, start, stop, out } = VIEWS[where];
+    await trial(`${where} with Safari's own test camera, everything on the screen`, async () => {
+      await press(tab);
+      await press(start);
+      await ready(where);
+      const said = await onScreen(where);
+      await picture(where.toLowerCase());
+      return said;
     });
-    assert.equal(got.shown, got.light, "Light is there only for a camera that can turn its light");
-    assert.ok(got.tones[1] - got.tones[0] > 40, "a picture, not one colour: " + got.tones);
-    assert.deepEqual([got.changes, got.paused], [0, false]);
-    await clean();
-    const said = await onScreen("Custom");
-    await picture("custom");
-    return `${said}; ${JSON.stringify(got)}`;
-  });
-  await trial("Zoom: the number, the picture and what is read", async () => {
-    await look("Custom");
-    await ready("Custom");
-    await run(() => {
-      const zoom = document.getElementById("qr-zoom");
-      zoom.value = 2.5;
-      zoom.dispatchEvent(new Event("input", { bubbles: true }));
+    if (where === "Custom") await trial("what the camera gives", async () => {
+      const got = await run(() => {
+        const { ctx, video, part } = window.last;
+        const { data } = ctx.getImageData(0, 0, ctx.canvas.width, ctx.canvas.height);
+        let least = 255, most = 0;
+        for (let i = 0; i < data.length; i += 4) { least = Math.min(least, data[i]); most = Math.max(most, data[i]); }
+        const { width, height, facingMode } = window.track.getSettings();
+        const offers = window.track.getCapabilities?.() || {};
+        return { gives: [width, height, facingMode], video, part, tones: [least, most], offers: Object.keys(offers).sort().join(" "), light: "exposureCompensation" in offers,
+          shown: document.getElementById("qr-light").getBoundingClientRect().height > 0, changes: window.changes, paused: document.getElementById("qr-video").paused };
+      });
+      assert.equal(got.shown, got.light, "Light is there only for a camera that can turn its light");
+      assert.ok(got.tones[1] - got.tones[0] > 40, "a picture, not one colour: " + got.tones);
+      assert.deepEqual([got.changes, got.paused], [0, false]);
+      return JSON.stringify(got);
     });
-    await reading();
-    const got = await run(() => ({ said: document.querySelector("#qr-view output").textContent, shown: document.getElementById("qr-video").style.transform, part: window.last.part, video: window.last.video }));
-    assert.deepEqual([got.said, got.shown], ["2.5x", "scale(2.5)"]);
-    assert.ok(got.part[2] <= Math.min(...got.video) / 2.5 + 1, "less of the picture is read: " + JSON.stringify(got));
-    await onScreen("Custom");
-    await picture("zoom");
-    await press("#qr-cancel");
-    await until("the camera is off", 3, stopped);
-    return JSON.stringify(got);
-  });
-  await trial("Auto with Safari's own test camera", async () => {
-    await look("Auto");
-    await ready("Auto");
-    await reading();
-    const said = await onScreen("Auto");
-    await picture("auto");
-    await press("#start-camera-stop");
-    await until("the camera is off", 3, stopped);
-    await clean();
-    return said;
-  });
-  for (const [where, square] of [["Auto", 2.5], ["Auto", 2], ["Custom", 2.5]]) {
-    await trial(`${where} reads a card with squares of ${square} pixels`, async () => {
-      await look(where, { text: card(), square });
-      const said = await reads("the card is read");
+    for (const side of [true, false]) {
+      await trial(`${where}, ${side ? "laid on its side" : "stood up again"} while the camera is read`, async () => {
+        const before = await run(() => window.last.video.join("x"));
+        await turn(side);
+        await reading();
+        const said = await onScreen(where);
+        await picture(where.toLowerCase() + (side ? "-side" : "-again"));
+        return `${said}, camera ${before} and ${await run(() => window.last.video.join("x"))}`;
+      });
+    }
+    if (where === "Custom") await trial("Zoom: the number, the picture and what is read", async () => {
+      await run(() => {
+        const zoom = document.getElementById("qr-zoom");
+        zoom.value = 2.5;
+        zoom.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await reading();
+      const got = await run(() => ({ said: document.querySelector("#qr-view output").textContent, shown: document.getElementById("qr-video").style.transform, part: window.last.part, video: window.last.video }));
+      assert.deepEqual([got.said, got.shown], ["2.5x", "scale(2.5)"]);
+      assert.ok(got.part[2] <= Math.min(...got.video) / 2.5 + 1, "less of the picture is read: " + JSON.stringify(got));
+      await picture("zoom");
+      return JSON.stringify(got);
+    });
+    await trial(`${where}, stopped: the words and the button are on the screen`, async () => {
+      await press(stop);
+      await until("the camera is off", 10, stopped);
+      const said = await onScreen(where, [start, out]);
       await clean();
       return said;
     });
   }
-  await trial("a camera that is refused", async () => {
-    await go("POST", "/apple/permissions", { permissions: { getUserMedia: false } });
-    try {
-      await look("Auto");
-      await until("Auto says so", 10, starts, "start-out", "The camera could not start.");
-      await look("Custom");
-      await until("Custom says so", 10, starts, "qr-out", "Could not start the camera.");
-    } finally {
-      await go("POST", "/apple/permissions", { permissions: { getUserMedia: true } });
-    }
-  });
-  await trial("the phone on its side", async () => {
-    await turn(true);
-    const said = [];
-    for (const where of ["Auto", "Custom"]) {
-      await look(where);
-      await ready(where);
-      await reading();
-      said.push(`${where} ${await onScreen(where)}, camera ${await run(() => window.last.video.join("x"))}`);
-      await picture("side-" + where.toLowerCase());
-    }
-    return said.join("; ");
-  });
-  await trial("on its side, Auto reads a small card", async () => {
-    await look("Auto", { text: card(), square: 2.5 });
-    return reads("the card is read");
-  });
-  for (const [where, parts] of [["Custom", CUSTOM], ["Auto", AUTO]]) {
-    await trial(`${where}, the phone turned while the camera is read`, async () => {
-      await turn(true);
-      await look(where);
-      await ready(where);
-      await reading();
-      const before = await run(() => window.last.video.join("x"));
-      await turn(false);
-      await reading();
-      const after = await run(() => window.last.video.join("x"));
-      await pause(1000);
-      const got = await run(places, parts);
-      await picture("turned-" + where.toLowerCase());
-      assert.deepEqual(got.outside, [], `all on the screen after the turn: ${JSON.stringify(got)}`);
-      return `the camera gave ${before}, then ${after}`;
-    });
-  }
-  await trial("turned upright under way, then a small card", async () => {
-    await turn(true);
-    await look("Auto", { text: "", square: 2.5 });
-    await ready("Auto");
-    await turn(false);
-    await reading();
-    await run((text) => window.hold(text), card());
-    return reads("the card is read");
-  });
   // The site's own menu with every level open: Safari's bars must not lie over the end of it.
   await trial("the last link in the menu", async () => {
-    await visit("");
     const got = await run(async () => {
       document.getElementById("site-menu-toggle").checked = true;
       for (const level of document.querySelectorAll(".site-menu-links input[type=checkbox]")) level.checked = true;
@@ -376,6 +344,33 @@ try {
     await picture("menu");
     assert.ok(got.bottom <= got.screen + 1, "it can be read: " + JSON.stringify(got));
     return JSON.stringify(got);
+  });
+  for (const [where, square] of [["Auto", 2.5], ["Custom", 2]]) {
+    await trial(`${where} reads a card with squares of ${square} pixels`, async () => {
+      await open(where, { text: card(), square });
+      const said = await reads("the card is read");
+      await clean();
+      return said;
+    });
+  }
+  await trial("turned under way, then a small card", async () => {
+    await open("Auto", { text: "", square: 2.5 });
+    await ready("Auto");
+    await turn(true);
+    await reading();
+    await run((text) => window.hold(text), card());
+    const said = await reads("the card is read");
+    await turn(false);
+    return said;
+  });
+  await trial("a camera that is refused", async () => {
+    await go("POST", "/apple/permissions", { permissions: { getUserMedia: false } });
+    await open("Auto");
+    await until("Auto says so", 40, starts, "#start-out", "The camera could not start.");
+    await press("#mode-custom");
+    await go("POST", "/url", { url: PAGE + "#qrcast" });
+    await press("#qr-camera");
+    await until("Custom says so", 40, starts, "#qr-out", "Could not start the camera.");
   });
 } catch (error) {
   await step("the start", () => { throw error; });

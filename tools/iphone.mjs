@@ -8,6 +8,11 @@ export const command = (name, ...args) => execFileSync(name, args, { encoding: "
 const began = Date.now();
 export const note = (words) => console.log(`${String(Math.round((Date.now() - began) / 1000)).padStart(4)} s  ${words}`);
 
+const busy = () => {
+  try {
+    return command("ps", "-Arco", "pcpu,comm").trim().split("\n").slice(1, 9).map((line) => line.trim().replace(/ +/, " % ")).join(", ");
+  } catch { return "not known"; }
+};
 // Waits until the machine has time to spare: after its start a new phone keeps every processor busy for minutes.
 export async function settle(most = 240) {
   const count = () => cpus().reduce(([idle, all], { times }) => [idle + times.idle, all + Object.values(times).reduce((sum, one) => sum + one)], [0, 0]);
@@ -16,14 +21,21 @@ export async function settle(most = 240) {
     await pause(5000);
     const [later, sum] = count();
     const free = (later - idle) / (sum - all);
-    if (free > 0.4 || Date.now() > end) return note(`the machine is ${Math.round(free * 100)} % idle`);
+    if (free > 0.4 || Date.now() > end) return note(`the machine is ${Math.round(free * 100)} % idle. Busiest: ${busy()}`);
   }
 }
 
-// The phone's number, once it is on. Safari has been open once: its very first start is slow.
+// The phone's number, once it is on. One the machine does not have is made, when its Xcode knows the kind. Safari has been
+// open once: its very first start is slow.
 export async function turnOn(phone, version) {
+  const system = "com.apple.CoreSimulator.SimRuntime.iOS-" + version.replaceAll(".", "-");
   const all = JSON.parse(command("xcrun", "simctl", "list", "devices", "available", "-j")).devices;
-  const found = all["com.apple.CoreSimulator.SimRuntime.iOS-" + version.replaceAll(".", "-")]?.find((one) => one.name === phone);
+  let found = all[system]?.find((one) => one.name === phone);
+  const kind = !found && all[system] && JSON.parse(command("xcrun", "simctl", "list", "devicetypes", "-j")).devicetypes.find((one) => one.name === phone);
+  if (kind) {
+    found = { udid: command("xcrun", "simctl", "create", phone, kind.identifier, system).trim() };
+    note(`a ${phone} with iOS ${version} is made`);
+  }
   if (!found) throw new Error(`no ${phone} with iOS ${version} here: ${JSON.stringify(Object.fromEntries(Object.entries(all).map(([os, list]) => [os.split(".").pop(), list.map((one) => one.name)])))}`);
   if (found.state === "Booted") return found.udid;
   command("xcrun", "simctl", "bootstatus", found.udid, "-b");
