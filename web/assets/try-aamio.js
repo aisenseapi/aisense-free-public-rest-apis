@@ -3046,6 +3046,12 @@ function stopScan(said = "") {
   startCamera = null;
   if (said) setText(startOut, said);
 }
+// What it says, and the button that starts it again, are on the screen together.
+function endScan(said) {
+  stopScan(said);
+  startStep("choose");
+  bring($("start-scan"), startOut);
+}
 
 // What the camera may open: a contact card, an address from Messages, or a Cardputer's poke link. Nothing else.
 function scannedCode(code) {
@@ -3101,10 +3107,7 @@ function scanCard() {
       stopScan();
       open();
     },
-    onEnd(reason) {
-      stopScan(CAMERA_ENDED[reason]);
-      startStep("choose");
-    },
+    onEnd: (reason) => endScan(CAMERA_ENDED[reason]),
   });
 }
 
@@ -3123,10 +3126,7 @@ $("start-confirm-no").addEventListener("click", () => {
   $("start-show").focus({ preventScroll: true });
 });
 $("start-scan").addEventListener("click", () => { if (!busy) scanCard(); });
-$("start-camera-stop").addEventListener("click", () => {
-  stopScan("Camera stopped.");
-  startStep("choose");
-});
+$("start-camera-stop").addEventListener("click", () => endScan("Camera stopped."));
 
 function stopStartAudio() {
   if (!startAudio) return;
@@ -3246,10 +3246,7 @@ document.addEventListener("visibilitychange", () => {
     checkExpiry();
     syncInboxQr();
   }
-  if (document.hidden && startCamera) {
-    stopScan("Camera stopped.");
-    startStep("choose");
-  }
+  if (document.hidden && startCamera) endScan("Camera stopped.");
   if (document.hidden && startAudio) {
     stopStartAudio();
     setText(startOut, "Listening stopped when you left the page.");

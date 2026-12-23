@@ -1875,15 +1875,20 @@ const scenarios = {
       await page.waitForFunction(() => document.getElementById('qr-out').textContent.startsWith('Aim at'));
       await inView(page, ['#qr-view .try-camera-picture', '#qr-light', '#qr-zoom', '#qr-view output', '#qr-cancel', '#qr-out']);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), screen + ': nothing sticks out');
+      // After Stop the words and the button that starts it again are on the screen, also when the page has been moved.
+      await page.evaluate(() => scrollBy(0, 100));
       await page.click('#qr-cancel');
       await cameraIsOff(page);
-      assert.ok(await page.isHidden('#qr-view') && await page.isVisible('#qr-camera'));
+      assert.ok(await page.isHidden('#qr-view'));
+      await inView(page, ['#qr-camera', '#qr-out']);
       await page.click('#mode-auto');
       await page.click('#start-scan');
       await page.waitForFunction(() => document.getElementById('start-out').textContent.startsWith('Keep the card'));
       await inView(page, ['#start-camera .try-camera-picture', '#start-camera-stop', '#start-out']);
       await page.click('#start-camera-stop');
       await cameraIsOff(page);
+      // On its side the phone has just too little room for both, so the words are what counts.
+      await inView(page, screen === 'side' ? ['#start-out'] : ['#start-scan', '#start-out']);
       pages.push(page);
     }
     return pages;

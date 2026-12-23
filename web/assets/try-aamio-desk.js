@@ -293,6 +293,8 @@ export function initDesk({ client, exclusive, describe, setText, talkBox, arrive
     $("qr-camera").hidden = false;
     input.readOnly = proof.readOnly = $("qr-check").disabled = false;
     setText(qrOut, message);
+    // What it says, and the button that starts it again, are on the screen together.
+    if (message) bring($("qr-camera"), qrOut);
   }
 
   // Without a camera the two fields are the way in, so they open by themselves.
