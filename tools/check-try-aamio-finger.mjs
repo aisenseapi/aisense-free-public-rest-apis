@@ -2,7 +2,7 @@
 // screen are read, and the mouse presses on them, which the Simulator makes into a finger. It needs a Mac with Xcode.
 //
 // It starts and stops the camera, moves Zoom, turns the phone and leaves Safari for a while. It opens no inbox and sends
-// nothing. When Safari keeps its camera from the page, a drawn one takes its place, and the phone's log says why.
+// nothing. Ordinary Safari on a simulator has no camera, so a drawn one takes its place.
 //
 //   node tools/serve-web.mjs 8461 &
 //   node tools/check-try-aamio-finger.mjs "iPhone 17" 26.5 [folder for pictures]
@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { cameraLog, command, finish, folderOf, note, picture, rotate, show, smaller, step, turnOn } from "./iphone.mjs";
+import { command, finish, folderOf, note, picture, rotate, show, smaller, step, turnOn } from "./iphone.mjs";
 
 const PAGE = process.env.PAGE || "http://localhost:8461/try-aamio";
 const [phone, version, pictures = "pictures"] = process.argv.slice(2);
@@ -22,8 +22,9 @@ const folder = folderOf(pictures, phone);
 const work = mkdtempSync(join(tmpdir(), "finger-"));
 const finger = join(work, "finger");
 const shot = join(work, "screen.png");
-const READY = /^Aim at one QR code/;
-const START = /^Start camera$/;
+// The two views with a camera: where they are, what shows that the page is there, the button, and what it says when it is on.
+const Custom = { hash: "#qrcast", there: /^(Read a card or a poke link|Start camera)$/, button: /^Start camera$/, ready: /^Aim at one QR code/ };
+const Auto = { hash: "", there: /Scan a contact card$/, button: /Scan a contact card$/, ready: /^Keep the card/ };
 const STOP = /^Stop camera$/;
 const NOT = /could not start/i;
 let device;
@@ -77,18 +78,24 @@ async function waitFor(words, seconds, also = () => {}) {
     await pause(300);
   }
 }
+// Safari's own tip about its menu lies over the page until someone presses its cross.
+async function noTip(lines) {
+  const tip = find(lines, /^View Bookmarks/);
+  if (!tip) return false;
+  note("Safari's own tip lies over the page, and its cross is pressed");
+  touch(screen.width - 38, tip.cy);
+  await pause(1500);
+  return true;
+}
 // Presses on words. When they are not there, or under Safari's bars, the page is pushed up first, as anyone would do.
 async function press(words) {
   for (let left = 8; ; left--) {
     const lines = see();
-    const tip = find(lines, /^View Bookmarks/);
+    if (left && await noTip(lines)) continue;
     const found = find(lines, words);
-    if (!tip && found && found.cy < screen.height * 0.84) return void touch(found.cx, found.cy);
+    if (found && found.cy < screen.height * 0.84) return void touch(found.cx, found.cy);
     if (!left) throw new Error(`${words} is not there to press. It says: ${all(lines)}`);
-    if (tip) {
-      note("Safari's own tip lies over the page, and its cross is pressed");
-      touch(screen.width - 38, tip.cy);
-    } else if (lines.length > 3) touch(screen.width / 2, screen.height * 0.6, screen.width / 2, screen.height * 0.35, 0.4);
+    if (lines.length > 3) touch(screen.width / 2, screen.height * 0.6, screen.width / 2, screen.height * 0.35, 0.4);
     await pause(1500);
   }
 }
@@ -97,7 +104,7 @@ const told = (words = "") => command("curl", "-s", new URL("/said", PAGE).href).
 // Presses the button that starts the camera, and says yes when Safari asks for it. On a slow machine a press may become a
 // long one, which marks the words and starts nothing, so it is repeated while the page has not asked for the camera.
 let asked = 0;
-async function start(button, ready) {
+async function pressStart({ button, ready }) {
   const [asks, noes] = [told("the page asks").length, told("no camera").length];
   await press(button);
   let pressed = Date.now();
@@ -119,13 +126,27 @@ async function start(button, ready) {
     }
   });
 }
-const on = async () => { if (!find(see(), READY)) await start(START, READY); };
-const said = () => `Safari asked the person ${asked} time${asked === 1 ? "" : "s"}, and ${told("the camera is given").at(-1)}`;
-async function go(hash, words) {
+async function go({ hash, there }) {
   command("xcrun", "simctl", "openurl", device, `${PAGE}?camera=${camera}${hash}`);
   await pause(3000);
-  await waitFor(words, 90);
+  await waitFor(there, 90, noTip);
 }
+// A simulator has no camera for ordinary Safari, so a drawn one takes its place once Safari has said no.
+async function open(view) {
+  await go(view);
+  try {
+    await pressStart(view);
+  } catch (error) {
+    if (!error.refused || camera === "drawn") throw error;
+    note(`Safari's own camera: ${error.message}. From here on it is a drawn one`);
+    keepLately("finger-refused");
+    camera = "drawn";
+    await go(view);
+    await pressStart(view);
+  }
+}
+const on = async () => { if (!find(see(), Custom.ready)) await open(Custom); };
+const said = () => `Safari asked the person ${asked} time${asked === 1 ? "" : "s"}, and ${told("the camera is given").at(-1)}`;
 // Two pictures of a camera that is on are never the same, and nothing else on the screen moves for long. So two in a row
 // that differ show that it is on, and two that are the same show that it is off.
 async function twoPictures(same, seconds) {
@@ -179,22 +200,10 @@ try {
   note(`the phone has ${screen.width} x ${screen.height} points, in a window at ${screen.box}`);
 
   await step("a finger starts the camera in Custom", async () => {
-    const begin = async () => {
-      await go("#qrcast", /^(Read a card or a poke link|Start camera)$/);
-      await start(START, READY);
-    };
-    let own = "";
-    await begin().catch(async (error) => {
-      if (!error.refused) throw error;
-      own = `Safari's own camera: ${error.message}. Now the drawn one: `;
-      note(own + "what the phone's log says about it:\n" + cameraLog(device));
-      keepLately("finger-refused");
-      camera = "drawn";
-      await begin();
-    });
+    await open(Custom);
     assert.ok(await moves(), "the picture moves");
     shoot("finger-custom");
-    return own + said();
+    return said();
   }, (number) => { keepLately("finger-start"); return failed(number); });
   await step("a finger on Zoom", async () => {
     await on();
@@ -203,7 +212,7 @@ try {
     return said;
   }, failed);
   await step("the phone turned on its side and back", async () => {
-    const parts = [READY, /^Zoom/, STOP];
+    const parts = [Custom.ready, /^Zoom/, STOP];
     const said = [];
     await on();
     for (const side of [true, false]) {
@@ -219,7 +228,7 @@ try {
   await step("away from Safari and back", async () => {
     await on();
     command("xcrun", "simctl", "launch", device, "com.apple.Preferences");
-    for (let left = 12; find(see(), READY); left--) {
+    for (let left = 12; find(see(), Custom.ready); left--) {
       assert.ok(left, "Safari is away");
       await pause(2000);
     }
@@ -227,19 +236,18 @@ try {
     const words = (await waitFor(/^(Aim at one QR code|Camera stopped|Camera time is up|Could not)/, 60)).words;
     const runs = await moves();
     shoot("finger-returned");
-    assert.ok(runs || !READY.test(words), "a camera that says it is on shows a moving picture");
+    assert.ok(runs || !Custom.ready.test(words), "a camera that says it is on shows a moving picture");
     return `it says "${words}", and the picture ${runs ? "moves" : "is gone"}`;
   }, failed);
   await step("a finger stops it", async () => {
     await on();
     await press(STOP);
-    await waitFor([/^Camera stopped/, START], 45);
+    await waitFor([/^Camera stopped/, Custom.button], 45);
     assert.ok(await rests(), "nothing moves with the camera off");
   }, failed);
   await step("a finger starts and stops the camera in Auto", async () => {
     asked = 0;
-    await go("", /Scan a contact card$/);
-    await start(/Scan a contact card$/, /^Keep the card/);
+    await open(Auto);
     assert.ok(await moves(), "the picture moves");
     shoot("finger-auto");
     await press(STOP);

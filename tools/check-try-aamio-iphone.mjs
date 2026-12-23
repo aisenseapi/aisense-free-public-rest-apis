@@ -112,8 +112,20 @@ function watch() {
   const later = window.setTimeout;
   window.limit = 900_000;
   window.setTimeout = (work, ms, ...rest) => later(work, ms === 45_000 ? window.limit : ms, ...rest);
-  const paint = window.paint = CanvasRenderingContext2D.prototype.drawImage;
-  CanvasRenderingContext2D.prototype.drawImage = function (source, ...rest) {
+  // Safari on a busy phone may fail to give a picture. The page goes on, and what Safari said is kept here.
+  window.missed = [];
+  const pen = CanvasRenderingContext2D.prototype;
+  const noted = (name, work) => function (...rest) {
+    try {
+      return work.apply(this, rest);
+    } catch (error) {
+      window.missed.push(`${name}: ${error.name}: ${error.message}`);
+      throw error;
+    }
+  };
+  pen.getImageData = noted("getImageData", pen.getImageData);
+  const paint = window.paint = noted("drawImage", pen.drawImage);
+  pen.drawImage = function (source, ...rest) {
     paint.call(this, source, ...rest);
     if (source instanceof HTMLVideoElement) {
       window.looks++;
@@ -244,7 +256,11 @@ async function reads(what) {
   await until("the camera is off", 10, stopped);
   return `read in ${took} ms`;
 }
-const clean = async () => assert.deepEqual(await run(() => window.problems), [], "errors on the page");
+const clean = async () => {
+  assert.deepEqual(await run(() => window.problems), [], "errors on the page");
+  const missed = await run(() => window.missed);
+  if (missed.length) note(`${missed.length} pictures could not be read, and the page went on: ${[...new Set(missed)].join(" / ")}`);
+};
 
 // Safari's driver first, while the machine is idle.
 async function start() {

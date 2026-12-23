@@ -81,16 +81,6 @@ export function picture(device, file) {
   smaller(file);
 }
 
-// What the phone's own log says about the camera.
-export function cameraLog(device) {
-  const about = ["camera", "usermedia", "capture"].map((word) => `eventMessage CONTAINS[c] "${word}"`).join(" OR ");
-  const wanted = `(process == "MobileSafari" OR process CONTAINS "WebKit" OR process == "tccd") AND (category == "WebRTC" OR ${about})`;
-  try {
-    return execFileSync("xcrun", ["simctl", "spawn", device, "log", "show", "--last", "2m", "--style", "compact", "--info", "--predicate", wanted],
-      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 240_000, maxBuffer: 1 << 26 }).trim().split("\n").slice(-45).map((line) => line.slice(0, 300)).join("\n");
-  } catch (error) { return "no log: " + error.message.slice(0, 300); }
-}
-
 // ---- The steps of a check ----
 const results = [];
 export async function step(name, work, failed = () => {}) {
