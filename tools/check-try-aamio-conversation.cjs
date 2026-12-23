@@ -1949,11 +1949,12 @@ const scenarios = {
     const aamio = world();
     const page = await device(browser, aamio, 'phone', '#qrcast');
     await phoneCamera(page, { text: '', tall: true });
-    // Someone comes down the page until the button shows, and presses it there.
-    const press = async (button) => {
-      await page.evaluate((id) => scrollBy(0, document.querySelector(id).getBoundingClientRect().bottom + 20 - innerHeight), button);
-      await page.click(button);
-    };
+    // Someone comes down the page until the button shows, and presses it there. The mouse does not move the page first.
+    const press = async (button) => page.mouse.click(...await page.evaluate((id) => {
+      const place = () => document.querySelector(id).getBoundingClientRect();
+      scrollBy(0, place().bottom + 20 - innerHeight);
+      return [place().x + place().width / 2, place().y + place().height / 2];
+    }, button));
     const lose = (time) => page.evaluate((ms) => {
       const real = window.scrollTo;
       window.lost = 0;
