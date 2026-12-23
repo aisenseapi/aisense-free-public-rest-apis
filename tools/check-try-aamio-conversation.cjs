@@ -1944,7 +1944,8 @@ const scenarios = {
   },
 
   // Safari also drops wishes to scroll while it fits the page to its own bars, with the phone held still. What was asked for
-  // comes on the screen all the same, and the asking ends when someone moves the page or presses something.
+  // comes on the screen all the same, also when the bars have moved the page a little. The asking ends when someone moves
+  // the page or presses something, and nobody who writes is moved again.
   async scrollLost(browser) {
     const aamio = world();
     const page = await device(browser, aamio, 'phone', '#qrcast');
@@ -1974,23 +1975,26 @@ const scenarios = {
         await wasLost(view);
       };
       const off = async () => { await page.click(stop); await cameraIsOff(page); };
-      for (const reducedMotion of ['reduce', 'no-preference']) {
+      for (const [reducedMotion, bars] of [['reduce', 40], ['no-preference', -40]]) {
         await page.emulateMedia({ reducedMotion });
         await on(1200);
+        await page.evaluate((by) => scrollBy(0, by), bars);
         await inView(page, parts);
         await off();
         await pause(700);
       }
       await page.emulateMedia({ reducedMotion: 'reduce' });
-      for (const hand of ['touchmove', 'pointerdown', 'another way']) {
+      for (const hand of ['touchmove', 'pointerdown', 'the other way', 'writing']) {
         await on(700);
         const place = await page.evaluate((name) => {
-          if (name === 'another way') scrollBy(0, 40);
+          if (name === 'the other way') scrollBy(0, -200);
+          else if (name === 'writing') document.body.appendChild(Object.assign(document.createElement('input'), { type: 'text', id: 'field' })).focus({ preventScroll: true });
           else dispatchEvent(new Event(name));
           return scrollY;
         }, hand);
         await pause(1500);
         assert.equal(await page.evaluate(() => scrollY), place, `${view}, ${hand}: the page stays where it is`);
+        await page.evaluate(() => document.getElementById('field')?.remove());
         await off();
       }
     }

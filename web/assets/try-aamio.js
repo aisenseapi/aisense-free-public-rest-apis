@@ -140,14 +140,15 @@ function keep(element, close) {
 }
 
 // Safari drops a wish to scroll while it fits the page to its own bars, and says nothing. So the way is measured and
-// asked for again while the page has not moved at all, for ten seconds or until someone moves or presses something.
+// asked for again twice a second, for as long as the page is not there and has hardly moved: the bars themselves move it a
+// little. That ends when someone moves the page or presses something, and nobody is moved again while writing.
 let again = 0;
-function seek(way, tries = 20) {
+function seek(way, stood = scrollY, tries = 20) {
   clearTimeout(again);
   const by = way();
-  const stood = scrollY;
   move(by);
-  if (Math.abs(by) > 1 && tries) again = setTimeout(() => { if (Math.abs(scrollY - stood) < 2) seek(way, tries - 1); }, 500);
+  if (Math.abs(by) < 2 || !tries) return;
+  again = setTimeout(() => { if (Math.abs(scrollY - stood) < 120 && !writing()) seek(way, stood, tries - 1); }, 500);
 }
 addEventListener("pointerdown", () => clearTimeout(again), { capture: true, passive: true });
 
