@@ -110,7 +110,8 @@ function watch() {
   Object.assign(window, { looks: 0, last: null, changes: 0 });
   // A slow machine needs more than the 45 seconds a camera is on.
   const later = window.setTimeout;
-  window.setTimeout = (work, ms, ...rest) => later(work, ms === 45_000 ? 900_000 : ms, ...rest);
+  window.limit = 900_000;
+  window.setTimeout = (work, ms, ...rest) => later(work, ms === 45_000 ? window.limit : ms, ...rest);
   const paint = window.paint = CanvasRenderingContext2D.prototype.drawImage;
   CanvasRenderingContext2D.prototype.drawImage = function (source, ...rest) {
     paint.call(this, source, ...rest);
@@ -336,6 +337,26 @@ try {
       const said = await onScreen(where, [start, out]);
       await clean();
       return said;
+    });
+  }
+  // The camera stops by itself while someone reads further down.
+  for (const where of ["Custom", "Auto"]) {
+    const { tab, start, out } = VIEWS[where];
+    await trial(`${where}, the time is up while someone reads further down`, async () => {
+      await press(tab);
+      await run(() => { window.limit = 12_000; });
+      await press(start);
+      await ready(where);
+      const place = () => run(() => Math.round(document.querySelector(".site-footer").getBoundingClientRect().top - innerHeight));
+      await run((by) => scrollTo({ top: scrollY + by, behavior: "instant" }), await place());
+      const before = await place();
+      await until("the camera is off", 40, stopped);
+      const words = await run((name) => document.querySelector(name).textContent, out);
+      await pause(1000);
+      const after = await place();
+      await run(() => { window.limit = 900_000; });
+      assert.ok(Math.abs(after - before) < 3, `the page stays: ${before}, then ${after}`);
+      return `${words} ${before}, then ${after}`;
     });
   }
   // The site's own menu with every level open: Safari's bars must not lie over the end of it.
