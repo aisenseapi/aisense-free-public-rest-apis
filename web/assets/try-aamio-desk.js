@@ -61,7 +61,7 @@ export function draw(canvas, text, scale = 8) {
   }));
 }
 
-export function initDesk({ client, exclusive, describe, setText, talkBox, arrive, bring, near, reviewCard, closeReview, reviewPoke, scannedCode, go, nameOf }) {
+export function initDesk({ client, exclusive, describe, setText, talkBox, arrive, bring, near, keep, reviewCard, closeReview, reviewPoke, scannedCode, go, nameOf }) {
   const $ = (id) => document.getElementById(id);
   const deskOut = $("desk-out");
   const qrOut = $("qr-out");
@@ -288,12 +288,14 @@ export function initDesk({ client, exclusive, describe, setText, talkBox, arrive
   function stopCamera(message = "Camera stopped.") {
     if (!camera) return;
     const here = near($("qr-view"));
-    camera.stop();
-    camera = null;
-    $("qr-view").hidden = true;
-    $("qr-camera").hidden = false;
-    input.readOnly = proof.readOnly = $("qr-check").disabled = false;
-    setText(qrOut, message);
+    keep($("qr-view"), () => {
+      camera.stop();
+      camera = null;
+      $("qr-view").hidden = true;
+      $("qr-camera").hidden = false;
+      input.readOnly = proof.readOnly = $("qr-check").disabled = false;
+      setText(qrOut, message);
+    });
     // What it says, and the button that starts it again, are on the screen together.
     if (message && here) bring($("qr-camera"), qrOut);
   }

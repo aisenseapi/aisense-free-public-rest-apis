@@ -126,8 +126,17 @@ function near(element) {
 
 // To a place, and not by a distance: Safari adds a distance to wherever its own scrolling has come, so two close
 // together would go too far.
-function move(by) {
-  if (Math.abs(by) > 1) window.scrollTo({ top: scrollY + by, behavior: calm.matches ? "instant" : "smooth" });
+function move(by, still = calm.matches) {
+  if (Math.abs(by) > 1) window.scrollTo({ top: scrollY + by, behavior: still ? "instant" : "smooth" });
+}
+
+// Closes something. Someone who reads further down keeps their place: Safari does not see to that by itself.
+function keep(element, close) {
+  const above = element.getBoundingClientRect().bottom <= readable().top;
+  const end = () => element.parentElement.getBoundingClientRect().bottom;
+  const from = end();
+  close();
+  if (above) move(end() - from, true);
 }
 
 // Moves the page just far enough for the element to be read, down to the last one when two belong together.
@@ -2850,7 +2859,7 @@ function reviewPoke(link) {
   showPokeForm();
 }
 
-initDesk({ reviewPoke, scannedCode, client: tabClient, exclusive, describe, setText, talkBox, arrive, bring, near, reviewCard, closeReview, go, nameOf: short });
+initDesk({ reviewPoke, scannedCode, client: tabClient, exclusive, describe, setText, talkBox, arrive, bring, near, keep, reviewCard, closeReview, go, nameOf: short });
 
 // ------------------------------------------------------------------ the start --
 //
@@ -3056,8 +3065,10 @@ function stopScan(said = "") {
 // What it says, and the button that starts it again, are on the screen together.
 function endScan(said) {
   const here = near($("start-camera"));
-  stopScan(said);
-  startStep("choose");
+  keep($("start-camera"), () => {
+    stopScan(said);
+    startStep("choose");
+  });
   if (here) bring($("start-scan"), startOut);
 }
 

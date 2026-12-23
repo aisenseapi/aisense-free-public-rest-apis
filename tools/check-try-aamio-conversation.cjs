@@ -2005,17 +2005,23 @@ const scenarios = {
     assert.equal(await page.evaluate(() => document.getElementById('qr-video').style.transform), '');
     await page.click('#qr-cancel');
     await cameraIsOff(page);
-    // Someone who has gone on to read further down meanwhile is left there.
+    // Someone who has gone on to read further down meanwhile is left there, also in a browser that does not hold the
+    // place by itself, as Safari.
     for (const [view, start, out, words] of [['#mode-custom', '#qr-camera', '#qr-out', 'Camera time is up'], ['#mode-auto', '#start-scan', '#start-out', 'The camera stopped after']]) {
       await page.click(view);
-      await page.click(start);
-      await page.waitForFunction((id) => /^(Aim at|Keep the card)/.test(document.querySelector(id).textContent), out);
-      const place = () => page.evaluate(() => Math.round(document.querySelector('.site-footer').getBoundingClientRect().top - innerHeight));
-      await page.evaluate(() => scrollBy(0, document.querySelector('.site-footer').getBoundingClientRect().top - innerHeight));
-      const before = await place();
-      await page.waitForFunction(([id, text]) => document.querySelector(id).textContent.startsWith(text), [out, words], { timeout: 4000 });
-      await pause(300);
-      assert.ok(Math.abs(await place() - before) < 3, `${view}: the page stays: ${before}, then ${await place()}`);
+      for (const alone of [false, true]) {
+        const style = alone && await page.addStyleTag({ content: '* { overflow-anchor: none !important; }' });
+        await page.click(start);
+        await page.waitForFunction((id) => /^(Aim at|Keep the card)/.test(document.querySelector(id).textContent), out);
+        await pause(500);
+        const place = () => page.evaluate(() => Math.round(document.querySelector('.site-footer').getBoundingClientRect().top - innerHeight));
+        await page.evaluate(() => scrollBy(0, document.querySelector('.site-footer').getBoundingClientRect().top - innerHeight));
+        const before = await place();
+        await page.waitForFunction(([id, text]) => document.querySelector(id).textContent.startsWith(text), [out, words], { timeout: 4000 });
+        await pause(300);
+        assert.ok(Math.abs(await place() - before) < 3, `${view}${alone ? ', alone' : ''}: the page stays: ${before}, then ${await place()}`);
+        if (style) await style.evaluate((node) => node.remove());
+      }
     }
     return [page];
   },
