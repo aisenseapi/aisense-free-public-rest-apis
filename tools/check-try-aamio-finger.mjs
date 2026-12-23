@@ -71,13 +71,13 @@ const touch = (x, y, x2 = x, y2 = y, seconds = 0) => command(finger, "drag", ...
 const find = (lines, words) => lines.find((line) => words.test(line.words));
 const all = (lines) => lines.map((line) => line.words).join(" | ");
 
-// A slow machine needs half a minute for one look, so there are always at least six of them.
+// A slow machine needs half a minute for one look, and one look can miss a word, so there are always at least six of them.
 async function waitFor(words, seconds, also = () => {}) {
   const end = Date.now() + seconds * 1000;
   for (let left = 5; ; left--) {
     const lines = see();
     const found = [words].flat().map((one) => find(lines, one));
-    if (found.every(Boolean)) return found[0];
+    if (found.every(Boolean)) return Array.isArray(words) ? found : found[0];
     if (left < 1 && Date.now() > end) throw new Error(`${[words].flat().join(" and ")} not on the screen within ${seconds} seconds. It says: ${all(lines)}`);
     await also(lines);
     await pause(300);
@@ -170,21 +170,18 @@ const moves = () => twoPictures(false, 15);
 const rests = () => twoPictures(true, 20);
 // Drags Zoom from where its round handle stands to this part of its length. The number follows, and the page stays.
 const NUMBER = /^\d[.,]?\dx$/i;
-const valueOf = (line) => Number(line?.words.replace(/\D/g, "")) / 10;
+const valueOf = (line) => Number(line.words.replace(/\D/g, "")) / 10;
 async function zoom(part) {
-  const lines = see();
-  const [label, number] = [/^Zoom/, NUMBER].map((words) => find(lines, words));
-  assert.ok(label && number, "Zoom and its number are on the screen: " + all(lines));
+  const [label, number] = await waitFor([/^Zoom/, NUMBER], 30);
   // The handle's first and last place: after the word, and before the number.
   const [first, last] = [label.x + 63, number.x - 29];
   const x = (value) => first + (last - first) * (value - 1) / 3;
   const wanted = 1 + 3 * part;
   touch(x(valueOf(number)), label.cy, x(wanted), label.cy, 1.2);
   await pause(600);
-  const after = see();
-  const now = find(after, NUMBER);
-  assert.ok(Math.abs(valueOf(now) - wanted) < 0.7, `the number follows the finger to ${wanted}: ${number.words}, then ${now?.words}`);
-  const moved = Math.abs(find(after, /^Zoom/).cy - label.cy);
+  const [after, now] = await waitFor([/^Zoom/, NUMBER], 30);
+  assert.ok(Math.abs(valueOf(now) - wanted) < 0.7, `the number follows the finger to ${wanted}: ${number.words}, then ${now.words}`);
+  const moved = Math.abs(after.cy - label.cy);
   assert.ok(moved < 3, `the page stays where it is: ${moved}`);
   assert.ok(await moves(), "the picture moves");
   return `${number.words}, then ${now.words}`;

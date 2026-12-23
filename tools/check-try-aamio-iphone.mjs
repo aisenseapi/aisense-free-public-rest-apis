@@ -71,11 +71,13 @@ async function run(fn, ...args) {
   if (got.error) throw new Error(got.error);
   return got.value;
 }
+// A simulated phone gets three times as long: the machine under it has no time to spare.
 async function until(what, seconds, fn, ...args) {
-  for (const end = Date.now() + seconds * 1000; ;) {
+  const most = seconds * (device ? 3 : 1);
+  for (const end = Date.now() + most * 1000; ;) {
     const got = await run(fn, ...args);
     if (got) return got;
-    if (Date.now() > end) throw new Error(`${what}: not within ${seconds} seconds`);
+    if (Date.now() > end) throw new Error(`${what}: not within ${most} seconds`);
     await pause(100);
   }
 }
@@ -114,6 +116,9 @@ function watch() {
   window.setTimeout = (work, ms, ...rest) => later(work, ms === 45_000 ? window.limit : ms, ...rest);
   // Safari on a busy phone may fail to give a picture. The page goes on, and what Safari said is kept here.
   window.missed = [];
+  window.wishes = 0;
+  const scroll = window.scrollTo;
+  window.scrollTo = (...where) => { window.wishes++; scroll.apply(window, where); };
   const pen = CanvasRenderingContext2D.prototype;
   const noted = (name, work) => function (...rest) {
     try {
@@ -233,10 +238,11 @@ async function ready(where) {
   }
   await reading();
 }
-// The page scrolls by itself, for some seconds on a slow machine. Then all of it is there and stays.
+// The page scrolls by itself, for some seconds on a slow machine. Then all of it is there and stays. Safari can drop its
+// wishes to scroll, so they are counted.
 async function onScreen(where, parts = VIEWS[where].parts) {
   let got;
-  for (let left = 12, quiet = 0; left && quiet < 3; left--) {
+  for (let left = device ? 30 : 12, quiet = 0; left && quiet < 3; left--) {
     await pause(700);
     const before = got?.picture;
     got = await run(places, parts);
@@ -246,7 +252,8 @@ async function onScreen(where, parts = VIEWS[where].parts) {
   assert.ok(got.sideways <= 0, `${where}, nothing sticks out: ${got.sideways} px`);
   const zoom = parts.includes("#qr-zoom") && await run(() => document.getElementById("qr-zoom").offsetWidth);
   assert.ok(zoom === false || zoom >= 120, `${where}, Zoom is long enough to drag: ${zoom} px`);
-  return `${got.seen}, header to ${got.header}, ${got.picture}${zoom ? `, Zoom ${zoom} px` : ""}`;
+  const wishes = await run(() => { const all = window.wishes; window.wishes = 0; return all; });
+  return `${got.seen}, header to ${got.header}, ${got.picture}${zoom ? `, Zoom ${zoom} px` : ""}, asked to scroll ${wishes} times`;
 }
 async function reads(what) {
   const began = Date.now();
