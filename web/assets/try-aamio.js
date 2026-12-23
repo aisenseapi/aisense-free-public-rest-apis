@@ -38,7 +38,7 @@ import * as aamioFiles from "./try-aamio-files.js?v=20261221a";
 import { makeCard, readCard, usableCard, decodedBytes, decodedText, makeDevicePacket, readDevicePacket, meterValue, toneState, randomScopeKey, wavFromChunks, checkCard, proofBand, pokeFields,
   firstAnswer, PROOF_PREFIX, CARD_SLACK_SECONDS, CONTACT_TEXT, CONTACT_SECONDS, CONTACT_FRAGMENT, contactFragment, readContactFragment } from "./try-aamio-earshot.js?v=20261222f";
 import { makeTalk, partyOf, sameParty, nextPeer, draftId, wordsOf, HEARD_TITLE } from "./try-aamio-talk.js?v=20261222d";
-import { makePeople } from "./try-aamio-people.js?v=20261222d";
+import { makePeople } from "./try-aamio-people.js?v=20261223a";
 import { makeAttachments } from "./try-aamio-attachments.js?v=20261222d";
 import { mountEmoji } from "./try-aamio-emoji.js?v=20261222b";
 import { openCamera } from "./try-aamio-camera.js?v=20261223a";
@@ -223,8 +223,8 @@ function arrive(kind, { tab, title, words = "", action = "Show", element, end = 
     notice.chat ??= chat;
     if (notice.chat !== chat) notice.mixed = true;
     if (notice.mixed) {
-      title = "New messages in several chats";
-      action = "Show chats";
+      title = "New messages in several conversations";
+      action = "Show";
       end = $("talk-recipients");
       go = showChats;
     }

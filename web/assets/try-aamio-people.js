@@ -36,7 +36,7 @@ export function makePeople({ talk, own, select }) {
   receipt.id = "talk-receipt";
   keys.append(summary, compare, receipt);
   const session = document.createElement("span");
-  session.textContent = "Closing or reloading this tab clears your chats and drafts.";
+  session.textContent = "Closing or reloading this tab clears your messages and drafts.";
   session.className = "try-session";
   talk.element.querySelector(".try-talk-box").before(row);
   talk.form.before(hint);
@@ -159,7 +159,7 @@ export function makePeople({ talk, own, select }) {
     if (newcomer) info.push(label(newcomer) + " wrote too. You still write to " + label(peer) + ".");
     else if (multi && peer?.w) {
       info.push((custom ? "All conversations. " : "") + (peer.sealed ? "Private to " : "Sending to ") + label(peer) + ".");
-      if (unseen) info.push(unseen + " new in other chats.");
+      if (unseen) info.push(unseen + " new in other conversations.");
     }
     if (!custom && peer && !(peer.sealed && peer.key && peer.w)) info.push("This contact needs Custom to reply.");
     if (peer?.w) send.setAttribute("aria-label", "Send to " + label(peer));
