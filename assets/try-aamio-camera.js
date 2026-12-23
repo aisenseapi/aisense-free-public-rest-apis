@@ -14,8 +14,9 @@ const PICTURE = { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, 
 // More pixels than this at once make the reader slow on a phone.
 const SIDE = 720;
 const SECONDS = 45;
-// This many pictures in a row that cannot be read, and there is no use in going on.
+// This many pictures in a row that cannot be read, over at least this many seconds, and there is no use in going on.
 const MISSES = 10;
+const PATIENCE = 5;
 // Auto: how much of the dimming the camera offers, in turn, once a few seconds have given nothing.
 const DIMMING = [0, 0.5, 1];
 
@@ -61,6 +62,7 @@ export function openCamera({ video, zoom = null, light = null, onReady, onCode, 
   let times = 0;
   let turn = 0;
   let missed = 0;
+  let good = 0;
   let since = 0;
   // The light: what the camera offers, what it had from the start, what it was told last, and what is wished for now.
   let range = null;
@@ -149,10 +151,11 @@ export function openCamera({ video, zoom = null, light = null, onReady, onCode, 
     try {
       if (video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0) code = look();
       missed = 0;
+      good = began;
     } catch {
-      // A busy phone can fail to give one picture, and then the next one is fine. The camera stops when none comes.
+      // A busy phone can fail to give pictures for a moment, and then they are fine. The camera stops when none comes.
       missed++;
-      if (missed === MISSES) {
+      if (missed >= MISSES && began - good > PATIENCE * 1000) {
         end("picture");
         return;
       }
@@ -210,7 +213,7 @@ export function openCamera({ video, zoom = null, light = null, onReady, onCode, 
       return;
     }
     if (!running()) return;
-    since = performance.now();
+    since = good = performance.now();
     wait();
     findLight();
     onReady(Boolean(range));
