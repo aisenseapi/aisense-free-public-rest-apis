@@ -8,9 +8,9 @@ on:
 permissions:
   contents: read
 
+# A round is not stopped by the next one: the other phones can finish while one is tried again.
 concurrency:
-  group: iphone-safari
-  cancel-in-progress: true
+  group: iphone-safari-${{ github.sha }}
 
 jobs:
   safari:
@@ -41,9 +41,10 @@ jobs:
       - name: The page of this branch, and nothing behind it
         run: |
           for here in 127.0.0.1 ::1; do echo "$here aamio.at board.aamio.at poke.aamio.at aisenseapi.com api.verifyum.com"; done | sudo tee -a /etc/hosts
-          node tools/serve-web.mjs 8461 > /dev/null 2>&1 &
-          sleep 2
-          curl -sf -o /dev/null "$PAGE"
+          node tools/serve-web.mjs 8461 > "$RUNNER_TEMP/server.txt" 2>&1 &
+          # A busy Mac needs more than a moment to start it.
+          for look in $(seq 60); do curl -sf -o /dev/null "$PAGE" && break; sleep 0.5; done
+          curl -sf -o /dev/null "$PAGE" || { cat "$RUNNER_TEMP/server.txt"; exit 1; }
           ! curl -s -m 5 -o /dev/null https://aamio.at/
       - name: The check
         run: node "tools/check-try-aamio-$CHECK.mjs" "$PHONE" "$IOS" pictures
