@@ -170,7 +170,7 @@ function world() {
   return { route, inboxes, posts, log, put, storage, qr, get card() { return card; } };
 }
 
-const SCREENS = { computer: [1280, 800], phone: [390, 660], small: [320, 568], side: [667, 331], tall: [1110, 1267] };
+const SCREENS = { computer: [1280, 800], phone: [390, 660], small: [320, 568], side: [667, 331], long: [776, 356], tall: [1110, 1267] };
 
 async function device(browser, aamio, screen, hash) {
   const [width, height] = SCREENS[screen];
@@ -1867,7 +1867,7 @@ const scenarios = {
     const script = fs.readFileSync(path.join(web, 'assets/try-aamio.js'), 'utf8');
     assert.ok(!script.includes('scrollBy('), 'the page is scrolled to a place, not by a distance');
     const pages = [];
-    for (const screen of ['small', 'phone', 'side', 'computer', 'tall']) {
+    for (const screen of ['small', 'phone', 'side', 'long', 'computer', 'tall']) {
       const page = await device(browser, aamio, screen, '#qrcast');
       await phoneCamera(page, { stops: 2, tall: screen === 'small' || screen === 'phone' });
       await page.click('#qr-camera');
@@ -1875,6 +1875,8 @@ const scenarios = {
       await page.waitForFunction(() => document.getElementById('qr-out').textContent.startsWith('Aim at'));
       await inView(page, ['#qr-view .try-camera-picture', '#qr-light', '#qr-zoom', '#qr-view output', '#qr-cancel', '#qr-out']);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), screen + ': nothing sticks out');
+      const [slider, button] = await page.evaluate(() => [document.getElementById('qr-zoom').offsetWidth, document.getElementById('qr-cancel').offsetHeight]);
+      assert.ok(slider >= 120 && button < 60, `${screen}: Zoom is long enough to drag, ${slider} px, and the button has one line, ${button} px`);
       // After Stop the words and the button that starts it again are on the screen, also when the page has been moved.
       await page.evaluate(() => scrollBy(0, 100));
       await page.click('#qr-cancel');
@@ -1888,7 +1890,7 @@ const scenarios = {
       await page.click('#start-camera-stop');
       await cameraIsOff(page);
       // On its side the phone has just too little room for both, so the words are what counts.
-      await inView(page, screen === 'side' ? ['#start-out'] : ['#start-scan', '#start-out']);
+      await inView(page, ['side', 'long'].includes(screen) ? ['#start-out'] : ['#start-scan', '#start-out']);
       pages.push(page);
     }
     return pages;
