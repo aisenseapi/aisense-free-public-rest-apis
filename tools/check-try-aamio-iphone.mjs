@@ -18,7 +18,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { setTimeout as pause } from "node:timers/promises";
 import { contactFragment, makeDevicePacket } from "../web/assets/try-aamio-earshot.js";
-import { finish, folderOf, note, picture as photograph, rotate, rotateByKey, show, step, turnOn } from "./iphone.mjs";
+import { finish, folderOf, light, note, picture as photograph, rotate, rotateByKey, show, step, turnOn } from "./iphone.mjs";
 
 const PAGE = process.env.PAGE || "https://aisense.no/try-aamio";
 const [phone, version, pictures = "pictures"] = process.argv.slice(2);
@@ -85,8 +85,9 @@ const press = (selector) => run((name) => document.querySelector(name).click(), 
 async function picture(name) {
   const png = `${folder}/${name}.png`;
   await pause(device ? 2500 : 0); // A slow machine draws the screen in pieces.
-  if (device) photograph(device, png);
-  else writeFileSync(png, Buffer.from(await go("GET", "/screenshot"), "base64"));
+  if (device) return photograph(device, png);
+  writeFileSync(png, Buffer.from(await go("GET", "/screenshot"), "base64"));
+  return light(png);
 }
 async function turn(side) {
   // A slow machine takes long. Asked twice, the phone would turn twice.
@@ -118,7 +119,7 @@ function watch() {
   window.missed = [];
   window.wishes = 0;
   const scroll = window.scrollTo;
-  window.scrollTo = (...where) => { window.wishes++; scroll.apply(window, where); };
+  window.scrollTo = (...where) => { window.wishes++; if (!window.deaf) scroll.apply(window, where); };
   const pen = CanvasRenderingContext2D.prototype;
   const noted = (name, work) => function (...rest) {
     try {
@@ -269,6 +270,88 @@ const clean = async () => {
   if (missed.length) note(`${missed.length} pictures could not be read, and the page went on: ${[...new Set(missed)].join(" / ")}`);
 };
 
+// Is the camera picture on the phone's screen, and not only in the page? Safari puts it there itself, and not while its
+// place is outside the screen. So the camera starts where the page happens to be, in sight and outside the screen, and the
+// page goes away from it and back. When the box stays empty, one thing after another is tried until the picture is there.
+async function shows(trial) {
+  const place = (name, part) => run(async (which, how) => {
+    for (let i = 0; i < 40; i++) {
+      const by = document.querySelector(which).getBoundingClientRect().top - innerHeight * how;
+      if (Math.abs(by) < 4 || (scrollY < 1 && by < 0)) break;
+      scrollBy({ top: by, behavior: "instant" });
+      await new Promise((done) => setTimeout(done, 150));
+    }
+  }, name, part);
+  const tries = [
+    ["three seconds more", () => pause(3000)],
+    ["the element is hidden and shown", (video) => run(async (name) => {
+      const one = document.querySelector(name);
+      one.style.display = "none";
+      one.getBoundingClientRect();
+      await new Promise((done) => setTimeout(done, 100));
+      one.style.display = "";
+    }, video)],
+    ["the camera is put into it again", (video) => run((name) => {
+      const one = document.querySelector(name);
+      const stream = one.srcObject;
+      one.srcObject = null;
+      one.srcObject = stream;
+      return one.play();
+    }, video)],
+  ];
+  const empty = Number(process.env.EMPTY || 25);
+  const look = async (name, video) => {
+    let seen = await picture(name);
+    if (seen > empty) return String(seen);
+    const said = [`EMPTY ${seen}`];
+    for (const [what, work] of tries) {
+      await work(video);
+      await pause(1500);
+      seen = await picture(`${name}-${said.length}`);
+      said.push(`${what}: ${seen}`);
+      if (seen > empty) break;
+    }
+    return said.join(", ");
+  };
+  const all = [];
+  for (const where of ["Custom", "Auto"]) {
+    const { tab, start, stop, parts: [box] } = VIEWS[where];
+    for (let round = 1; round <= Number(process.env.ROUNDS || 3); round++) {
+      for (const how of round === 1 ? ["as it is", "in sight", "outside"] : ["in sight", "outside"]) {
+        await trial(`${round}, ${where}, ${how}`, async () => {
+          const name = `${where}-${round}-${how}`.toLowerCase().replaceAll(" ", "-");
+          await press(tab);
+          if (how !== "as it is") await place(start, how === "in sight" ? 0.3 : where === "Custom" ? 1.1 : -1);
+          await run((deaf) => { Object.assign(window, { deaf, wishes: 0 }); }, how === "outside");
+          await press(start);
+          await ready(where);
+          const away = await run((which) => {
+            const { top, bottom } = document.querySelector(which).getBoundingClientRect();
+            return Math.round(top > innerHeight ? top - innerHeight : Math.max(0, -bottom));
+          }, box);
+          if (how === "outside") await pause(1500);
+          await run(() => { window.deaf = false; });
+          await onScreen(where);
+          const seen = [`started ${away ? away + " px outside the screen" : "in sight"}: ${await look(name, box + " video")}`];
+          if (how === "in sight") {
+            await place(".site-footer", 0.5);
+            await pause(2000);
+            await place(box, 0.15);
+            await pause(1000);
+            seen.push(`away and back: ${await look(name + "-back", box + " video")}`);
+          }
+          await press(stop);
+          await until("the camera is off", 10, stopped);
+          await clean();
+          all.push(...seen);
+          return seen.join("; ");
+        });
+      }
+    }
+  }
+  note(`${all.filter((one) => one.includes("EMPTY")).length} of ${all.length} looks found the box empty`);
+}
+
 // Safari's driver first, while the machine is idle.
 async function start() {
   own = spawn("safaridriver", ["-p", "4455"], { stdio: "inherit" });
@@ -308,6 +391,10 @@ try {
     await visit("#qrcast");
     return run(() => [navigator.userAgent.match(/Version\/[\d.]+/)?.[0], `${innerWidth}x${innerHeight}`, "safe: " + isSecureContext].join(", "));
   });
+  if (process.env.ONLY === "picture") {
+    await shows(trial);
+    throw null;
+  }
   for (const where of ["Custom", "Auto"]) {
     const { tab, start, stop, out } = VIEWS[where];
     await trial(`${where} with Safari's own test camera, everything on the screen`, async () => {
@@ -430,7 +517,7 @@ try {
     await until("Custom says so", 40, starts, "#qr-out", "Could not start the camera.");
   });
 } catch (error) {
-  await step("the start", () => { throw error; });
+  if (error) await step("the start", () => { throw error; });
 } finally {
   if (session && !silent) await go("DELETE", "").catch(() => {});
   own?.kill();

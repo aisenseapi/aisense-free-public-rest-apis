@@ -1,8 +1,9 @@
 // A simulated iPhone on a Mac with Xcode, for the checks that need a real Safari.
 import { execFileSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { cpus } from "node:os";
 import { setTimeout as pause } from "node:timers/promises";
+import { inflateSync } from "node:zlib";
 
 export const command = (name, ...args) => execFileSync(name, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 600_000 });
 const began = Date.now();
@@ -75,10 +76,47 @@ export function smaller(file) {
   command("sips", "-s", "format", "jpeg", "-s", "formatOptions", "60", "-Z", "1200", file, "--out", file.replace(/png$/, "jpg"));
   command("rm", file);
 }
-// The whole screen with Safari's own bars.
+// How light the camera's place on a standing phone is, from 0 to 255. The empty box is 17, and any camera picture is more.
+export function light(file) {
+  const png = readFileSync(file);
+  const parts = [];
+  let width, height, step, bytes;
+  for (let at = 8; at < png.length;) {
+    const size = png.readUInt32BE(at);
+    const data = png.subarray(at + 8, at + 8 + size);
+    const kind = png.toString("latin1", at + 4, at + 8);
+    if (kind === "IHDR") {
+      [width, height, bytes] = [data.readUInt32BE(0), data.readUInt32BE(4), data[8] / 8];
+      step = { 2: 3, 6: 4 }[data[9]] * bytes;
+      if (!step || bytes < 1 || data[12]) throw new Error("a kind of picture that is not read here: " + [...data.subarray(8)]);
+    } else if (kind === "IDAT") parts.push(data);
+    at += size + 12;
+  }
+  const raw = inflateSync(Buffer.concat(parts));
+  const line = width * step;
+  let above = Buffer.alloc(line);
+  let sum = 0, count = 0;
+  for (let y = 0; y < Math.round(height * 0.5); y++) {
+    const how = raw[y * (line + 1)];
+    const row = raw.subarray(y * (line + 1) + 1, (y + 1) * (line + 1));
+    for (let x = 0; x < line; x++) {
+      const [left, up, corner] = [x < step ? 0 : row[x - step], above[x], x < step ? 0 : above[x - step]];
+      const [a, b, c] = [Math.abs(up - corner), Math.abs(left - corner), Math.abs(left + up - 2 * corner)];
+      row[x] += [0, left, up, (left + up) >> 1, a <= b && a <= c ? left : b <= c ? up : corner][how];
+    }
+    above = row;
+    if (y < height * 0.33) continue;
+    for (let x = Math.round(width * 0.12); x < width * 0.6; x++, count++) sum += row[x * step + bytes];
+  }
+  return Math.round(sum / count);
+}
+
+// The whole screen with Safari's own bars. It says how light the camera's place is.
 export function picture(device, file) {
   command("xcrun", "simctl", "io", device, "screenshot", file);
+  const seen = light(file);
   smaller(file);
+  return seen;
 }
 
 // ---- The steps of a check ----
