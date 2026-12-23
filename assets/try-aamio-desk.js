@@ -5,7 +5,7 @@ import { hashPrefix, isKey, scopeAddress, verify } from "aamio";
 import { makeCard, readCard, checkCard, PROOF_PREFIX, randomScopeKey } from "./try-aamio-earshot.js?v=20261222f";
 import { encode } from "./aamio/qrcode-qrcast-0.5.0/symbol.js";
 import { wordsOf } from "./try-aamio-talk.js?v=20261222d";
-import { openCamera } from "./try-aamio-camera.js?v=20261223a";
+import { openCamera } from "./try-aamio-camera.js?v=20261223b";
 
 const ADDRESS = /^[a-z2-7]{20}$/;
 const LIMIT = 8;
@@ -61,7 +61,7 @@ export function draw(canvas, text, scale = 8) {
   }));
 }
 
-export function initDesk({ client, exclusive, describe, setText, talkBox, arrive, bring, reviewCard, closeReview, reviewPoke, scannedCode, go, nameOf }) {
+export function initDesk({ client, exclusive, describe, setText, talkBox, arrive, bring, near, keep, reviewCard, closeReview, reviewPoke, scannedCode, go, nameOf }) {
   const $ = (id) => document.getElementById(id);
   const deskOut = $("desk-out");
   const qrOut = $("qr-out");
@@ -287,12 +287,17 @@ export function initDesk({ client, exclusive, describe, setText, talkBox, arrive
 
   function stopCamera(message = "Camera stopped.") {
     if (!camera) return;
-    camera.stop();
-    camera = null;
-    $("qr-view").hidden = true;
-    $("qr-camera").hidden = false;
-    input.readOnly = proof.readOnly = $("qr-check").disabled = false;
-    setText(qrOut, message);
+    const here = near($("qr-view"));
+    keep($("qr-view"), () => {
+      camera.stop();
+      camera = null;
+      $("qr-view").hidden = true;
+      $("qr-camera").hidden = false;
+      input.readOnly = proof.readOnly = $("qr-check").disabled = false;
+      setText(qrOut, message);
+    });
+    // What it says, and the button that starts it again, are on the screen together.
+    if (message && here) bring($("qr-camera"), qrOut);
   }
 
   // Without a camera the two fields are the way in, so they open by themselves.
@@ -365,6 +370,7 @@ export function initDesk({ client, exclusive, describe, setText, talkBox, arrive
         aim("Aim at one QR code at a time. Zoom in on a small one" + (withLight ? ", and turn Light down if the screen glares." : "."));
       },
       onCode: seen,
+      onTurn: () => bring($("qr-scan")),
       onEnd(reason) {
         if (reason === "time") stopCamera("Camera time is up. Scan again or paste the link or both codes.");
         else if (reason === "start") paste("Could not start the camera. Check permission or paste the link or both codes.");

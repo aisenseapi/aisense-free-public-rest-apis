@@ -42,9 +42,10 @@ export function readPart(part, turn) {
 }
 
 // Opens the camera and reads until stop(). onCode gets every code that is read, onReady is told whether there is light
-// to turn, and onEnd says why the camera stopped by itself: "start", "picture" or "time". zoom and light are the two
-// sliders, each in its own label.
-export function openCamera({ video, zoom = null, light = null, onReady, onCode, onEnd }) {
+// to turn, and onEnd says why the camera stopped by itself: "start", "picture" or "time". onTurn comes when the phone
+// has been turned, since the page then moves away under the picture. zoom and light are the two sliders, each in its own
+// label.
+export function openCamera({ video, zoom = null, light = null, onReady, onCode, onEnd, onTurn }) {
   const box = video.parentElement;
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
@@ -54,6 +55,8 @@ export function openCamera({ video, zoom = null, light = null, onReady, onCode, 
   let track = null;
   let next = 0;
   let limit = 0;
+  let turning = 0;
+  let times = 0;
   let turn = 0;
   let since = 0;
   // The light: what the camera offers, what it had from the start, what it was told last, and what is wished for now.
@@ -68,6 +71,7 @@ export function openCamera({ video, zoom = null, light = null, onReady, onCode, 
     open.abort();
     clearTimeout(next);
     clearTimeout(limit);
+    clearTimeout(turning);
     video.srcObject = null;
     video.style.transform = "";
     const off = () => stream?.getTracks().forEach((item) => item.stop());
@@ -164,6 +168,21 @@ export function openCamera({ video, zoom = null, light = null, onReady, onCode, 
   if (light) {
     light.closest("label").hidden = true;
     light.addEventListener("input", () => { shine(light.valueAsNumber); wait(); }, { signal: open.signal });
+  }
+  // Safari moves the page itself while the phone turns, and drops every other wish to scroll until that is over. A slow
+  // phone takes longer, so onTurn comes a few times. A hand that moves the page after the first of them decides.
+  const turned = () => {
+    times++;
+    onTurn();
+    if (times < 8) turning = setTimeout(turned, 500);
+  };
+  matchMedia("(orientation: portrait)").addEventListener("change", () => {
+    clearTimeout(turning);
+    times = 0;
+    turning = setTimeout(turned, 500);
+  }, { signal: open.signal });
+  for (const hand of ["touchmove", "wheel", "keydown"]) {
+    addEventListener(hand, () => { if (times) clearTimeout(turning); }, { passive: true, signal: open.signal });
   }
   wait();
   (async () => {
