@@ -16,7 +16,8 @@ import { setTimeout as pause } from "node:timers/promises";
 import { contactFragment, makeDevicePacket } from "../web/assets/try-aamio-earshot.js";
 
 const PAGE = process.env.PAGE || "https://aisense.no/try-aamio";
-const [phone, version, folder = "pictures"] = process.argv.slice(2);
+const [phone, version, pictures = "pictures"] = process.argv.slice(2);
+const folder = `${pictures}/${(phone || "browser").toLowerCase().replaceAll(/[^a-z0-9]+/g, "-").replace(/-$/, "")}`;
 const command = (name, ...args) => execFileSync(name, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 600_000 });
 mkdirSync(folder, { recursive: true });
 
@@ -38,7 +39,8 @@ let device = null;
 let session = "";
 
 async function ask(method, path, body) {
-  const answer = await fetch(driver + path, { method, headers: { "content-type": "application/json" }, body: body && JSON.stringify(body) });
+  const answer = await fetch(driver + path, { method, headers: { "content-type": "application/json" }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(180_000) })
+    .catch((error) => { throw new Error(`the driver gave no answer to ${method} ${path}: ${error.cause?.code || error.cause?.message || error.message}`); });
   const { value } = await answer.json();
   if (!answer.ok) throw new Error(`${value?.error}: ${value?.message}`.slice(0, 300));
   return value;
@@ -203,6 +205,56 @@ async function clean() {
   assert.deepEqual(problems, [], "errors on the page");
 }
 
+const began = Date.now();
+const note = (words) => console.log(`${String(Math.round((Date.now() - began) / 1000)).padStart(4)} s  ${words}`);
+// Safari's driver first, while the machine is idle. Then the phone, with Safari opened once: its very first start is slow.
+async function start() {
+  own = spawn("safaridriver", ["--diagnose", "-p", "4455"], { stdio: "inherit" });
+  own.on("error", (error) => note("the driver: " + error.message));
+  own.on("exit", (code, signal) => note(`the driver ended: ${code ?? signal}`));
+  driver = "http://127.0.0.1:4455";
+  for (const end = Date.now() + 120_000; ;) {
+    const why = await fetch(driver + "/status").then((answer) => (answer.ok ? "" : "status " + answer.status), (error) => error.cause?.code || error.message);
+    if (!why) break;
+    if (Date.now() > end) throw new Error("Safari's driver is not up: " + why);
+    await pause(250);
+  }
+  note("the driver is up");
+  const all = JSON.parse(command("xcrun", "simctl", "list", "devices", "available", "-j")).devices;
+  const found = all["com.apple.CoreSimulator.SimRuntime.iOS-" + version.replaceAll(".", "-")]?.find((one) => one.name === phone);
+  if (!found) throw new Error(`no ${phone} with iOS ${version} here: ${JSON.stringify(Object.fromEntries(Object.entries(all).map(([os, list]) => [os.split(".").pop(), list.map((one) => one.name)])))}`);
+  device = found.udid;
+  command("xcrun", "simctl", "bootstatus", device, "-b");
+  command("open", "-a", "Simulator", "--args", "-CurrentDeviceUDID", device);
+  note("the phone is up");
+  command("xcrun", "simctl", "launch", device, "com.apple.mobilesafari");
+  await pause(15_000);
+  command("xcrun", "simctl", "terminate", device, "com.apple.mobilesafari");
+}
+async function openSafari() {
+  const wanted = device ? { browserName: "safari", platformName: "iOS", "safari:useSimulator": true, "safari:deviceUDID": device } : {};
+  for (let left = device ? 3 : 1; ;) {
+    try {
+      const opened = await ask("POST", "/session", { capabilities: { alwaysMatch: wanted } });
+      session = opened.sessionId;
+      const said = opened.capabilities;
+      return note(`${phone || "a browser"}: ${said.browserName} ${said.browserVersion}, ${said.platformName} ${said["safari:platformVersion"] || ""}`);
+    } catch (error) {
+      note("no session: " + error.message);
+      if (!--left) throw error;
+      await pause(5000);
+    }
+  }
+}
+// What Safari's driver wrote about itself, for a start that failed.
+function driverLog() {
+  try {
+    console.log(command("/bin/bash", "-c", 'cd ~/Library/Logs/com.apple.WebDriver && for f in $(ls -t | head -2); do echo "== $f"; tail -n 40 "$f" | cut -c1-400; done; xcrun simctl list devices booted; lsof -nP -iTCP -sTCP:LISTEN | grep -i -E "driver|4455"'));
+  } catch (error) {
+    console.log("no log of the driver: " + error.message.slice(0, 300));
+  }
+}
+
 const results = [];
 async function step(name, work) {
   const began = Date.now();
@@ -218,22 +270,9 @@ async function step(name, work) {
 }
 
 try {
-  if (!driver) {
-    const all = JSON.parse(command("xcrun", "simctl", "list", "devices", "available", "-j")).devices;
-    const found = all["com.apple.CoreSimulator.SimRuntime.iOS-" + version.replaceAll(".", "-")]?.find((one) => one.name === phone);
-    if (!found) throw new Error(`no ${phone} with iOS ${version} here: ${JSON.stringify(Object.fromEntries(Object.entries(all).map(([os, list]) => [os.split(".").pop(), list.map((one) => one.name)])))}`.slice(0, 1500));
-    device = found.udid;
-    command("xcrun", "simctl", "bootstatus", device, "-b");
-    command("open", "-a", "Simulator", "--args", "-CurrentDeviceUDID", device);
-    own = spawn("safaridriver", ["-p", "4455"], { stdio: "inherit" });
-    driver = "http://127.0.0.1:4455";
-    for (let i = 0; i < 50 && !(await fetch(driver + "/status").then((answer) => answer.ok, () => false)); i++) await pause(200);
-  }
-  const wanted = device ? { browserName: "safari", platformName: "iOS", "safari:useSimulator": true, "safari:deviceUDID": device } : {};
-  const opened = await ask("POST", "/session", { capabilities: { alwaysMatch: wanted } });
-  session = opened.sessionId;
+  if (!driver) await start();
+  await openSafari();
   await go("POST", "/timeouts", { script: 30_000, pageLoad: 60_000 });
-  console.log(`${phone || "a browser"}: ${opened.capabilities.browserName} ${opened.capabilities.browserVersion}, ${opened.capabilities.platformName} ${opened.capabilities["safari:platformVersion"] || ""}`);
 
   await step("Custom with Safari's own test camera", async () => {
     await look("Custom");
@@ -368,9 +407,11 @@ try {
 } catch (error) {
   results.push(false);
   console.log("FAIL  " + error.message.slice(0, 1800));
+  if (own) driverLog();
 } finally {
   if (session) await go("DELETE", "").catch(() => {});
   own?.kill();
+  if (device) command("xcrun", "simctl", "shutdown", device);
 }
 console.log(`${results.filter(Boolean).length} of ${results.length} steps passed`);
 process.exit(results.length && results.every(Boolean) ? 0 : 1);
