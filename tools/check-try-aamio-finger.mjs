@@ -52,10 +52,10 @@ function see() {
   const [size, ...lines] = command(finger, "see", shot).trim().split("\n");
   const dots = Math.min(...size.split(" ").map(Number)) > 1000 ? 3 : 2;
   const [w, h] = size.split(" ").map((one) => Number(one) / dots);
-  // The window has a title above the phone's own screen.
+  // The window has a title above the phone's own screen, in two rows on a narrow phone.
   const scale = width / w;
   const title = height - h * scale;
-  assert.ok(title > 15 && title < 70, `the window is the phone's screen and a title: ${[left, top, width, height]} for ${w} x ${h}`);
+  assert.ok(title > 15 && title < 100, `the window is the phone's screen and a title: ${[left, top, width, height]} for ${w} x ${h}`);
   screen = { width: w, height: h, box: [left, top, width, height], place: (x, y) => [left + x * scale, top + height - (h - y) * scale] };
   return lines.map((line) => /^(-?\d+) (-?\d+) (\d+) (\d+) (.+)$/.exec(line)).filter(Boolean).map(([, ...found]) => {
     const [x, y, wide, high] = found.slice(0, 4).map((one) => Number(one) / dots);
