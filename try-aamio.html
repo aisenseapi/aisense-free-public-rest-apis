@@ -367,6 +367,14 @@ html { scroll-behavior: auto; }
   .try-camera-picture { width: min(100%, 55vh); aspect-ratio: 1; }
   .try-camera { grid-template-columns: minmax(0, 55vh) auto; }
 }
+/* A phone on its side: the controls stand beside the picture, so all of it is on the screen. */
+@media (min-width: 480px) and (max-height: 460px) {
+  .try-camera-picture { width: min(100%, 66vh); aspect-ratio: 4 / 3; }
+  .try-camera { grid-template-columns: minmax(0, 66vh) auto minmax(0, 1fr); }
+  .try-camera .try-camera-picture, .try-camera .try-camera-light { grid-row: 1 / 4; }
+  .try-camera .try-camera-zoom, .try-camera .try-small-button { grid-column: 3; }
+  #start-camera:not([hidden]) { display: flex; gap: 12px; }
+}
 #qr-pair > .try-inbox-label, #qr-compare, #qr-paste, #qr-pair > details { margin-top: 14px; }
 #qr-again { margin-top: 18px; min-height: 44px; }
 .try-request + .try-request { margin-top: 18px; padding-top: 6px; border-top: 1px solid var(--border); }
