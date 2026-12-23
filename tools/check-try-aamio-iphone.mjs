@@ -12,6 +12,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { loadavg } from "node:os";
 import { setTimeout as pause } from "node:timers/promises";
 import { contactFragment, makeDevicePacket } from "../web/assets/try-aamio-earshot.js";
 
@@ -63,44 +64,74 @@ async function until(what, seconds, fn, ...args) {
     await pause(100);
   }
 }
-// A finger on something, until the page hears it: Safari shows a tip of its own on a new phone, and a tip takes the tap.
-async function tap(selector) {
-  const press = async (name) => {
-    await run((one) => {
-      window.heard = false;
-      document.addEventListener("click", (event) => { window.heard = Boolean(event.target.closest(one)); }, { once: true, capture: true });
-    }, name);
-    const found = await go("POST", "/element", { using: "css selector", value: name });
-    await go("POST", `/element/${Object.values(found)[0]}/click`, {});
-    for (let i = 0; i < 30; i++) {
-      if (await run(() => window.heard)) return true;
-      await pause(100);
+// A finger on something. Safari's driver does not always turn its touches into a click, so the page notes what it felt,
+// and the script presses the button itself when no click came. A step says so.
+let byScript = 0;
+async function finger(selector) {
+  await run((name) => {
+    window.heard = false;
+    if (window.felt) return void (window.felt.length = 0);
+    window.felt = [];
+    for (const type of ["touchstart", "touchend", "touchcancel", "pointerdown", "pointerup", "pointercancel", "mousedown", "mouseup", "click", "contextmenu", "selectionchange"]) {
+      addEventListener(type, (event) => {
+        const at = event.changedTouches?.[0] || event;
+        const on = event.target?.closest?.("[id]")?.id || event.target?.nodeName || "";
+        window.felt.push(`${type}@${Math.round(performance.now())}${at.clientX === undefined ? "" : ` ${Math.round(at.clientX)},${Math.round(at.clientY)}`} ${on}`);
+        if (type === "click" && event.target.closest(window.meant)) window.heard = true;
+      }, { capture: true, passive: true });
     }
-    return false;
-  };
-  for (let left = 4; !(await press(selector)); left--) {
-    if (!left) throw new Error("the page never heard the tap on " + selector);
-    note(`something lies over ${selector}: a tap on the heading, then once more`);
-    await press("h1");
-    await pause(1000);
+  }, selector);
+  const box = await run((name) => {
+    window.meant = name;
+    const { left, top, width, height } = document.querySelector(name).getBoundingClientRect();
+    return `${Math.round(left)},${Math.round(top)} ${Math.round(width)}x${Math.round(height)}`;
+  }, selector);
+  const found = await go("POST", "/element", { using: "css selector", value: selector });
+  const began = Date.now();
+  await go("POST", `/element/${Object.values(found)[0]}/click`, {});
+  const took = Date.now() - began;
+  for (let i = 0; i < 20 && !(await run(() => window.heard)); i++) await pause(100);
+  return { heard: await run(() => window.heard), felt: `${selector} at ${box}, the driver took ${took} ms: ${(await run(() => window.felt.join("; "))).slice(0, 900) || "nothing"}` };
+}
+async function tap(selector) {
+  const { heard, felt } = await finger(selector);
+  if (heard) return;
+  note("no click, " + felt);
+  byScript++;
+  await run((name) => {
+    getSelection().removeAllRanges();
+    document.querySelector(name).click();
+  }, selector);
+}
+// The same finger on a button of an empty page: without a click here, the driver is to blame and not the page.
+async function plainButton() {
+  await go("POST", "/url", { url: "about:blank" });
+  await run(() => {
+    document.head.innerHTML = '<meta name="viewport" content="width=device-width, initial-scale=1">';
+    document.body.innerHTML = '<p style="margin:60px 20px">A plain page</p><button id="plain" style="margin:0 20px;padding:20px;font-size:20px">Press</button>';
+  });
+  await pause(1000);
+  for (let i = 1; i <= 3; i++) {
+    const { heard, felt } = await finger("#plain");
+    note(`a plain page, finger ${i}: ${heard ? "a click" : "no click"}, ${felt}`);
+    await pause(1500);
   }
 }
-// The page as the driver sees it, and the whole screen with Safari's own bars.
+// The whole screen with Safari's own bars. The driver is not asked, so there is a picture when it is stuck too.
 async function picture(name) {
-  writeFileSync(`${folder}/${name}.png`, Buffer.from(await go("GET", "/screenshot"), "base64"));
-  if (!device) return;
-  command("xcrun", "simctl", "io", device, "screenshot", `${folder}/${name}-screen.png`);
-  for (const one of [name, name + "-screen"]) {
-    command("sips", "-s", "format", "jpeg", "-s", "formatOptions", "60", "-Z", "1000", `${folder}/${one}.png`, "--out", `${folder}/${one}.jpg`);
-    command("rm", `${folder}/${one}.png`);
-  }
+  const file = `${folder}/${name}.png`;
+  if (!device) return writeFileSync(file, Buffer.from(await go("GET", "/screenshot"), "base64"));
+  command("xcrun", "simctl", "io", device, "screenshot", file);
+  command("sips", "-s", "format", "jpeg", "-s", "formatOptions", "60", "-Z", "1200", file, "--out", file.replace(/png$/, "jpg"));
+  command("rm", file);
 }
 async function turn(side) {
   const turned = () => until(side ? "the phone lies on its side" : "the phone stands", 15, (wide) => (innerWidth > innerHeight) === wide, side);
   if (process.env.DRIVER) await go("POST", "/orientation", { orientation: side ? "LANDSCAPE" : "PORTRAIT" });
   else {
+    // The phone runs without a window until it is to be turned.
     const press = (what) => {
-      command("open", "-a", "Simulator");
+      command("/bin/bash", "-c", `pgrep -x Simulator >/dev/null || { open -a Simulator --args -CurrentDeviceUDID ${device}; sleep 15; }; open -a Simulator`);
       command("osascript", "-e", `tell application "System Events" to tell process "Simulator" to ${what}`);
     };
     press(`click menu item "Rotate ${side ? "Left" : "Right"}" of menu 1 of menu bar item "Device" of menu bar 1`);
@@ -116,6 +147,12 @@ async function turn(side) {
 // ---- In the page ----
 // Counts what the reader takes, and keeps what the camera was asked for and gave.
 function watch() {
+  // A finger that lands elsewhere does nothing: this check opens no inbox.
+  addEventListener("click", (event) => {
+    if (event.target.closest("#start-scan, #start-camera-stop, #qr-camera, #qr-cancel")) return;
+    event.stopImmediatePropagation();
+    event.preventDefault();
+  }, { capture: true });
   window.problems = [];
   addEventListener("error", (event) => window.problems.push(event.message));
   addEventListener("unhandledrejection", (event) => window.problems.push(String(event.reason)));
@@ -259,8 +296,7 @@ async function start() {
   if (!found) throw new Error(`no ${phone} with iOS ${version} here: ${JSON.stringify(Object.fromEntries(Object.entries(all).map(([os, list]) => [os.split(".").pop(), list.map((one) => one.name)])))}`);
   device = found.udid;
   command("xcrun", "simctl", "bootstatus", device, "-b");
-  command("open", "-a", "Simulator", "--args", "-CurrentDeviceUDID", device);
-  note("the phone is up");
+  note("the phone is up, the load is " + loadavg().map((one) => one.toFixed(1)).join(" "));
   command("xcrun", "simctl", "launch", device, "com.apple.mobilesafari");
   await pause(15_000);
   command("xcrun", "simctl", "terminate", device, "com.apple.mobilesafari");
@@ -293,10 +329,11 @@ const results = [];
 async function step(name, work) {
   if (silent) return;
   const began = Date.now();
+  const before = byScript;
   try {
     const said = await work();
     results.push(true);
-    console.log(`ok    ${name} (${((Date.now() - began) / 1000).toFixed(1)} s)${said ? ": " + said : ""}`);
+    console.log(`ok    ${name} (${((Date.now() - began) / 1000).toFixed(1)} s${byScript > before ? ", pressed by the script" : ""})${said ? ": " + said : ""}`);
   } catch (error) {
     results.push(false);
     console.log(`FAIL  ${name}: ${error.message.slice(0, 900)}`);
@@ -309,6 +346,7 @@ try {
   await openSafari();
   await go("POST", "/timeouts", { script: 30_000, pageLoad: 60_000 });
 
+  await plainButton().catch((error) => note("the plain page: " + error.message));
   await step("Custom with Safari's own test camera", async () => {
     await look("Custom");
     await ready("Custom");
@@ -332,29 +370,9 @@ try {
   await step("Custom, everything on the screen", async () => {
     const said = await onScreen("Custom");
     await picture("custom");
-    return said;
-  });
-  await step("a finger on Zoom", async () => {
-    const before = await run(() => {
-      window.steps = [];
-      document.getElementById("qr-zoom").addEventListener("input", (event) => window.steps.push(event.target.valueAsNumber));
-      const { left, top, width, height } = document.getElementById("qr-zoom").getBoundingClientRect();
-      return { x: Math.round(left), y: Math.round(top + height / 2), width, scroll: scrollY, looks: window.looks };
-    });
-    assert.ok(before.width > 100, "the slider is there: " + before.width);
-    const move = (part, duration) => ({ type: "pointerMove", duration, origin: "viewport", x: Math.round(before.x + 14 + (before.width - 28) * part), y: before.y });
-    await go("POST", "/actions", { actions: [{ type: "pointer", id: "finger", parameters: { pointerType: "touch" }, actions: [
-      move(0, 0), { type: "pointerDown", button: 0 }, ...[0.15, 0.3, 0.45, 0.6].map((part) => move(part, 250)), { type: "pause", duration: 600 }, { type: "pointerUp", button: 0 }] }] });
-    const after = await run(() => ({ value: document.getElementById("qr-zoom").valueAsNumber, said: document.querySelector("#qr-view output").textContent,
-      shown: document.getElementById("qr-video").style.transform, steps: window.steps, scroll: scrollY, looks: window.looks }));
-    assert.ok(after.value > 2 && after.value < 3.6, "the slider follows the finger: " + JSON.stringify(after));
-    assert.ok(after.steps.length > 2 && after.shown === `scale(${after.value})` && after.said === after.value.toFixed(1) + "x", JSON.stringify(after));
-    assert.equal(after.scroll, before.scroll, "the page stays where it is");
-    assert.ok(after.looks > before.looks, "the camera is read under the finger");
-    await picture("zoom");
     await tap("#qr-cancel");
     await until("the camera is off", 3, stopped);
-    return `${after.said} after ${after.steps.length} steps, ${after.looks - before.looks} looks meanwhile`;
+    return said;
   });
   await step("Auto with Safari's own test camera", async () => {
     await look("Auto");
@@ -440,6 +458,38 @@ try {
     await tap("#qr-cancel");
     return "back: " + said + "; then the camera is read again";
   });
+  // Last, since the driver may never answer again after a finger that moves: https://bugs.webkit.org/show_bug.cgi?id=322937
+  await step("a finger on Zoom", async () => {
+    await look("Custom");
+    await ready("Custom");
+    await reading();
+    const before = await run(() => {
+      window.steps = [];
+      document.getElementById("qr-zoom").addEventListener("input", (event) => window.steps.push(event.target.valueAsNumber));
+      // What happens, written over the page's header for the picture: the driver may not be there to tell.
+      const board = document.body.appendChild(document.createElement("pre"));
+      board.style.cssText = "position:fixed;top:0;left:0;z-index:9999;margin:0;padding:4px;background:#fff;font:13px monospace;pointer-events:none";
+      const from = window.looks;
+      setInterval(() => { board.textContent = `zoom ${document.getElementById("qr-zoom").value}, steps ${window.steps.length}, looks ${window.looks - from}\nscroll ${scrollY}, ${document.getElementById("qr-video").style.transform}`; }, 200);
+      const { left, top, width, height } = document.getElementById("qr-zoom").getBoundingClientRect();
+      return { x: Math.round(left), y: Math.round(top + height / 2), width, scroll: scrollY, looks: window.looks };
+    });
+    assert.ok(before.width > 100, "the slider is there: " + before.width);
+    const move = (part, duration) => ({ type: "pointerMove", duration, origin: "viewport", x: Math.round(before.x + 14 + (before.width - 28) * part), y: before.y });
+    await go("POST", "/actions", { actions: [{ type: "pointer", id: "finger", parameters: { pointerType: "touch" }, actions: [
+      move(0, 0), { type: "pointerDown", button: 0 }, ...[0.15, 0.3, 0.45, 0.6].map((part) => move(part, 250)), { type: "pause", duration: 600 }, { type: "pointerUp", button: 0 }] }] });
+    await pause(500);
+    await picture("zoom");
+    const after = await run(() => ({ value: document.getElementById("qr-zoom").valueAsNumber, said: document.querySelector("#qr-view output").textContent,
+      shown: document.getElementById("qr-video").style.transform, steps: window.steps, scroll: scrollY, looks: window.looks }));
+    assert.ok(after.value > 2 && after.value < 3.6, "the slider follows the finger: " + JSON.stringify(after));
+    assert.ok(after.steps.length > 2 && after.shown === `scale(${after.value})` && after.said === after.value.toFixed(1) + "x", JSON.stringify(after));
+    assert.equal(after.scroll, before.scroll, "the page stays where it is");
+    assert.ok(after.looks > before.looks, "the camera is read under the finger");
+    await tap("#qr-cancel");
+    await until("the camera is off", 3, stopped);
+    return `${after.said} after ${after.steps.length} steps, ${after.looks - before.looks} looks meanwhile`;
+  });
 } catch (error) {
   results.push(false);
   console.log("FAIL  " + error.message.slice(0, 1800));
@@ -447,7 +497,7 @@ try {
 } finally {
   if (session && !silent) await go("DELETE", "").catch(() => {});
   own?.kill();
-  if (device) command("/bin/bash", "-c", `xcrun simctl shutdown ${device}; pkill -x Simulator; true`);
+  if (device) command("/bin/bash", "-c", `f=$(ls -t ~/Library/Logs/com.apple.WebDriver/* | head -1); [ -f "$f" ] && gzip -c "$f" > "${folder}/driver.txt.gz"; xcrun simctl shutdown ${device}; pkill -x Simulator; true`);
 }
 console.log(`${results.filter(Boolean).length} of ${results.length} steps passed`);
 process.exit(results.length && results.every(Boolean) ? 0 : 1);
