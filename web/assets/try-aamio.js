@@ -117,6 +117,13 @@ function inSight(element) {
   return box.bottom > top && box.bottom <= bottom + 1 && (box.top >= top - 1 || box.height > bottom - top);
 }
 
+// Some of it is on the screen. Someone who has gone on to read elsewhere is left there.
+function near(element) {
+  const box = element.getBoundingClientRect();
+  const { top, bottom } = readable();
+  return box.bottom > top && box.top < bottom;
+}
+
 // To a place, and not by a distance: Safari adds a distance to wherever its own scrolling has come, so two close
 // together would go too far.
 function move(by) {
@@ -2843,7 +2850,7 @@ function reviewPoke(link) {
   showPokeForm();
 }
 
-initDesk({ reviewPoke, scannedCode, client: tabClient, exclusive, describe, setText, talkBox, arrive, bring, reviewCard, closeReview, go, nameOf: short });
+initDesk({ reviewPoke, scannedCode, client: tabClient, exclusive, describe, setText, talkBox, arrive, bring, near, reviewCard, closeReview, go, nameOf: short });
 
 // ------------------------------------------------------------------ the start --
 //
@@ -3048,9 +3055,10 @@ function stopScan(said = "") {
 }
 // What it says, and the button that starts it again, are on the screen together.
 function endScan(said) {
+  const here = near($("start-camera"));
   stopScan(said);
   startStep("choose");
-  bring($("start-scan"), startOut);
+  if (here) bring($("start-scan"), startOut);
 }
 
 // What the camera may open: a contact card, an address from Messages, or a Cardputer's poke link. Nothing else.
