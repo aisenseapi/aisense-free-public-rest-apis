@@ -61,7 +61,7 @@ export function draw(canvas, text, scale = 8) {
   }));
 }
 
-export function initDesk({ client, exclusive, describe, setText, talkBox, arrive, bring, reviewCard, closeReview, reviewPoke, scannedCode, go, nameOf }) {
+export function initDesk({ client, exclusive, describe, setText, talkBox, arrive, bring, near, reviewCard, closeReview, reviewPoke, scannedCode, go, nameOf }) {
   const $ = (id) => document.getElementById(id);
   const deskOut = $("desk-out");
   const qrOut = $("qr-out");
@@ -287,6 +287,7 @@ export function initDesk({ client, exclusive, describe, setText, talkBox, arrive
 
   function stopCamera(message = "Camera stopped.") {
     if (!camera) return;
+    const here = near($("qr-view"));
     camera.stop();
     camera = null;
     $("qr-view").hidden = true;
@@ -294,7 +295,7 @@ export function initDesk({ client, exclusive, describe, setText, talkBox, arrive
     input.readOnly = proof.readOnly = $("qr-check").disabled = false;
     setText(qrOut, message);
     // What it says, and the button that starts it again, are on the screen together.
-    if (message) bring($("qr-camera"), qrOut);
+    if (message && here) bring($("qr-camera"), qrOut);
   }
 
   // Without a camera the two fields are the way in, so they open by themselves.
