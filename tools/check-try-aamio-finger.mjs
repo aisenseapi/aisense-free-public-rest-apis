@@ -31,6 +31,7 @@ let device;
 let screen;
 let camera = "own";
 let looks = 0;
+let looking = 0;
 
 const take = () => command("xcrun", "simctl", "io", device, "screenshot", shot);
 // The last pictures of the screen, for when something went by between two of them.
@@ -46,12 +47,14 @@ function keepLately(name) {
 }
 // The lines of words on the phone, in its own points, and where those points are on the Mac.
 function see() {
+  const began = Date.now();
   take();
   copyFileSync(shot, lately(looks++ % LAST));
   const [left, top, width, height] = command(finger, "window").trim().split(" ").map(Number);
   assert.ok(width > 100, "the phone has a window on the Mac");
   if (width > height) command("sips", "-r", "270", shot); // The picture always stands, also when the phone does not.
   const [size, ...lines] = command(finger, "see", shot).trim().split("\n");
+  looking += Date.now() - began;
   const dots = Math.min(...size.split(" ").map(Number)) > 1000 ? 3 : 2;
   const [w, h] = size.split(" ").map((one) => Number(one) / dots);
   // The window has a title above the phone's own screen, in two rows on a narrow phone.
@@ -68,12 +71,14 @@ const touch = (x, y, x2 = x, y2 = y, seconds = 0) => command(finger, "drag", ...
 const find = (lines, words) => lines.find((line) => words.test(line.words));
 const all = (lines) => lines.map((line) => line.words).join(" | ");
 
+// A slow machine needs half a minute for one look, so there are always at least six of them.
 async function waitFor(words, seconds, also = () => {}) {
-  for (const end = Date.now() + seconds * 1000; ;) {
+  const end = Date.now() + seconds * 1000;
+  for (let left = 5; ; left--) {
     const lines = see();
     const found = [words].flat().map((one) => find(lines, one));
     if (found.every(Boolean)) return found[0];
-    if (Date.now() > end) throw new Error(`${[words].flat().join(" and ")} not on the screen within ${seconds} seconds. It says: ${all(lines)}`);
+    if (left < 1 && Date.now() > end) throw new Error(`${[words].flat().join(" and ")} not on the screen within ${seconds} seconds. It says: ${all(lines)}`);
     await also(lines);
     await pause(300);
   }
@@ -152,7 +157,8 @@ const said = () => `Safari asked the person ${asked} time${asked === 1 ? "" : "s
 async function twoPictures(same, seconds) {
   const look = () => { take(); return readFileSync(shot); };
   let last = look();
-  for (const end = Date.now() + seconds * 1000; Date.now() < end;) {
+  const end = Date.now() + seconds * 1000;
+  for (let left = 6; left > 0 || Date.now() < end; left--) {
     await pause(1000);
     const next = look();
     if (last.equals(next) === same) return true;
@@ -189,6 +195,9 @@ const failed = (number) => {
   const mac = `${folder}/finger-fail-${number}-mac.png`;
   command("screencapture", "-x", mac);
   smaller(mac);
+  // The next step starts with a phone that stands.
+  see();
+  if (screen.width > screen.height) rotate(false);
 };
 
 try {
@@ -257,4 +266,5 @@ try {
 } catch (error) {
   await step("the start", () => { throw error; }, failed);
 }
+if (looks) note(`${looks} looks at the screen, ${(looking / looks / 1000).toFixed(1)} s each`);
 finish();

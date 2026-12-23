@@ -3,6 +3,7 @@
 //
 // ?camera=own on a page: this server is told what the browser answered when the page asked for the camera, and /said
 // repeats it. ?camera=drawn: the page also gets a drawn camera in place of the browser's own, with a mark that moves.
+// With either, the page lets a camera be on for fifteen minutes and not 45 seconds.
 //
 //   node tools/serve-web.mjs 8461
 import { readFile } from "node:fs/promises";
@@ -15,8 +16,14 @@ const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; ch
   ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".woff2": "font/woff2", ".wasm": "application/wasm", ".wav": "audio/wav", ".mp3": "audio/mpeg" };
 const said = [];
 
-// These two run in the page, before its own scripts. They change the prototype, since Safari may throw away
-// navigator.mediaDevices while nobody holds it, with everything that was put on it.
+// These run in the page, before its own scripts.
+// A slow machine needs half a minute for one look at the screen, so 45 seconds are over before a finger has done anything.
+function patient() {
+  const later = window.setTimeout;
+  window.setTimeout = (work, ms, ...rest) => later(work, ms === 45_000 ? 900_000 : ms, ...rest);
+}
+// The next two change the prototype, since Safari may throw away navigator.mediaDevices while nobody holds it, with
+// everything that was put on it.
 function drawn() {
   MediaDevices.prototype.getUserMedia = async () => {
     const canvas = document.body.appendChild(Object.assign(document.createElement("canvas"), { width: 720, height: 1280 }));
@@ -77,7 +84,7 @@ createServer(async (request, response) => {
     if (path.includes("..")) throw new Error("outside");
     let body = await readFile(file);
     if (camera && file.endsWith(".html")) {
-      const script = (camera === "drawn" ? [drawn, tell] : [tell]).map((one) => `(${one})();`).join("\n");
+      const script = (camera === "drawn" ? [patient, drawn, tell] : [patient, tell]).map((one) => `(${one})();`).join("\n");
       body = body.toString().replace("<head>", () => `<head>\n<script>\n${script}\n</script>`);
     }
     response.writeHead(200, { "content-type": TYPES[extname(file)] || "application/octet-stream" }).end(body);
