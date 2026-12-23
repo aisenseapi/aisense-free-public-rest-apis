@@ -70,6 +70,17 @@ const proofVectors = JSON.parse(fs.readFileSync(path.join(__dirname, 'aamio-card
     assert.ok(about.includes(`${name} ${at} `), `About this page names ${name} ${at}`);
   }
 }
+// The page says it is not a messaging app, so nothing a visitor reads or hears there speaks of a chat or a conversation
+// (Admin, 23 December 2026). Comments and names in the code are not shown.
+{
+  const shown = { 'try-aamio.html': fs.readFileSync(path.join(root, 'try-aamio.html'), 'utf8').replace(/<style[\s\S]*?<\/style>|<!--[\s\S]*?-->/g, '') };
+  for (const name of fs.readdirSync(path.join(root, 'assets')).filter((file) => /^try-aamio.*\.js$/.test(file))) {
+    const script = fs.readFileSync(path.join(root, 'assets', name), 'utf8').replace(/^\s*\/\/.*$/gm, '');
+    shown[name] = (script.match(/"[^"\n]*"|'[^'\n]*'|`[^`]*`/g) || []).join('\n');
+  }
+  for (const [name, words] of Object.entries(shown)) assert.doesNotMatch(words, /\b(chats?|conversations?)\b/i, name);
+  console.log('OK: no chat or conversation in the words of ' + Object.keys(shown).length + ' files');
+}
 const signedCard = proofVectors.cases.find((item) => item.id === 'valid');
 let heardText = null;
 // Bytes that passed the decoder's CRC but are not text: some other sound, never a card.

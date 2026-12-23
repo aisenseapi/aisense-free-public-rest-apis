@@ -595,11 +595,11 @@ const scenarios = {
     assert.equal(await notice.locator('b').textContent(), 'New message from ' + await myLabel(c) + ' (2)');
     await says(d, 'Private D');
     await a.waitForSelector('#talk-recipients button:has-text("1 new")');
-    assert.equal(await notice.locator('b').textContent(), 'New messages in several conversations');
+    assert.equal(await notice.locator('b').textContent(), 'New messages from several contacts');
     await says(d, 'Again D');
     await a.waitForFunction(() => [...document.querySelectorAll('#talk-recipients button')].filter(b => b.textContent.includes('2 new')).length === 2);
     assert.equal(await notice.count(), 1);
-    assert.equal(await notice.locator('b').textContent(), 'New messages in several conversations');
+    assert.equal(await notice.locator('b').textContent(), 'New messages from several contacts');
     assert.equal(await notice.locator('i').textContent(), 'Show');
     assert.doesNotMatch(await notice.innerHTML(), /Private|Again|Draft for B|[A-Za-z0-9_-]{43}/);
     await notice.locator('button.try-notice-go').click();
@@ -1550,7 +1550,7 @@ const scenarios = {
     assert.equal(await a.inputValue('#talk-text'), 'Unsent words');
     const about = await a.textContent('#not-a-messaging-app');
     assert.match(about, /When your inbox expires, it stops receiving messages/);
-    assert.match(about, /You can still see the conversation in this tab/);
+    assert.match(about, /You can still see the earlier ones in this tab/);
     assert.doesNotMatch(about, /no message history|or when the inbox expires/);
     await says(a, 'After');
     await reads(b, 'After');
