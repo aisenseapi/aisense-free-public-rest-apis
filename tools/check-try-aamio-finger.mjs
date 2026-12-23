@@ -1,0 +1,205 @@
+// /try-aamio under a finger, in Safari on a simulated iPhone as anyone uses it: no driver, and no script in the page. The
+// words on the phone's screen are read, and the mouse presses on them, which the Simulator makes into a finger. Safari has
+// WebKit's own test camera there. It needs a Mac with Xcode.
+//
+// It starts and stops the camera, moves Zoom, turns the phone and leaves Safari for a while. It opens no inbox and sends
+// nothing.
+//
+//   node tools/check-try-aamio-finger.mjs "iPhone 17" 26.5 [folder for pictures]
+//
+// PAGE is the page to try, the live one unless it is set.
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as pause } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import { command, finish, folderOf, note, picture, rotate, show, smaller, step, turnOn } from "./iphone.mjs";
+
+const PAGE = process.env.PAGE || "https://aisense.no/try-aamio";
+const [phone, version, pictures = "pictures"] = process.argv.slice(2);
+const folder = folderOf(pictures, phone);
+const work = mkdtempSync(join(tmpdir(), "finger-"));
+const finger = join(work, "finger");
+const shot = join(work, "screen.png");
+const READY = /^Aim at one QR code/;
+const START = /^Start camera$/;
+const STOP = /^Stop camera$/;
+let device;
+let screen;
+
+const take = () => command("xcrun", "simctl", "io", device, "screenshot", shot);
+// The lines of words on the phone, in its own points, and where those points are on the Mac.
+function see() {
+  take();
+  const [left, top, width, height] = command(finger, "window").trim().split(" ").map(Number);
+  assert.ok(width > 100, "the phone has a window on the Mac");
+  if (width > height) command("sips", "-r", "270", shot); // The picture always stands, also when the phone does not.
+  const [size, ...lines] = command(finger, "see", shot).trim().split("\n");
+  const dots = Math.min(...size.split(" ").map(Number)) > 1000 ? 3 : 2;
+  const [w, h] = size.split(" ").map((one) => Number(one) / dots);
+  // The window has a title above the phone's own screen.
+  const scale = width / w;
+  const title = height - h * scale;
+  assert.ok(title > 15 && title < 70, `the window is the phone's screen and a title: ${[left, top, width, height]} for ${w} x ${h}`);
+  screen = { width: w, height: h, box: [left, top, width, height], place: (x, y) => [left + x * scale, top + height - (h - y) * scale] };
+  return lines.map((line) => /^(-?\d+) (-?\d+) (\d+) (\d+) (.+)$/.exec(line)).filter(Boolean).map(([, ...found]) => {
+    const [x, y, wide, high] = found.slice(0, 4).map((one) => Number(one) / dots);
+    return { x, y, w: wide, cx: x + wide / 2, cy: y + high / 2, words: found[4].trim() };
+  });
+}
+const touch = (x, y, x2 = x, y2 = y, seconds = 0) => command(finger, "drag", ...[...screen.place(x, y), ...screen.place(x2, y2), seconds].map(String));
+const find = (lines, words) => lines.find((line) => words.test(line.words));
+const all = (lines) => lines.map((line) => line.words).join(" | ");
+
+async function waitFor(words, seconds, also = () => {}) {
+  for (const end = Date.now() + seconds * 1000; ;) {
+    const lines = see();
+    const found = [words].flat().map((one) => find(lines, one));
+    if (found.every(Boolean)) return found[0];
+    if (Date.now() > end) throw new Error(`${[words].flat().join(" and ")} not on the screen within ${seconds} seconds. It says: ${all(lines)}`);
+    await also(lines);
+    await pause(300);
+  }
+}
+// Presses on words. When they are not there, or under Safari's bars, the page is pushed up first, as anyone would do.
+async function press(words) {
+  for (let left = 8; ; left--) {
+    const lines = see();
+    const tip = find(lines, /^View Bookmarks/);
+    const found = find(lines, words);
+    if (!tip && found && found.cy < screen.height * 0.84) return void touch(found.cx, found.cy);
+    if (!left) throw new Error(`${words} is not there to press. It says: ${all(lines)}`);
+    if (tip) {
+      note("Safari's own tip lies over the page, and its cross is pressed");
+      touch(screen.width - 38, tip.cy);
+    } else if (lines.length > 3) touch(screen.width / 2, screen.height * 0.6, screen.width / 2, screen.height * 0.35, 0.4);
+    await pause(1500);
+  }
+}
+// Presses the button that starts the camera, and says yes when Safari asks for it.
+let asked = 0;
+async function start(button, ready) {
+  await press(button);
+  let pressed = Date.now();
+  return waitFor(ready, 60, async (lines) => {
+    const yes = find(lines, /^(Don.t Allow )?Allow$/);
+    if (yes) {
+      asked++;
+      touch(yes.x + yes.w - 20, yes.cy);
+      await pause(800);
+    } else if (find(lines, button) && Date.now() - pressed > 10_000) {
+      note("pressed once more");
+      await press(button);
+      pressed = Date.now();
+    }
+  });
+}
+const on = async () => { if (!find(see(), READY)) await start(START, READY); };
+const said = () => `Safari asked for the camera ${asked} time${asked === 1 ? "" : "s"}`;
+async function go(hash) {
+  command("xcrun", "simctl", "openurl", device, PAGE + hash);
+  await pause(3000);
+}
+// Two pictures of a camera that is on are never the same, and nothing else on the screen moves.
+async function moves(seconds = 15) {
+  const look = () => { take(); return readFileSync(shot); };
+  let last = look();
+  for (const end = Date.now() + seconds * 1000; Date.now() < end;) {
+    await pause(1000);
+    const next = look();
+    if (!last.equals(next)) return true;
+    last = next;
+  }
+  return false;
+}
+const shoot = (name) => picture(device, `${folder}/${name}.png`);
+const failed = (number) => {
+  shoot("finger-fail-" + number);
+  const mac = `${folder}/finger-fail-${number}-mac.png`;
+  command("screencapture", "-x", mac);
+  smaller(mac);
+};
+
+try {
+  command("swiftc", "-O", fileURLToPath(new URL("iphone-finger.swift", import.meta.url)), "-o", finger);
+  device = await turnOn(phone, version);
+  command("xcrun", "simctl", "status_bar", device, "override", "--time", "9:41");
+  await show(device);
+  see();
+  note(`the phone has ${screen.width} x ${screen.height} points, in a window at ${screen.box}`);
+
+  await step("a finger starts the camera in Custom", async () => {
+    await go("#qrcast");
+    await waitFor(/^(Read a card or a poke link|Start camera)$/, 90);
+    await start(START, READY);
+    assert.ok(await moves(), "the picture moves");
+    shoot("finger-custom");
+    return said();
+  }, failed);
+  await step("a finger on Zoom", async () => {
+    await on();
+    const lines = see();
+    const [label, number] = [/^Zoom/, /^\d[.,]?\dx$/i].map((words) => find(lines, words));
+    assert.ok(label && number, "Zoom and its number are on the screen: " + all(lines));
+    // From the round handle, which stands after the word, to somewhat over half of the way.
+    const from = label.x + 63;
+    const to = number.x - 29;
+    touch(from, label.cy, from + (to - from) * 0.6, label.cy, 1.2);
+    await pause(600);
+    const after = see();
+    shoot("finger-zoom");
+    const now = find(after, /^\d[.,]?\dx$/i)?.words;
+    const value = Number(now?.replace(/\D/g, "")) / 10;
+    assert.ok(value >= 2 && value <= 3.6, `the number follows the finger: ${number.words}, then ${now}`);
+    const moved = Math.abs(find(after, /^Zoom/).cy - label.cy);
+    assert.ok(moved < 3, `the page stays where it is: ${moved}`);
+    assert.ok(await moves(), "the picture moves");
+    return `${number.words}, then ${now}`;
+  }, failed);
+  await step("the phone turned on its side and back", async () => {
+    const parts = [READY, /^Zoom/, STOP];
+    await on();
+    for (const side of [true, false]) {
+      rotate(side);
+      await pause(3000);
+      await waitFor(parts, 20);
+      assert.equal(screen.width > screen.height, side, "the phone is turned");
+      assert.ok(await moves(), "the picture moves");
+      shoot(side ? "finger-side" : "finger-back-up");
+    }
+  }, failed);
+  await step("away from Safari and back", async () => {
+    await on();
+    command("xcrun", "simctl", "launch", device, "com.apple.Preferences");
+    await pause(4000);
+    assert.ok(!find(see(), READY), "Safari is away");
+    command("xcrun", "simctl", "launch", device, "com.apple.mobilesafari");
+    const words = (await waitFor(/^(Aim at one QR code|Camera stopped|Camera time is up|Could not)/, 30)).words;
+    const runs = await moves();
+    shoot("finger-returned");
+    assert.ok(runs || !READY.test(words), "a camera that says it is on shows a moving picture");
+    return `it says "${words}", and the picture ${runs ? "moves" : "is gone"}`;
+  }, failed);
+  await step("a finger stops it", async () => {
+    await on();
+    await press(STOP);
+    await waitFor([/^Camera stopped/, START], 20);
+    await pause(3000);
+    assert.ok(!await moves(4), "nothing moves with the camera off");
+  }, failed);
+  await step("a finger starts and stops the camera in Auto", async () => {
+    asked = 0;
+    await go("");
+    await waitFor(/Scan a contact card$/, 90);
+    await start(/Scan a contact card$/, /^Keep the card/);
+    assert.ok(await moves(), "the picture moves");
+    shoot("finger-auto");
+    await press(STOP);
+    await waitFor(/^Camera stopped/, 20);
+    return said();
+  }, failed);
+} catch (error) {
+  await step("the start", () => { throw error; }, failed);
+}
+finish();

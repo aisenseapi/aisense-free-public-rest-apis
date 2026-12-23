@@ -1,5 +1,4 @@
-# /try-aamio in Safari on simulated iPhones. It runs when this branch is pushed. It reads the live page as any visitor
-# does, opens no inbox and sends nothing.
+# /try-aamio in Safari on simulated iPhones. It runs when this branch is pushed. It opens no inbox and sends nothing.
 name: iphone-safari
 
 on:
@@ -15,36 +14,42 @@ concurrency:
 
 jobs:
   safari:
-    name: ${{ matrix.machine }}, iOS ${{ matrix.ios }}
+    name: ${{ matrix.check }}, ${{ matrix.phone }}, iOS ${{ matrix.ios }}
     runs-on: ${{ matrix.machine }}
-    timeout-minutes: 40
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { machine: macos-15-intel, ios: '18.5', first: iPhone SE (3rd generation) }
-          - { machine: macos-26-intel, ios: '26.5', first: iPhone Air }
-          - { machine: macos-26, ios: '26.5', first: iPhone 17 }
+          - { check: driver, machine: macos-15-intel, ios: '18.5', phone: iPhone SE (3rd generation) }
+          - { check: driver, machine: macos-15-intel, ios: '18.5', phone: iPhone 16 Pro Max }
+          - { check: driver, machine: macos-26-intel, ios: '26.5', phone: iPhone Air }
+          - { check: finger, machine: macos-15-intel, ios: '18.5', phone: iPhone SE (3rd generation) }
+          - { check: finger, machine: macos-26-intel, ios: '26.5', phone: iPhone Air }
+    env:
+      PHONE: ${{ matrix.phone }}
+      IOS: ${{ matrix.ios }}
+      CHECK: ${{ matrix.check == 'driver' && 'iphone' || 'finger' }}
+      PAGE: http://localhost:8461/try-aamio
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: ${{ matrix.first }}
-        env:
-          PHONE: ${{ matrix.first }}
-          IOS: ${{ matrix.ios }}
-        run: node tools/check-try-aamio-iphone.mjs "$PHONE" "$IOS" pictures
-      - name: ${{ matrix.second || 'One phone here' }}
-        if: ${{ !cancelled() && matrix.second }}
-        env:
-          PHONE: ${{ matrix.second }}
-          IOS: ${{ matrix.ios }}
-        run: node tools/check-try-aamio-iphone.mjs "$PHONE" "$IOS" pictures
+      # A finger that lands on the wrong button must not open an inbox, so the page cannot reach any service from here.
+      - name: The page of this branch, and nothing behind it
+        run: |
+          for here in 127.0.0.1 ::1; do echo "$here aamio.at board.aamio.at poke.aamio.at aisenseapi.com api.verifyum.com"; done | sudo tee -a /etc/hosts
+          node tools/serve-web.mjs 8461 > /dev/null 2>&1 &
+          sleep 2
+          curl -sf -o /dev/null "$PAGE"
+          ! curl -s -m 5 -o /dev/null https://aamio.at/
+      - name: The check
+        run: node "tools/check-try-aamio-$CHECK.mjs" "$PHONE" "$IOS" pictures
       - name: Pictures of the screen
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ matrix.machine }}, iOS ${{ matrix.ios }}
+          name: ${{ matrix.check }}, ${{ matrix.phone }}, iOS ${{ matrix.ios }}
           path: pictures
           retention-days: 7
           if-no-files-found: ignore
