@@ -119,7 +119,12 @@ function watch() {
   window.missed = [];
   window.wishes = 0;
   const scroll = window.scrollTo;
-  window.scrollTo = (...where) => { window.wishes++; if (!window.deaf) scroll.apply(window, where); };
+  // Told to be deaf, it drops the wishes of six seconds, counted from the first one: the page asks for ten.
+  window.scrollTo = (...where) => {
+    window.wishes++;
+    if (window.deaf) Object.assign(window, { deaf: false, hears: performance.now() + 6000 });
+    if (!(performance.now() < window.hears)) scroll.apply(window, where);
+  };
   const pen = CanvasRenderingContext2D.prototype;
   const noted = (name, work) => function (...rest) {
     try {
@@ -135,6 +140,7 @@ function watch() {
     paint.call(this, source, ...rest);
     if (source instanceof HTMLVideoElement) {
       window.looks++;
+      window.from ??= source.parentElement.getBoundingClientRect().toJSON();
       window.last = { ctx: this, video: [source.videoWidth, source.videoHeight], part: rest.slice(0, 4).map(Math.round) };
     }
   };
@@ -206,7 +212,21 @@ function places(selectors) {
     picture: said(boxes[0]), outside: outside.map(said), sideways: document.documentElement.scrollWidth - innerWidth };
 }
 
+// Is the camera picture on the phone's screen too? Safari puts it there by itself, and the page cannot tell: once the box
+// was empty on the phone while the page read the pictures. Only for a phone that stands.
+async function shown(name) {
+  const seen = [];
+  for (let left = 3; left; left--) {
+    seen.push(await picture(name));
+    if (seen.at(-1) > EMPTY) break;
+    await pause(3000);
+  }
+  if (seen.length > 1) note(`${name}: how light the camera's place was: ${seen}`);
+  assert.ok(seen.at(-1) > EMPTY, `the camera picture is on the screen, and not only in the page: ${seen}`);
+}
+
 // ---- The steps ----
+const EMPTY = Number(process.env.EMPTY || 25);
 const VIEWS = {
   Custom: { hash: "#qrcast", tab: "#mode-custom", start: "#qr-camera", stop: "#qr-cancel", out: "#qr-out", words: "Aim at one",
     parts: ["#qr-view .try-camera-picture", "#qr-zoom", "#qr-view output", "#qr-cancel", "#qr-out"] },
@@ -270,9 +290,9 @@ const clean = async () => {
   if (missed.length) note(`${missed.length} pictures could not be read, and the page went on: ${[...new Set(missed)].join(" / ")}`);
 };
 
-// Is the camera picture on the phone's screen, and not only in the page? Safari puts it there itself, and not while its
-// place is outside the screen. So the camera starts where the page happens to be, in sight and outside the screen, and the
-// page goes away from it and back. When the box stays empty, one thing after another is tried until the picture is there.
+// Safari puts nothing on the screen while the box is outside it. So the camera starts where the page happens to be, in
+// sight and outside the screen, and the page goes away from it and back. When the box stays empty, one thing after another
+// is tried until the picture is there.
 async function shows(trial) {
   const place = (name, part) => run(async (which, how) => {
     for (let i = 0; i < 40; i++) {
@@ -299,17 +319,16 @@ async function shows(trial) {
       return one.play();
     }, video)],
   ];
-  const empty = Number(process.env.EMPTY || 25);
   const look = async (name, video) => {
     let seen = await picture(name);
-    if (seen > empty) return String(seen);
+    if (seen > EMPTY) return String(seen);
     const said = [`EMPTY ${seen}`];
     for (const [what, work] of tries) {
       await work(video);
       await pause(1500);
       seen = await picture(`${name}-${said.length}`);
       said.push(`${what}: ${seen}`);
-      if (seen > empty) break;
+      if (seen > EMPTY) break;
     }
     return said.join(", ");
   };
@@ -320,17 +339,15 @@ async function shows(trial) {
       for (const how of round === 1 ? ["as it is", "in sight", "outside"] : ["in sight", "outside"]) {
         await trial(`${round}, ${where}, ${how}`, async () => {
           const name = `${where}-${round}-${how}`.toLowerCase().replaceAll(" ", "-");
+          // What the round before this one left behind when it failed.
+          if (await run(() => window.track?.readyState === "live")) await press(stop);
           await press(tab);
           if (how !== "as it is") await place(start, how === "in sight" ? 0.3 : where === "Custom" ? 1.1 : -1);
-          await run((deaf) => { Object.assign(window, { deaf, wishes: 0 }); }, how === "outside");
+          await run((deaf) => { Object.assign(window, { deaf, hears: 0, wishes: 0, from: null }); }, how === "outside");
           await press(start);
           await ready(where);
-          const away = await run((which) => {
-            const { top, bottom } = document.querySelector(which).getBoundingClientRect();
-            return Math.round(top > innerHeight ? top - innerHeight : Math.max(0, -bottom));
-          }, box);
-          if (how === "outside") await pause(1500);
-          await run(() => { window.deaf = false; });
+          const away = await run(() => Math.round(Math.max(0, window.from.top - innerHeight, -window.from.bottom)));
+          assert.ok(how !== "outside" || away, "the first picture came while the box was outside the screen");
           await onScreen(where);
           const seen = [`started ${away ? away + " px outside the screen" : "in sight"}: ${await look(name, box + " video")}`];
           if (how === "in sight") {
@@ -402,7 +419,7 @@ try {
       await press(start);
       await ready(where);
       const said = await onScreen(where);
-      await picture(where.toLowerCase());
+      await shown(where.toLowerCase());
       return said;
     });
     if (where === "Custom") await trial("what the camera gives", async () => {
@@ -427,7 +444,7 @@ try {
         await turn(side);
         await reading();
         const said = await onScreen(where);
-        await picture(where.toLowerCase() + (side ? "-side" : "-again"));
+        await (side ? picture : shown)(where.toLowerCase() + (side ? "-side" : "-again"));
         return `${said}, camera ${before} and ${await run(() => window.last.video.join("x"))}`;
       });
     }
@@ -441,7 +458,7 @@ try {
       const got = await run(() => ({ said: document.querySelector("#qr-view output").textContent, shown: document.getElementById("qr-video").style.transform, part: window.last.part, video: window.last.video }));
       assert.deepEqual([got.said, got.shown], ["2.5x", "scale(2.5)"]);
       assert.ok(got.part[2] <= Math.min(...got.video) / 2.5 + 1, "less of the picture is read: " + JSON.stringify(got));
-      await picture("zoom");
+      await shown("zoom");
       return JSON.stringify(got);
     });
     await trial(`${where}, stopped: the words and the button are on the screen`, async () => {

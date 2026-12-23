@@ -16,17 +16,17 @@ jobs:
   safari:
     name: ${{ matrix.check }}, ${{ matrix.phone }}, iOS ${{ matrix.ios }}
     runs-on: ${{ matrix.machine }}
-    timeout-minutes: 75
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
         include:
-          # Is the camera picture on the screen? Once it was not, on the first of these phones.
-          - { check: picture 1, machine: macos-26-intel, ios: '26.5', phone: iPhone SE (3rd generation) }
-          - { check: picture 2, machine: macos-26-intel, ios: '26.5', phone: iPhone SE (3rd generation) }
-          - { check: picture 3, machine: macos-26-intel, ios: '26.5', phone: iPhone SE (3rd generation) }
-          - { check: picture 4, machine: macos-26-intel, ios: '26.5', phone: iPhone Air }
-          - { check: picture 5, machine: macos-15-intel, ios: '18.5', phone: iPhone SE (3rd generation) }
+          # The newest Safari, on machines that GitHub offers for Xcode 27.
+          - { check: driver, machine: xcode-27, ios: '27.2', phone: iPhone Air }
+          - { check: driver, machine: xcode-27, ios: '27.2', phone: iPhone 17e }
+          - { check: driver, machine: xcode-27, ios: '27.2', phone: iPhone Duo }
+          - { check: picture, machine: xcode-27, ios: '27.2', phone: iPhone Air }
+          - { check: picture, machine: xcode-27, ios: '27.2', phone: iPhone 17e }
     env:
       PHONE: ${{ matrix.phone }}
       IOS: ${{ matrix.ios }}
