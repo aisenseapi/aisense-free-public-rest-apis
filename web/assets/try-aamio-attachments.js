@@ -124,7 +124,7 @@ export function makeAttachments({ talk, current, label, send, add }) {
     if (!file) return;
     openMenu(false);
     if (!privateLine(to) || to.key !== current()?.key) {
-      talk.say("Choose a private conversation first, then attach the file.", "is-bad");
+      talk.say("Choose a private contact first, then attach the file.", "is-bad");
       return;
     }
     try {
@@ -249,7 +249,7 @@ export function makeAttachments({ talk, current, label, send, add }) {
   // The sender's review is the draft next to Send. Hold the File, not its contents, while waiting.
   async function offer(to) {
     const draft = drafts.get(to.key);
-    if (!privateLine(to) || !draft) throw new Error("Choose a private conversation and attach a file.");
+    if (!privateLine(to) || !draft) throw new Error("Choose a private contact and attach a file.");
     if (full(true)) throw new Error("Finish a transfer before offering another file.");
     const { file, approved } = draft;
     if (file.size > files.LIMIT && !approved) throw new Error("Approve AI SENSE Storage for this file first.");

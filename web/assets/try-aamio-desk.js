@@ -191,7 +191,7 @@ export function initDesk({ client, exclusive, describe, setText, talkBox, arrive
     s.stop.signal.addEventListener("abort", finish, { once: true });
 
     async function listen() {
-      const gone = () => { throw new Error("The conversation inbox ended or was replaced."); };
+      const gone = () => { throw new Error("The inbox for this visitor ended or was replaced."); };
       try {
         for await (const message of client.listen(inbox, { signal: stop.signal, onGone: gone, onReset: gone })) {
           if (!current()) break;
@@ -205,7 +205,7 @@ export function initDesk({ client, exclusive, describe, setText, talkBox, arrive
         if (current()) {
           talk.write(false, { whom: who });
           talk.still();
-          talk.say("Conversation interrupted. " + describe(error), "is-bad");
+          talk.say("Contact interrupted. " + describe(error), "is-bad");
         }
       }
     }
@@ -213,7 +213,7 @@ export function initDesk({ client, exclusive, describe, setText, talkBox, arrive
     async function reply(text) {
       if (!current()) throw new Error("The desk is closed.");
       if (!inbox) {
-        if (s.inboxes.size >= CONVERSATIONS) throw new Error("End a conversation to answer another request.");
+        if (s.inboxes.size >= CONVERSATIONS) throw new Error("End contact with one visitor to answer another request.");
         if (now() >= post.expire_at) throw new Error("This request has expired.");
         talk.wait("Opening an inbox for this visitor...");
         const opened = await client.open({ ttl: 600, allow: [post.key] });
@@ -231,7 +231,7 @@ export function initDesk({ client, exclusive, describe, setText, talkBox, arrive
           throw error;
         }
         if (!current()) return;
-        talk.ending("End", finish, "End the conversation");
+        talk.ending("End", finish, "End contact with this visitor");
         talk.listening("", s.expires);
         listen();
       } else {

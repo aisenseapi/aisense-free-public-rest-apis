@@ -22,7 +22,7 @@ export function makePeople({ talk, own, select }) {
   row.id = "talk-recipients";
   row.className = "try-recipients";
   row.setAttribute("role", "group");
-  row.setAttribute("aria-label", "Choose a conversation");
+  row.setAttribute("aria-label", "Choose a contact");
   const hint = document.createElement("p");
   hint.id = "talk-private";
   hint.className = "try-hint";
@@ -158,8 +158,8 @@ export function makePeople({ talk, own, select }) {
     if (collision) info.push("Two people share a name and number. Check their keys.");
     if (newcomer) info.push(label(newcomer) + " wrote too. You still write to " + label(peer) + ".");
     else if (multi && peer?.w) {
-      info.push((custom ? "All conversations. " : "") + (peer.sealed ? "Private to " : "Sending to ") + label(peer) + ".");
-      if (unseen) info.push(unseen + " new in other conversations.");
+      info.push((custom ? "Showing everyone. " : "") + (peer.sealed ? "Private to " : "Sending to ") + label(peer) + ".");
+      if (unseen) info.push(unseen + " new from others.");
     }
     if (!custom && peer && !(peer.sealed && peer.key && peer.w)) info.push("This contact needs Custom to reply.");
     if (peer?.w) send.setAttribute("aria-label", "Send to " + label(peer));

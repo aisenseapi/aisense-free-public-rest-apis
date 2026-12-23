@@ -70,6 +70,17 @@ const proofVectors = JSON.parse(fs.readFileSync(path.join(__dirname, 'aamio-card
     assert.ok(about.includes(`${name} ${at} `), `About this page names ${name} ${at}`);
   }
 }
+// The page says it is not a messaging app, so nothing a visitor reads or hears there speaks of a chat or a conversation
+// (Admin, 23 December 2026). Comments and names in the code are not shown.
+{
+  const shown = { 'try-aamio.html': fs.readFileSync(path.join(root, 'try-aamio.html'), 'utf8').replace(/<style[\s\S]*?<\/style>|<!--[\s\S]*?-->/g, '') };
+  for (const name of fs.readdirSync(path.join(root, 'assets')).filter((file) => /^try-aamio.*\.js$/.test(file))) {
+    const script = fs.readFileSync(path.join(root, 'assets', name), 'utf8').replace(/^\s*\/\/.*$/gm, '');
+    shown[name] = (script.match(/"[^"\n]*"|'[^'\n]*'|`[^`]*`/g) || []).join('\n');
+  }
+  for (const [name, words] of Object.entries(shown)) assert.doesNotMatch(words, /\b(chats?|conversations?)\b/i, name);
+  console.log('OK: no chat or conversation in the words of ' + Object.keys(shown).length + ' files');
+}
 const signedCard = proofVectors.cases.find((item) => item.id === 'valid');
 let heardText = null;
 // Bytes that passed the decoder's CRC but are not text: some other sound, never a card.
@@ -363,6 +374,15 @@ async function run(browser, width) {
     const links = body.locator('a[href="/try-aamio#files"]');
     assert.equal(await links.count(), 2);
     const text = await body.innerText();
+    const start = text.indexOf('From the tab to the terminal.');
+    const end = text.indexOf('From the terminal to the tab.');
+    assert.ok(start >= 0 && end > start, 'both terminal directions are documented');
+    const offer = text.slice(start, end).replace(/\s+/g, ' ');
+    assert.match(offer, /Accept and save this file\? \[y\/N\].*type y, yes or ja and press Enter/);
+    assert.match(offer, /Skriv ja, type ja and press Enter/);
+    assert.match(offer, /To decline at either prompt, just press Enter\./);
+    assert.ok(offer.includes('--accept-if name=rapport.csv,max-bytes=16384'));
+    assert.doesNotMatch(offer, /Norwegian for yes/i);
     const key = text.indexOf('aamio whoami');
     const wait = text.indexOf('Wait for an offer', key);
     const ready = text.indexOf('your partner can find this tab now', wait);
