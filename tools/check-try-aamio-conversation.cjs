@@ -1983,8 +1983,8 @@ const scenarios = {
     return [page];
   },
 
-  // Safari on a busy phone can fail to give a picture. The camera goes on and reads the next one, and stops with words
-  // that help only when none can be read.
+  // Safari on a busy phone can fail to give pictures for a moment. The camera goes on and reads the next one, and stops
+  // with words that help only when none can be read for five seconds.
   async cameraMiss(browser) {
     const aamio = world();
     const { a, link, key } = await cardShown(browser, aamio, 'computer');
@@ -2012,11 +2012,17 @@ const scenarios = {
       await page.click(start);
       await page.waitForFunction(() => window.misses > 20);
       assert.ok(await page.isVisible(box), `${view}: the camera goes on`);
+      // Three seconds without a single one, which is far more than ten in a row.
+      await page.evaluate(() => { window.bad = 11; });
+      await pause(3000);
+      assert.ok(await page.isVisible(box), `${view}: the camera waits for the phone`);
+      await page.evaluate(() => { window.bad = 0; });
+      await pause(300);
       await page.click(stop);
       await cameraIsOff(page);
       await page.evaluate(() => { window.bad = 11; });
       await page.click(start);
-      await page.waitForFunction(([name, text]) => document.querySelector(name).textContent.startsWith(text), [out, words], { timeout: 6000 });
+      await page.waitForFunction(([name, text]) => document.querySelector(name).textContent.startsWith(text), [out, words], { timeout: 9000 });
       await cameraIsOff(page);
       assert.ok(await page.isHidden(box) && await page.isVisible(start), `${view}: the camera is off, and can be started again`);
       await inView(page, [start, out]);
