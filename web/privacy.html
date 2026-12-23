@@ -69,7 +69,7 @@
 <div class="hero">
   <h1>Privacy</h1>
   <p class="lede">What our free public REST APIs record, how long it stays, and who else sees it. Written from the service source rather than from a template, so it describes this system and not a generic one.</p>
-  <p><small>Last updated 9 November 2026.</small></p>
+  <p><small>Last updated 23 December 2026.</small></p>
 </div>
 
 <h2 id="controller">Who operates this service</h2>
@@ -142,7 +142,7 @@
 <p>A task and the result before it also travel as a job in Agent Queue, and a person's or an outside event's answer arrives through Agent Wake. Those services keep them on our own server for their own lifetimes, as described on this page, also after a shorter run has ended. Rules go to Decide, and a delegated step is shown in Agent Handoff with only the run's and the step's IDs. The application access log keeps the path, whose ID is not a credential, and drops any query string. Read the <a href="/free-public-api-agent-run-api-endpoint">Agent Run documentation</a> for the access model.</p>
 
 <h2 id="tunnel">AI SENSE Tunnel</h2>
-<p>AI SENSE Tunnel passes calls from a public address to a program on the creator's own machine. Cloudflare carries the connections and runs the relay for us. The relay decrypts a call, passes its body and the headers listed on the <a href="/tunnel#passes">tunnel page</a> to the program, and passes the answer back. It stores no body, header or answer, and writes no log of them. The program is not told the caller's IP address. A call is received at a Cloudflare location near the sender, which can be outside the EU.</p>
+<p>AI SENSE Tunnel passes calls from a public address to a program on the creator's own machine. Cloudflare carries the connections and runs the relay for us. The relay decrypts a call, passes its body and the headers listed on the <a href="/tunnel#passes">tunnel page</a> to the program, and passes the answer back. It stores no body, header or answer, and writes no log of them. The program is not told the caller's IP address. When a Pro customer shows a page instead, the headers are <code>Accept</code>, <code>Accept-Language</code>, <code>User-Agent</code> and <code>Content-Type</code>, and the visitor's browser keeps one essential cookie for that address, with the key of the link, until the tunnel's time is up. A call is received at a Cloudflare location near the sender, which can be outside the EU.</p>
 <p>For each tunnel the relay keeps the address, the path, the limits, the number of calls and bytes, and hashes of the tunnel's keys, in the EU and until the tunnel's time is up, at most 24 hours. Our API server turns the creator's IP address into a keyed hash, and the relay counts the creator's limits by that: the time of each new tunnel for 24 hours, and the bytes of a day for up to three days. The six characters of each address stay on a list with nothing beside them, so that no address is given out twice. The request that opens a tunnel goes through our API and is logged like any other request.</p>
 <p>A report sent at <a href="https://tunneltest.net/report">tunneltest.net/report</a> holds the six characters of the tunnel, a category and the time, and is kept for seven days. A keyed hash of the reporter's IP address is kept for 20 minutes to limit repeated reports. Use test data in a tunnel, and keep personal data out of it.</p>
 
