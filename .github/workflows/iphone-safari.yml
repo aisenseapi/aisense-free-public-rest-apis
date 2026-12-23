@@ -21,11 +21,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # GitHub has room for these at once. macos-15-intel, with iOS 18.5, got a machine in one case of three.
+          # GitHub has room for these at once.
           - { check: driver, machine: macos-26-intel, ios: '26.5', phone: iPhone SE (3rd generation) }
           - { check: driver, machine: macos-26-intel, ios: '26.5', phone: iPhone Air }
           - { check: finger, machine: macos-26-intel, ios: '26.5', phone: iPhone SE (3rd generation) }
           - { check: finger, machine: macos-26-intel, ios: '26.5', phone: iPhone Air }
+          # An older Safari. This machine is not always to be had.
+          - { check: driver, machine: macos-15-intel, ios: '18.5', phone: iPhone SE (3rd generation) }
     env:
       PHONE: ${{ matrix.phone }}
       IOS: ${{ matrix.ios }}
