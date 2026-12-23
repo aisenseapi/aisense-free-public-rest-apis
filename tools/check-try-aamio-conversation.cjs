@@ -1943,6 +1943,65 @@ const scenarios = {
     return [page];
   },
 
+  // Safari also drops wishes to scroll while it fits the page to its own bars, with the phone held still. What was asked for
+  // comes on the screen all the same, and the asking ends when someone moves the page or presses something.
+  async scrollLost(browser) {
+    const aamio = world();
+    const page = await device(browser, aamio, 'phone', '#qrcast');
+    await phoneCamera(page, { text: '', tall: true });
+    // Someone comes down the page until the button shows, and presses it there.
+    const press = async (button) => {
+      await page.evaluate((id) => scrollBy(0, document.querySelector(id).getBoundingClientRect().bottom + 20 - innerHeight), button);
+      await page.click(button);
+    };
+    const lose = (time) => page.evaluate((ms) => {
+      const real = window.scrollTo;
+      window.lost = 0;
+      window.scrollTo = () => { window.lost++; };
+      setTimeout(() => { window.scrollTo = real; }, ms);
+    }, time);
+    const wasLost = async (what) => assert.ok(await page.evaluate(() => window.lost) > 0, `${what}: a wish was dropped`);
+    for (const [view, start, words, stop, parts] of [
+      ['#mode-custom', '#qr-camera', '#qr-out', '#qr-cancel', ['#qr-view .try-camera-picture', '#qr-zoom', '#qr-cancel', '#qr-out']],
+      ['#mode-auto', '#start-scan', '#start-out', '#start-camera-stop', ['#start-camera .try-camera-picture', '#start-camera-stop', '#start-out']],
+    ]) {
+      if (view === '#mode-auto') await page.click(view);
+      const on = async (time) => {
+        await lose(time);
+        await press(start);
+        await page.waitForFunction((id) => /^(Aim at one|Keep the card)/.test(document.querySelector(id).textContent), words);
+        await wasLost(view);
+      };
+      const off = async () => { await page.click(stop); await cameraIsOff(page); };
+      for (const reducedMotion of ['reduce', 'no-preference']) {
+        await page.emulateMedia({ reducedMotion });
+        await on(1200);
+        await inView(page, parts);
+        await off();
+        await pause(700);
+      }
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      for (const hand of ['touchmove', 'pointerdown', 'another way']) {
+        await on(700);
+        const place = await page.evaluate((name) => {
+          if (name === 'another way') scrollBy(0, 40);
+          else dispatchEvent(new Event(name));
+          return scrollY;
+        }, hand);
+        await pause(1500);
+        assert.equal(await page.evaluate(() => scrollY), place, `${view}, ${hand}: the page stays where it is`);
+        await off();
+      }
+    }
+    // The contact card with its code and key.
+    await lose(1200);
+    await press('#start-show');
+    await page.waitForSelector('#start-card:visible');
+    await inView(page, ['#start-qr', '#start-key']);
+    await wasLost('the card');
+    return [page];
+  },
+
   // A refused camera leaves a way on in both views, and one that is allowed after Stop is let go at once. A code from
   // elsewhere is answered with what to aim at, and the words are on a small screen beside the picture.
   async cameraRefused(browser) {
