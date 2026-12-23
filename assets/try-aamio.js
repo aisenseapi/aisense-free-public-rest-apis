@@ -38,11 +38,11 @@ import * as aamioFiles from "./try-aamio-files.js?v=20261221a";
 import { makeCard, readCard, usableCard, decodedBytes, decodedText, makeDevicePacket, readDevicePacket, meterValue, toneState, randomScopeKey, wavFromChunks, checkCard, proofBand, pokeFields,
   firstAnswer, PROOF_PREFIX, CARD_SLACK_SECONDS, CONTACT_TEXT, CONTACT_SECONDS, CONTACT_FRAGMENT, contactFragment, readContactFragment } from "./try-aamio-earshot.js?v=20261222f";
 import { makeTalk, partyOf, sameParty, nextPeer, draftId, wordsOf, HEARD_TITLE } from "./try-aamio-talk.js?v=20261222d";
-import { makePeople } from "./try-aamio-people.js?v=20261223a";
-import { makeAttachments } from "./try-aamio-attachments.js?v=20261222d";
+import { makePeople } from "./try-aamio-people.js?v=20261223b";
+import { makeAttachments } from "./try-aamio-attachments.js?v=20261223a";
 import { mountEmoji } from "./try-aamio-emoji.js?v=20261222b";
 import { openCamera } from "./try-aamio-camera.js?v=20261223b";
-import { initDesk, draw as drawCode } from "./try-aamio-desk.js?v=20261223b";
+import { initDesk, draw as drawCode } from "./try-aamio-desk.js?v=20261223c";
 import { mountPoke, parsePartner } from "./try-aamio-poke.js?v=20261222d";
 
 window.__tryAamioLoaded = true;
@@ -261,7 +261,7 @@ function arrive(kind, { tab, title, words = "", action = "Show", element, end = 
     notice.chat ??= chat;
     if (notice.chat !== chat) notice.mixed = true;
     if (notice.mixed) {
-      title = "New messages in several conversations";
+      title = "New messages from several contacts";
       action = "Show";
       end = $("talk-recipients");
       go = showChats;
@@ -827,7 +827,7 @@ if (header && window.ResizeObserver) {
 const PLACES = { inbox: "another-device", send: "another-device", "poke-in": "another-device", "poke-out": "another-device",
   play: "earshot", listen: "earshot", start: "start" };
 const talkBox = (options) => makeTalk({ exclusive, setText, setWaiting, describe, ...options });
-const talk = talkBox({ id: "talk", name: "Conversation", onSend: sendLine, canSendEmpty: () => attachments.hasDraft() });
+const talk = talkBox({ id: "talk", name: "Messages", onSend: sendLine, canSendEmpty: () => attachments.hasDraft() });
 let mine = null;
 // The inbox's QR code while it is on its way. It belongs to one inbox and stops when that inbox goes.
 let inboxJob = null;
@@ -1045,7 +1045,7 @@ async function deliver(to, text, wait, control = null) {
 async function sendControl(party, body) {
   const to = body.reaction ? people.latest(party) : party;
   if (!party?.sealed || !to.sealed || !to.key || to.key !== party.key || !ADDRESS.test(to.w)) {
-    throw new Error("Choose a private conversation first.");
+    throw new Error("Choose a private contact first.");
   }
   await deliver(to, "", () => {}, body);
 }
@@ -1065,7 +1065,7 @@ async function sendLine(text) {
   const to = peer;
   if (!writable(to)) throw new Error("There is no one to write to yet.");
   const auto = !$("start").hidden;
-  if (auto && !(to.sealed && to.key && to.w)) throw new Error("Choose a private conversation first.");
+  if (auto && !(to.sealed && to.key && to.w)) throw new Error("Choose a private contact first.");
   if (attachments.hasDraft()) await attachments.offer(to);
   if (!text) return;
   const { id, how, to: next, waiting, said } = await deliver(to, text, auto ? () => talk.wait("Sending...") : talk.wait);
