@@ -134,6 +134,27 @@ async function moves(seconds = 15) {
   }
   return false;
 }
+// Drags Zoom from where its round handle stands to this part of its length. The number follows, and the page stays.
+const NUMBER = /^\d[.,]?\dx$/i;
+const valueOf = (line) => Number(line?.words.replace(/\D/g, "")) / 10;
+async function zoom(part) {
+  const lines = see();
+  const [label, number] = [/^Zoom/, NUMBER].map((words) => find(lines, words));
+  assert.ok(label && number, "Zoom and its number are on the screen: " + all(lines));
+  // The handle's first and last place: after the word, and before the number.
+  const [first, last] = [label.x + 63, number.x - 29];
+  const x = (value) => first + (last - first) * (value - 1) / 3;
+  const wanted = 1 + 3 * part;
+  touch(x(valueOf(number)), label.cy, x(wanted), label.cy, 1.2);
+  await pause(600);
+  const after = see();
+  const now = find(after, NUMBER);
+  assert.ok(Math.abs(valueOf(now) - wanted) < 0.7, `the number follows the finger to ${wanted}: ${number.words}, then ${now?.words}`);
+  const moved = Math.abs(find(after, /^Zoom/).cy - label.cy);
+  assert.ok(moved < 3, `the page stays where it is: ${moved}`);
+  assert.ok(await moves(), "the picture moves");
+  return `${number.words}, then ${now.words}`;
+}
 const shoot = (name) => picture(device, `${folder}/${name}.png`);
 const failed = (number) => {
   shoot("finger-fail-" + number);
@@ -170,35 +191,23 @@ try {
   }, (number) => { keepLately("finger-start"); return failed(number); });
   await step("a finger on Zoom", async () => {
     await on();
-    const lines = see();
-    const [label, number] = [/^Zoom/, /^\d[.,]?\dx$/i].map((words) => find(lines, words));
-    assert.ok(label && number, "Zoom and its number are on the screen: " + all(lines));
-    // From the round handle, which stands after the word, to somewhat over half of the way.
-    const from = label.x + 63;
-    const to = number.x - 29;
-    touch(from, label.cy, from + (to - from) * 0.6, label.cy, 1.2);
-    await pause(600);
-    const after = see();
+    const said = await zoom(0.6);
     shoot("finger-zoom");
-    const now = find(after, /^\d[.,]?\dx$/i)?.words;
-    const value = Number(now?.replace(/\D/g, "")) / 10;
-    assert.ok(value >= 2 && value <= 3.6, `the number follows the finger: ${number.words}, then ${now}`);
-    const moved = Math.abs(find(after, /^Zoom/).cy - label.cy);
-    assert.ok(moved < 3, `the page stays where it is: ${moved}`);
-    assert.ok(await moves(), "the picture moves");
-    return `${number.words}, then ${now}`;
+    return said;
   }, failed);
   await step("the phone turned on its side and back", async () => {
     const parts = [READY, /^Zoom/, STOP];
+    const said = [];
     await on();
     for (const side of [true, false]) {
       rotate(side);
       await pause(3000);
       await waitFor(parts, 60);
       assert.equal(screen.width > screen.height, side, "the phone is turned");
-      assert.ok(await moves(), "the picture moves");
+      said.push(await zoom(side ? 0.2 : 0.7));
       shoot(side ? "finger-side" : "finger-back-up");
     }
+    return said.join(". On its feet again ");
   }, failed);
   await step("away from Safari and back", async () => {
     await on();

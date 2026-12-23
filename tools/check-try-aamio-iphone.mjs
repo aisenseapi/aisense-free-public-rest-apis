@@ -231,7 +231,9 @@ async function onScreen(where, parts = VIEWS[where].parts) {
   }
   assert.deepEqual(got.outside, [], `${where}, all on the screen: ${JSON.stringify(got)}`);
   assert.ok(got.sideways <= 0, `${where}, nothing sticks out: ${got.sideways} px`);
-  return `${got.seen}, header to ${got.header}, ${got.picture}`;
+  const zoom = parts.includes("#qr-zoom") && await run(() => document.getElementById("qr-zoom").offsetWidth);
+  assert.ok(zoom === false || zoom >= 120, `${where}, Zoom is long enough to drag: ${zoom} px`);
+  return `${got.seen}, header to ${got.header}, ${got.picture}${zoom ? `, Zoom ${zoom} px` : ""}`;
 }
 async function reads(what) {
   const began = Date.now();
