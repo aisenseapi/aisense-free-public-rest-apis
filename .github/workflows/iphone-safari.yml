@@ -16,7 +16,7 @@ jobs:
   safari:
     name: ${{ matrix.check }}, ${{ matrix.phone }}, iOS ${{ matrix.ios }}
     runs-on: ${{ matrix.machine }}
-    timeout-minutes: 150
+    timeout-minutes: 140
     strategy:
       fail-fast: false
       matrix:
@@ -24,6 +24,11 @@ jobs:
           # The newest Safari. Its machines come with Xcode 27, where Safari's driver finds no phone, so the page does the
           # work itself. They are few and small: a job that has waited a quarter of an hour for one is called off.
           - { check: page, machine: xcode-27, ios: '27.2', phone: iPhone Air }
+          - { check: driver, machine: macos-26-intel, ios: '26.5', phone: iPhone SE (3rd generation) }
+          - { check: driver, machine: macos-26-intel, ios: '26.5', phone: iPhone Air }
+          - { check: finger, machine: macos-26-intel, ios: '26.5', phone: iPhone SE (3rd generation) }
+          - { check: finger, machine: macos-26-intel, ios: '26.5', phone: iPhone Air }
+          - { check: driver, machine: macos-15-intel, ios: '18.5', phone: iPhone SE (3rd generation) }
     env:
       PHONE: ${{ matrix.phone }}
       IOS: ${{ matrix.ios }}
