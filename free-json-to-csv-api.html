@@ -160,7 +160,9 @@
   "expire_datetime": "2026-09-30T09:21:04+00:00",
   "content_type": "text/csv; charset=utf-8",
   "filename": "result.csv",
-  "operation": "json_to_csv"
+  "operation": "json_to_csv",
+  "delete_token": "64_LOWERCASE_HEX_CHARACTERS",
+  "delete_url": "https://aisenseapi.com/services/v1/storage/cc2b58e7-04b8-48ac-b82d-0bff6536d69c/delete"
 }</code></pre></div>
     </div>
     <div class="tool-badges">
@@ -251,6 +253,7 @@
     <tr><td><code>storage_id</code>, <code>storage_url</code></td><td>Where the result is. A GET on the URL returns the bytes.</td></tr>
     <tr><td><code>sha256_hash</code>, <code>bytes</code></td><td>The digest and size of the stored bytes.</td></tr>
     <tr><td><code>expire_timestamp</code>, <code>expire_datetime</code></td><td>When the result is removed, 24 hours after it was stored.</td></tr>
+    <tr><td><code>delete_token</code>, <code>delete_url</code></td><td>Delete the result before then, as the <a href="/free-public-api-storage-api-endpoint#delete">Storage page</a> shows. Keep the token to yourself.</td></tr>
     <tr><td><code>content_type</code>, <code>filename</code></td><td>What the result is and the name to save it under.</td></tr>
     <tr><td><code>operation</code></td><td>The endpoint that made it.</td></tr>
   </tbody>

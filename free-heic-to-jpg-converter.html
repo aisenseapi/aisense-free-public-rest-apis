@@ -181,7 +181,9 @@
   "width": 1600,
   "height": 1200,
   "input_format": "heic",
-  "input_bytes": 84381
+  "input_bytes": 84381,
+  "delete_token": "64_LOWERCASE_HEX_CHARACTERS",
+  "delete_url": "https://aisenseapi.com/services/v1/storage/4bb715b0-e38f-49c0-b107-8971bb0da14d/delete"
 }</code></pre></div>
     </div>
     <div class="tool-badges">
@@ -275,6 +277,7 @@
     <tr><td><code>storage_id</code>, <code>storage_url</code></td><td>Where the result is. A GET on the URL returns the image.</td></tr>
     <tr><td><code>sha256_hash</code>, <code>bytes</code></td><td>The digest and size of the stored image.</td></tr>
     <tr><td><code>expire_timestamp</code>, <code>expire_datetime</code></td><td>When the result is removed, 24 hours after it was stored.</td></tr>
+    <tr><td><code>delete_token</code>, <code>delete_url</code></td><td>Delete the result before then, as the <a href="/free-public-api-storage-api-endpoint#delete">Storage page</a> shows. Keep the token to yourself.</td></tr>
     <tr><td><code>content_type</code>, <code>filename</code></td><td>The type of the image and the name to save it under.</td></tr>
     <tr><td><code>operation</code>, <code>format</code>, <code>width</code>, <code>height</code></td><td>The endpoint that made it, and the format and size of the result in pixels.</td></tr>
     <tr><td><code>input_format</code>, <code>input_bytes</code></td><td>What the upload was, so the saving can be read off.</td></tr>

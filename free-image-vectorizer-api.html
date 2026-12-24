@@ -194,6 +194,7 @@ curl -fsS "$(jq -er .storage_url traced.json)" -o traced.svg</code></pre></div>
     <tr><td><code>storage_id</code>, <code>storage_url</code></td><td>Where the result is. A GET on the URL returns it.</td></tr>
     <tr><td><code>sha256_hash</code>, <code>bytes</code></td><td>The digest and size of the stored result.</td></tr>
     <tr><td><code>expire_timestamp</code>, <code>expire_datetime</code></td><td>When the result is removed, 24 hours after it was stored.</td></tr>
+    <tr><td><code>delete_token</code>, <code>delete_url</code></td><td>Delete the result before then, as the <a href="/free-public-api-storage-api-endpoint#delete">Storage page</a> shows. Keep the token to yourself.</td></tr>
     <tr><td><code>content_type</code>, <code>format</code>, <code>filename</code></td><td><code>image/svg+xml</code>, <code>svg</code>, and the suggested download name.</td></tr>
     <tr><td><code>operation</code>, <code>threshold</code></td><td><code>image_vectorize</code> and the threshold used for the trace.</td></tr>
     <tr><td><code>width</code>, <code>height</code></td><td>Dimensions of the traced image.</td></tr>

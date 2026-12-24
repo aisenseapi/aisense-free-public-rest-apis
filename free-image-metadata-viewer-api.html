@@ -178,7 +178,9 @@
     "Camera or phone",
     "Date and time",
     "Software"
-  ]
+  ],
+  "delete_token": "64_LOWERCASE_HEX_CHARACTERS",
+  "delete_url": "https://aisenseapi.com/services/v1/storage/4528d367-4a08-474d-b01d-2c1b0798450a/delete"
 }</code></pre></div>
     </div>
     <div class="tool-badges">
@@ -258,6 +260,7 @@
     <tr><td><code>storage_id</code>, <code>storage_url</code></td><td>Where the result is. A GET on the URL returns it.</td></tr>
     <tr><td><code>sha256_hash</code>, <code>bytes</code></td><td>The digest and size of the stored result.</td></tr>
     <tr><td><code>expire_timestamp</code>, <code>expire_datetime</code></td><td>When the result is removed, 24 hours after it was stored.</td></tr>
+    <tr><td><code>delete_token</code>, <code>delete_url</code></td><td>Delete the result before then, as the <a href="/free-public-api-storage-api-endpoint#delete">Storage page</a> shows. Keep the token to yourself.</td></tr>
     <tr><td><code>content_type</code>, <code>filename</code></td><td><code>application/json</code> and <code>metadata.json</code>.</td></tr>
     <tr><td><code>operation</code>, <code>format</code>, <code>width</code>, <code>height</code></td><td><code>image_metadata</code>, and the format and size of the image.</td></tr>
     <tr><td><code>gps</code></td><td><code>true</code> when the image carries a GPS position.</td></tr>
