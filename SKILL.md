@@ -46,8 +46,9 @@ flat error shape with `Retry-After` in seconds. The count resets at
 
 Check server discovery if connecting to a different installation.
 
-Create with `POST /queue` and `{}`. Save the returned `queue_id` and separate
-`read_token`, `write_token`, `worker_token`. Tokens are issued only at creation.
+Create with `POST /queue` and `{}`. Save the returned `queue_id`, the separate
+`read_token`, `write_token`, `worker_token`, and the `delete_token`. Tokens are
+issued only at creation.
 IDs are 32 lowercase hex characters. Tokens and receipts are 64 lowercase hex.
 Every later REST operation requires `Authorization: Bearer TOKEN` with its
 role token. Never put credentials in URLs. MCP tools take tokens as arguments.
@@ -313,26 +314,26 @@ country centroid when the city is unknown. Latitude and longitude are strings.
 
 ### Storage - 24h TTL
 
-`POST /storage` -> `{"storage_id": "...", "storage_url": "...", "sha256_hash": "...", "bytes": ..., "expire_timestamp": ...}`
+`POST /storage` -> `{"storage_id": "...", "storage_url": "...", "sha256_hash": "...", "bytes": ..., "expire_timestamp": ..., "delete_token": "...", "delete_url": "..."}`
 `POST /storage/max_downloads/{n}` -> the same fields plus `downloads_max` and `downloads_left`. After `n` downloads (1 to 100) the object is removed and its id answers `410`
 `GET /storage/{storage_id}` -> the stored bytes, with `ETag` set to `sha256_hash` in quotes, and `Downloads-Left` when the object has a limit
 `GET /storage/{storage_id}/sha256/{64 hex}` -> the same bytes, but only if they hash to that value, else `412`
 
 The body is stored **verbatim**. Post `{"data": {...}}` and you retrieve
 `{"data": {...}}` - no wrapper is added or removed. The response key is
-`storage_id`, not `uuid`. An unknown or expired id returns
+`storage_id`, not `uuid`. An unknown, expired or deleted id returns
 `{"error": "Storage id unknown"}`, and a spent one returns `410` with
 `{"error": "Storage object gone"}`.
 
 ### URL shortener - 24h TTL
 
-`GET /url_shortener/{url}` -> `{"short_url": "https://307.fi/KtNshX2B", "expire_timestamp": ...}`
+`GET /url_shortener/{url}` -> `{"short_url": "https://307.fi/KtNshX2B", "expire_timestamp": ..., "delete_token": "...", "delete_url": "..."}`
 
 The target URL goes inline in the path. This is a GET, not a POST.
 
 ### Webhook capture - 24h TTL
 
-`POST /webhook_capture` -> `{"status": "pending", "capture_id": "...", "update_url": "...", "read_url": "...", "wait_url": "...", "expire_timestamp": ...}`
+`POST /webhook_capture` -> `{"status": "pending", "capture_id": "...", "update_url": "...", "read_url": "...", "wait_url": "...", "expire_timestamp": ..., "delete_token": "...", "delete_url": "..."}`
 
 Send any HTTP method to `update_url`, then `GET /webhook_capture/{capture_id}`:
 
@@ -386,7 +387,9 @@ for a human decision with no backend of your own.
   "result_url": "https://aisenseapi.com/services/v1/webhook_action/9e0e6d3b-...",
   "wait_url": "https://aisenseapi.com/services/v1/webhook_action/9e0e6d3b-.../wait/25",
   "expire_timestamp": 1786959912,
-  "expire_datetime": "2026-08-17T09:45:12Z"
+  "expire_datetime": "2026-08-17T09:45:12Z",
+  "delete_token": "<64 lowercase hex characters>",
+  "delete_url": "https://aisenseapi.com/services/v1/webhook_action/9e0e6d3b-.../delete"
 }
 ```
 
@@ -465,7 +468,9 @@ anything that has to outlive the day.
   "address": "aisense+ztjqt7n@aisenseapi.com",
   "read_url": "https://aisenseapi.com/services/v1/inbox/a85d0bee-f8f7-4be1-a1b3-8d58f3dbdfc7",
   "wait_url": "https://aisenseapi.com/services/v1/inbox/a85d0bee-f8f7-4be1-a1b3-8d58f3dbdfc7/wait/25",
-  "expire_timestamp": 1800086400
+  "expire_timestamp": 1800086400,
+  "delete_token": "<64 lowercase hex characters>",
+  "delete_url": "https://aisenseapi.com/services/v1/inbox/a85d0bee-f8f7-4be1-a1b3-8d58f3dbdfc7/delete"
 }
 ```
 
@@ -552,7 +557,8 @@ Create with `POST /heartbeat`:
 
 `on_miss` may instead contain `wake_task_id` for an existing, working Agent
 Wake webhook task. The response includes a 64-character `heartbeat_id`,
-`ping_url`, `status_url`, timing fields and `status: "armed"`.
+`ping_url`, `status_url`, timing fields, `status: "armed"`, `delete_token` and
+`delete_url`.
 
 Check in with `POST /heartbeat/{heartbeat_id}/ping`. Read the state
 with `GET /heartbeat/{heartbeat_id}`. A check-in moves the next deadline and
@@ -864,30 +870,31 @@ refuses or fails, the answer is 503 with `Retry-After: 10` and a `fix`.
 | `/ip_reverse_lookup/{ip}` | GET | `ip`, `country`, `city`, `location`, `place`, `timezone` |
 | `/domain_ip_lookup/{domain}` | GET | `domain`, `ip` |
 | `/email_validate` | POST | `email`, `valid_syntax`, `domain`, `has_mx`, `mx_hosts`, `has_address_record`, `mail_route` (`mx`, `implicit_mx`, `no_mail`, `unknown`, `invalid_syntax`). Retry later on `unknown`. |
-| `/storage` | POST | `storage_id`, `storage_url`, `sha256_hash`, `bytes`, `expire_timestamp` |
+| `/storage` | POST | `storage_id`, `storage_url`, `sha256_hash`, `bytes`, `expire_timestamp`, `delete_token`, `delete_url` |
 | `/storage/max_downloads/{n}` | POST | the same, plus `downloads_max`, `downloads_left`. Gone with `410` after `n` downloads |
 | `/storage/{id}` | GET | the stored body, verbatim |
 | `/storage/{id}/sha256/{hex}` | GET | the same body, or `412` if it does not hash to `{hex}` |
-| `/url_shortener/{url}` | GET | `short_url`, `expire_timestamp` |
-| `/webhook_capture` | POST | `capture_id`, update, read and wait URLs, expiry |
+| `/url_shortener/{url}` | GET | `short_url`, `expire_timestamp`, `delete_token`, `delete_url` |
+| `/webhook_capture` | POST | `capture_id`, update, read and wait URLs, expiry, `delete_token`, `delete_url` |
 | `/webhook_capture/{id}` | GET | pending or captured state, optional wait metadata |
-| `/webhook_action` | POST | `action_id`, form URL or URLs, result and wait URLs |
+| `/webhook_action` | POST | `action_id`, form URL or URLs, result and wait URLs, `delete_token`, `delete_url` |
 | `/webhook_action/{id}` | GET | single or group answer state, optional wait metadata |
 | `/webhook_schedule` | POST | one-shot or recurring schedule and result URLs |
 | `/webhook_schedule/{id}` | GET / DELETE | read, wait or cancel schedule state |
 | `/agent_wake` | POST | `taskId`, `status`, `ttlMs`, event URLs in `_meta` |
 | `/agent_wake/{id}` | GET / DELETE | `status`, `result` or cancellation state |
-| `/inbox` | POST | `inbox_id`, `slug`, `address`, `read_url`, `wait_url`, `expire_timestamp` |
+| `/inbox` | POST | `inbox_id`, `slug`, `address`, `read_url`, `wait_url`, `expire_timestamp`, `delete_token`, `delete_url` |
 | `/inbox/{inbox_id}` | GET | `slug`, `address`, `received`, `truncated`, `messages`, timing fields |
-| `/heartbeat` | POST | `heartbeat_id`, `status`, timing fields, `ping_url`, `status_url` |
+| `/heartbeat` | POST | `heartbeat_id`, `status`, timing fields, `ping_url`, `status_url`, `delete_token`, `delete_url` |
 | `/heartbeat/{id}` | GET | status, timing fields, counters and optional `delivery` |
 | `/heartbeat/{id}/ping` | POST | updated status, timing fields and counters |
 | `/lease/namespace` | POST | `namespace`, `entropy_bits` |
 | `/lease`, `/lease/acquire` | POST | status, owner and fencing tokens, expiry fields, optional completed result |
 | `/lease/renew`, `/lease/release`, `/lease/complete` | POST | status, fencing token, expiry fields, optional result |
-| `/queue` | POST | `ok`, `queue_id`, creation and expiry timestamps, `counts`, three role tokens |
+| `/queue` | POST | `ok`, `queue_id`, creation and expiry timestamps, `counts`, three role tokens, `delete_token`, `delete_url` |
 | `/queue/{id}` | GET | `ok`, `queue_id`, creation and expiry timestamps, `counts` |
 | Queue enqueue, job read, claim, ack, release and renew | POST / GET | `ok`, `queue_id`, `expire_timestamp`, `job`. Enqueue adds `deduplicated`. Claim alone returns a receipt |
+| `/{service}/{id}/delete` | POST | `ok`, `id`, `deleted`. See Deleting early |
 | `/validate/{type}` | POST | `type`, `valid`, per-check fields |
 | `/webhook_action/{id}/form` | GET | `text/html` |
 | `/solana/generate_new_wallet` | GET | `private_key`, `private_key_base58`, `public_address` |
@@ -920,6 +927,28 @@ Active state has a 24-hour ceiling. Heartbeat terminal state and Webhook
 Schedule results can remain readable for another 24 hours. Lease renewal
 cannot move its fixed absolute expiry. All Queue jobs and deduplication state
 expire with the queue, 24 hours after queue creation.
+
+### Deleting early
+
+`/storage`, `/url_shortener`, `/webhook_capture`, `/webhook_action`, `/inbox`,
+`/queue` and `/heartbeat` answer a creation with a `delete_token` and a
+`delete_url`, and so do the endpoints that keep their result in Storage. Remove
+the object when the work is done:
+
+```
+POST /{service}/{id}/delete
+Authorization: Bearer DELETE_TOKEN
+-> {"ok": true, "id": "...", "deleted": true}
+```
+
+The answer is the same when the object is gone already, so a lost answer can be
+asked for again. A token that does not belong to the id gets 403. MCP exposes
+`delete_object` with `service`, `id` and `delete_token`.
+
+Whoever holds the token can delete the object. Give people the link, the form URL
+or the address, and keep `delete_token` out of messages, logs and prompts. Ask
+the user before you delete something they may still need: nothing brings it back,
+and copies already fetched stay where they are.
 
 ## CORS
 

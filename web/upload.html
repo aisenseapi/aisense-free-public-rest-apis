@@ -131,7 +131,7 @@
   .up-url { margin-top: .6rem; display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
   .up-url input {
     flex: 1;
-    min-width: 15rem;
+    min-width: min(15rem, 100%);
     padding: .55rem .6rem;
     font-family: var(--mono);
     font-size: .8rem;
@@ -140,9 +140,20 @@
     background: var(--tint);
     color: var(--ink);
   }
+  .up-url[hidden], .up-ask[hidden] { display: none; }
+  .up-ask { margin-top: .6rem; }
+  .up-ask p { margin: 0 0 .5rem; color: var(--ink); }
+  .up-buttons { display: flex; gap: .5rem; flex-wrap: wrap; }
+  .up-yes, .up-yes:hover, .up-yes:focus { background: #a52020; color: #fff; }
+  .up-item .button:disabled { opacity: .6; cursor: progress; transform: none; }
+  .up-gone { margin: .4rem 0 0; color: var(--body); font-size: .85rem; }
+  .up-gone:focus { outline: none; }
   .up-error { color: var(--bad); font-size: .85rem; margin-top: .4rem; }
   .up-noscript { border: 1px solid var(--warn-border); background: var(--warn-bg); padding: .9rem 1rem; }
-  @media (max-width: 640px) { .up-card { padding: 1rem; } }
+  @media (max-width: 640px) {
+    .up-card { padding: 1rem; }
+    .up-item .button { padding-left: 13px; padding-right: 13px; }
+  }
 </style>
 
 <link rel="icon" href="/favicon.ico" sizes="32x32">
@@ -165,7 +176,7 @@
 
 <div class="hero">
   <h1>File uploader</h1>
-  <p class="lede">Drop a file, paste some text, or paste a screenshot straight from your clipboard. You get back a URL anyone can open. No API key, no account, no sign-up - and everything is deleted after 24 hours.</p>
+  <p class="lede">Drop a file, paste some text, or paste a screenshot straight from your clipboard. You get back a URL anyone can open. No API key, no account, no sign-up - and everything is deleted after 24 hours, or at once when you press Delete now.</p>
 </div>
 
 <div class="up-card">
@@ -193,24 +204,28 @@
 <h2 id="how">How it works</h2>
 <p>This page is a thin front end for the <a href="/free-public-api-storage-api-endpoint">temporary storage endpoint</a>. Your browser posts the file directly to <code>https://aisenseapi.com/services/v1/storage</code> and the response contains a <code>storage_id</code>. The shareable URL is that endpoint plus the id.</p>
 
-<p>Nothing passes through this website: the upload goes from your browser straight to the API, so the only copy is the one the API stores. That copy is readable by anyone holding the URL, and it is removed 24 hours after it was written.</p>
+<p>Nothing passes through this website: the upload goes from your browser straight to the API, so the only copy is the one the API stores. That copy is readable by anyone holding the URL. It is removed 24 hours after it was written, or as soon as you press Delete now beside the link.</p>
 
 <h2 id="limits">What to keep in mind</h2>
 <ul>
   <li><strong>Anything you upload is public.</strong> The URL is unguessable, but it is not a password. Do not upload secrets, credentials or personal data.</li>
   <li><strong>It expires after 24 hours.</strong> This is for handing something over inside a task, not for hosting.</li>
+  <li><strong>Wrong file? Press Delete now.</strong> The link stops working at once. The button is there as long as this page is open, because only the page you uploaded from can delete the file. A copy someone has already downloaded stays with them.</li>
   <li><strong>The rate limit is 5000 requests per IP per day</strong>, which no ordinary use of this page will reach.</li>
 </ul>
 
 <h2 id="api">Doing the same from the command line</h2>
 <div class="api-window">
-  <div class="api-window-bar">Upload a file and read it back</div>
+  <div class="api-window-bar">Upload a file, read it back and delete it</div>
   <div class="api-window-body"><pre><code>curl -s -X POST https://aisenseapi.com/services/v1/storage \
   -F "file=@report.pdf"
 
-# -&gt; {"storage_id":"...","storage_url":"...","sha256_hash":"...","bytes":...,"expire_timestamp":...}
+# -&gt; {"storage_id":"...","storage_url":"...","sha256_hash":"...","bytes":...,"expire_timestamp":...,"delete_token":"...","delete_url":"..."}
 
-curl -s https://aisenseapi.com/services/v1/storage/&lt;storage_id&gt;</code></pre></div>
+curl -s https://aisenseapi.com/services/v1/storage/&lt;storage_id&gt;
+
+curl -s -X POST https://aisenseapi.com/services/v1/storage/&lt;storage_id&gt;/delete \
+  -H "Authorization: Bearer &lt;delete_token&gt;"</code></pre></div>
 </div>
 
 <p class="button-row"><a class="button button-secondary" href="/free-public-api-storage-api-endpoint">Storage endpoint reference</a> <a class="button button-light" href="/free-public-apis">All free public APIs</a></p>
@@ -336,8 +351,33 @@ curl -s https://aisenseapi.com/services/v1/storage/&lt;storage_id&gt;</code></pr
   function reveal(node) {
     if (!node || typeof node.scrollIntoView !== 'function') { return; }
     var still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    try { node.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'nearest' }); } catch (err) { node.scrollIntoView(false); }
+    var bring = function () {
+      try { node.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'nearest' }); } catch (err) { node.scrollIntoView(false); }
+    };
+    // A page on its way somewhere stops here. Otherwise a row in sight now is out
+    // of sight a moment later.
+    try { window.scrollTo({ top: window.pageYOffset, behavior: 'instant' }); } catch (err) { /* it was not moving */ }
+    bring();
+
+    // Once more when the page has been still for a while, as a phone closes its
+    // keyboard after the press, unless the visitor has moved on.
+    var before = moves;
+    var last = null;
+    var quiet = 0;
+    var rest = setInterval(function () {
+      quiet = window.pageYOffset === last ? quiet + 1 : 0;
+      last = window.pageYOffset;
+      if (quiet < 4) { return; }
+      clearInterval(rest);
+      if (moves === before) { bring(); }
+    }, 100);
   }
+
+  // What a visitor does to move the page or to go on with something else.
+  var moves = 0;
+  ['wheel', 'touchmove', 'mousedown', 'keydown'].forEach(function (name) {
+    window.addEventListener(name, function (e) { if (!e.repeat) { moves++; } }, { passive: true });
+  });
 
   function handleFiles(files) {
     Array.prototype.slice.call(files).forEach(upload);
@@ -373,6 +413,17 @@ curl -s https://aisenseapi.com/services/v1/storage/&lt;storage_id&gt;</code></pr
     list.insertBefore(item, list.firstChild);
     reveal(item);
 
+    // The link, or the reason there is none, makes the row taller, so bring all
+    // of it into view. Only the newest row does that, and whoever has moved on
+    // during a long upload is left where they are.
+    var before = moves;
+    var arrived = function () {
+      var box = item.getBoundingClientRect();
+      var looking = box.top < window.innerHeight && box.bottom > 0;
+      if (item === list.firstChild && (looking || moves === before)) { reveal(item); }
+    };
+    var failed = function (message) { fail(item, track, message); arrived(); };
+
     var xhr = new XMLHttpRequest();
     xhr.open('POST', ENDPOINT, true);
 
@@ -380,7 +431,7 @@ curl -s https://aisenseapi.com/services/v1/storage/&lt;storage_id&gt;</code></pr
       if (e.lengthComputable) { bar.style.width = (e.loaded / e.total * 100) + '%'; }
     };
 
-    xhr.onerror = function () { fail(item, track, 'Network error during upload.'); };
+    xhr.onerror = function () { failed('Network error during upload.'); };
 
     xhr.onload = function () {
       bar.style.width = '100%';
@@ -401,7 +452,7 @@ curl -s https://aisenseapi.com/services/v1/storage/&lt;storage_id&gt;</code></pr
         // fires for something the person never did themselves. Saying which
         // limit and when it lifts is the difference between a dead end and a
         // wait.
-        fail(item, track,
+        failed(
           'Rate limit reached for your network: 5000 requests per IP per day. '
           + 'It resets at 22:00 UTC from late March to late October and at 23:00 UTC the rest of the year (midnight in Norway, time zone Europe/Oslo). Everyone on this connection shares that budget, '
           + 'so a script elsewhere on the network can use it up.');
@@ -409,19 +460,19 @@ curl -s https://aisenseapi.com/services/v1/storage/&lt;storage_id&gt;</code></pr
       }
 
       if (xhr.status < 200 || xhr.status >= 300) {
-        fail(item, track, (data && data.error)
+        failed((data && data.error)
           ? data.error
           : 'The server returned ' + xhr.status + '.');
         return;
       }
 
       if (data === null) {
-        fail(item, track, 'The response was not valid JSON.');
+        failed('The response was not valid JSON.');
         return;
       }
 
-      if (data.error) { fail(item, track, data.error); return; }
-      if (!data.storage_id) { fail(item, track, 'The response carried no storage_id.'); return; }
+      if (data.error) { failed(data.error); return; }
+      if (!data.storage_id) { failed('The response carried no storage_id.'); return; }
 
       var url = ENDPOINT + '/' + data.storage_id;
       var expires = data.expire_timestamp
@@ -446,7 +497,7 @@ curl -s https://aisenseapi.com/services/v1/storage/&lt;storage_id&gt;</code></pr
       copy.textContent = 'Copy';
 
       var open = document.createElement('a');
-      open.className = 'button button-light';
+      open.className = 'button button-secondary';
       open.href = url;
       open.target = '_blank';
       open.rel = 'noopener';
@@ -471,11 +522,124 @@ curl -s https://aisenseapi.com/services/v1/storage/&lt;storage_id&gt;</code></pr
       row.appendChild(copy);
       row.appendChild(open);
       item.appendChild(row);
+
+      if (data.delete_token) { offerDelete(item, meta, row, file, url, data.delete_token); }
+
+      arrived();
     };
 
     var form = new FormData();
     form.append('file', file, file.name);
     xhr.send(form);
+  }
+
+  // The token that deletes the file came with the answer to the upload. It stays
+  // in this function: it is not shown, not stored and not part of the link.
+  function offerDelete(item, meta, row, file, url, token) {
+    var remove = button('Delete now', 'button-secondary');
+    remove.setAttribute('aria-label', 'Delete ' + file.name + ' now');
+    row.appendChild(remove);
+
+    var ask = document.createElement('div');
+    ask.className = 'up-ask';
+    ask.setAttribute('role', 'group');
+    ask.setAttribute('aria-label', 'Delete ' + file.name);
+    ask.hidden = true;
+
+    var question = document.createElement('p');
+    question.textContent = 'Delete this file? The link stops working for everyone, and this cannot be undone.';
+
+    var buttons = document.createElement('div');
+    buttons.className = 'up-buttons';
+    var yes = button('Yes, delete it', 'up-yes');
+    var no = button('Keep it', 'button-secondary');
+    buttons.appendChild(yes);
+    buttons.appendChild(no);
+    ask.appendChild(question);
+    ask.appendChild(buttons);
+    item.appendChild(ask);
+
+    var error = null;
+    function say(message) {
+      if (error) { ask.removeChild(error); error = null; }
+      if (!message) { return; }
+      error = document.createElement('div');
+      error.className = 'up-error';
+      error.textContent = message;
+      ask.appendChild(error);
+    }
+
+    // The question takes the place of the link, right where the button was
+    // pressed, and Keep it has the focus so a second Enter deletes nothing.
+    remove.addEventListener('click', function () {
+      row.hidden = true;
+      ask.hidden = false;
+      no.focus({ preventScroll: true });
+      reveal(item);
+    });
+
+    no.addEventListener('click', function () {
+      say(null);
+      ask.hidden = true;
+      row.hidden = false;
+      remove.focus({ preventScroll: true });
+      reveal(item);
+    });
+
+    yes.addEventListener('click', function () {
+      say(null);
+      yes.disabled = no.disabled = true;
+      yes.textContent = 'Deleting';
+
+      var again = function (message) {
+        yes.disabled = no.disabled = false;
+        yes.textContent = 'Yes, delete it';
+        say(message);
+        yes.focus({ preventScroll: true });
+        reveal(item);
+      };
+
+      var xhr = new XMLHttpRequest();
+      xhr.open('POST', url + '/delete', true);
+      xhr.setRequestHeader('Authorization', 'Bearer ' + token);
+
+      xhr.onerror = function () { again('Network error, so the file may still be there. Try again.'); };
+
+      xhr.onload = function () {
+        var data = null;
+        try { data = JSON.parse(xhr.responseText); } catch (err) { data = null; }
+
+        if (xhr.status === 200 && data && data.deleted === true) {
+          token = null;
+          item.removeChild(row);
+          item.removeChild(ask);
+          meta.textContent = size(file.size) + ' - deleted';
+
+          var gone = document.createElement('p');
+          gone.className = 'up-gone';
+          gone.tabIndex = -1;
+          gone.textContent = 'The file is gone and the link no longer works. Anyone who had already downloaded it still has their copy.';
+          item.appendChild(gone);
+          gone.focus({ preventScroll: true });
+          reveal(item);
+          return;
+        }
+
+        again(xhr.status === 429
+          ? 'Rate limit reached for your network, so the file is still there. It goes by itself 24 hours after the upload.'
+          : 'The file was not deleted: ' + ((data && data.error) || 'the server returned ' + xhr.status) + '. Try again.');
+      };
+
+      xhr.send();
+    });
+  }
+
+  function button(label, kind) {
+    var node = document.createElement('button');
+    node.type = 'button';
+    node.className = 'button ' + kind;
+    node.textContent = label;
+    return node;
   }
 
   function fail(item, track, message) {

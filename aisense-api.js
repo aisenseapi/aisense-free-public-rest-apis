@@ -5,8 +5,8 @@
  * Works in Node.js (18+) and all modern browsers. No dependencies, native fetch.
  * There is no account. Most requests need nothing beyond the path and, for POST
  * endpoints, the body. Agent Queue, semantic search, One-time Secret, Agent Handoff and Agent Run calls carry a role
- * token, and AIQ calls a run token, which this client sends as an
- * Authorization header and never puts in a URL. These endpoints answer the browser
+ * token, AIQ calls a run token and deleteObject a delete token, which this
+ * client sends as an Authorization header and never puts in a URL. These endpoints answer the browser
  * preflight for that header, so those calls work from a page as well as from
  * Node.
  *
@@ -873,13 +873,15 @@ export class AISenseAPI {
 
   /**
    * Store data for 24 hours, or for a set number of downloads. Response keys:
-   * `storage_id`, `storage_url`, `sha256_hash`, `bytes`, `expire_timestamp`
-   * and `expire_datetime`. With `maxDownloads`, 1 to 100, the object is
+   * `storage_id`, `storage_url`, `sha256_hash`, `bytes`, `expire_timestamp`,
+   * `expire_datetime`, `delete_token` and `delete_url`. With `maxDownloads`, 1 to 100, the object is
    * removed after that many downloads, the answer also carries
    * `downloads_max` and `downloads_left`, and a spent id answers 410.
    *
    * The request body is stored verbatim, so whatever you pass here is exactly
    * what {@link storageGet} gives back. No `data` wrapper is added or removed.
+   * {@link deleteObject} removes it sooner with the `delete_token`, so hand on
+   * `storage_url` alone.
    */
   storageSet(data, maxDownloads) {
     if (maxDownloads === undefined) return this.#post('/storage', data)
@@ -896,9 +898,10 @@ export class AISenseAPI {
   }
 
   /**
-   * Shorten a URL for 24 hours. Response keys: `short_url`, `expire_timestamp`
-   * and `expire_datetime`. This is a GET with the target URL inline in the
-   * path, not a POST.
+   * Shorten a URL for 24 hours. Response keys: `short_url`,
+   * `expire_timestamp`, `expire_datetime`, `delete_token` and `delete_url`.
+   * This is a GET with the target URL inline in the path, not a POST. Share
+   * `short_url` alone: the token takes the link down with {@link deleteObject}.
    */
   shortenURL(url) {
     return this.#get(`/url_shortener/${url}`)
@@ -907,8 +910,9 @@ export class AISenseAPI {
   /**
    * Create a URL that records the next request sent to it. Response keys: `ok`,
    * `capture_id`, `status`, `update_url`, `read_url`, `wait_url`,
-   * `expire_timestamp`, `expire_datetime`. Point any HTTP client at
-   * `update_url`, then read it back with {@link webhookCaptureRead}.
+   * `expire_timestamp`, `expire_datetime`, `delete_token`, `delete_url`. Point
+   * any HTTP client at `update_url`, then read it back with
+   * {@link webhookCaptureRead} and remove it with {@link deleteObject}.
    */
   webhookCaptureCreate(notifyUrl) {
     const body = {}
@@ -932,7 +936,8 @@ export class AISenseAPI {
   /**
    * Create a human-in-the-loop action form. Response keys: `ok`, `action_id`,
    * `form_url`, `result_url`, `wait_url`, `expire_timestamp`,
-   * `expire_datetime`.
+   * `expire_datetime`, `delete_token`, `delete_url`. Send people the form link
+   * alone: the token removes the form with {@link deleteObject}.
    *
    * With `respondents` above 1 the shape changes: there is no `form_url`, and
    * `form_urls` carries one link per respondent, alongside `respondents`,
@@ -1008,7 +1013,12 @@ export class AISenseAPI {
     return this.#delete(`/agent_wake/${taskId}`)
   }
 
-  /** Create a Heartbeat that fires once when check-ins stop. */
+  /**
+   * Create a Heartbeat that fires once when check-ins stop. Response keys:
+   * `ok`, `heartbeat_id`, `status`, timing fields, `ping_url`, `status_url`,
+   * `delete_token` and `delete_url`. When the work is done,
+   * {@link deleteObject} stops the monitor without a miss.
+   */
   heartbeatCreate(expectEverySeconds, onMiss, graceSeconds = 0) {
     return this.#post('/heartbeat', {
       expect_every_seconds: expectEverySeconds,
@@ -1122,12 +1132,13 @@ export class AISenseAPI {
    * Create a pull queue that cooperating agents share for at most 24 hours.
    * Takes no arguments. Response keys: `ok`, `queue_id`,
    * `created_at_timestamp`, `expire_timestamp`, `counts`, `read_token`,
-   * `write_token`, `worker_token`.
+   * `write_token`, `worker_token`, `delete_token`, `delete_url`.
    *
-   * The three tokens are separate capabilities, and each is returned once,
+   * The four tokens are separate capabilities, and each is returned once,
    * here. `read_token` reads counts and single jobs, `write_token` adds jobs,
-   * and `worker_token` claims, acknowledges, releases and renews them. A token
-   * used for another role answers 403, so each agent can be given only the
+   * and `worker_token` claims, acknowledges, releases and renews them.
+   * `delete_token` removes the queue and every job with {@link deleteObject}. A
+   * token used for another role answers 403, so each agent can be given only the
    * token its role needs. Every queue method below takes the queue ID first,
    * then the token, then the job details, and sends the token as an
    * Authorization header.
@@ -1446,9 +1457,25 @@ export class AISenseAPI {
   }
 
   /**
+   * Delete something you made before its 24 hours are up. `service` is
+   * 'storage', 'url_shortener', 'webhook_capture', 'webhook_action', 'inbox',
+   * 'queue' or 'heartbeat'. A converted file, an image or a PDF is 'storage'.
+   * `objectId` is the id from the answer that created the object, and for a
+   * short link the eight characters after https://307.fi/. `deleteToken` is
+   * from the same answer and goes in the Authorization header.
+   *
+   * Response keys: `ok`, `id` and `deleted`, the same when the object is gone
+   * already. A token that does not belong to the id answers 403. Nothing brings
+   * the content back, and a copy somebody has fetched stays with them.
+   */
+  deleteObject(service, objectId, deleteToken) {
+    return this.#post(`/${service}/${objectId}/delete`, {}, deleteToken)
+  }
+
+  /**
    * Render HTML to a PDF stored for 24 hours. Response keys: the Storage
-   * fields `storage_id`, `storage_url`, `sha256_hash`, `bytes` and
-   * `expire_timestamp`; a GET on `storage_url` returns the PDF. `options` may
+   * fields `storage_id`, `storage_url`, `sha256_hash`, `bytes`,
+   * `expire_timestamp`, `delete_token` and `delete_url`; a GET on `storage_url` returns the PDF. `options` may
    * set `page-size`, `orientation` and the four margins such as
    * `margin-top`. The renderer has no network, so inline images, styles and
    * fonts.
@@ -1463,8 +1490,9 @@ export class AISenseAPI {
 
   // These store their result for 24 hours and answer with the Storage fields
   // (`storage_id`, `storage_url`, `sha256_hash`, `bytes`, `expire_timestamp`,
-  // `expire_datetime`) plus `content_type`, `filename` and `operation`. Read
-  // the result with storageGet or a GET on `storage_url`.
+  // `expire_datetime`, `delete_token`, `delete_url`) plus `content_type`,
+  // `filename` and `operation`. Read the result with storageGet or a GET on
+  // `storage_url`, and remove it sooner with deleteObject.
 
   /**
    * JSON rows to CSV, stored as result.csv. `columns` names the columns and

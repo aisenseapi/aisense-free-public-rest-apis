@@ -45,7 +45,7 @@ single row here. Each one is listed in `sitemap.xml`.
 | `worldtimeapi-alternative.html` | `/worldtimeapi-alternative` |
 | `free-public-api-ip-datetime-api-endpoint.html` | `/free-public-api-ip-datetime-api-endpoint` |
 | `custom-apis.html` | `/custom-apis` |
-| `upload.html` | `/upload` |
+| `upload.html` | `/upload` - upload a file or a text and get a link, with Delete now beside it. `../tools/check-upload-browser.cjs` checks the page in a browser, with the storage service played by the check |
 | `tokenizer-cost-study.html` | `/tokenizer-cost-study` |
 | `verifyum.html` | `/verifyum` |
 | `verifyum-private-file-proofs.html` | `/verifyum-private-file-proofs` |
