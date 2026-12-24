@@ -418,24 +418,26 @@ async function shows(trial) {
   note(`${all.filter((one) => one.includes("EMPTY")).length} of ${all.length} looks found the box empty`);
 }
 
-// Safari's driver first, while the machine is idle.
-async function start() {
-  if (!hasSimulator()) {
-    device = await turnOn(phone, version);
-    driver = new URL(PAGE).origin;
-    byPage = true;
-    return;
-  }
-  own = spawn("safaridriver", ["-p", "4455"], { stdio: "inherit" });
+let port = 4455;
+async function startDriver() {
+  own?.kill();
+  own = spawn("safaridriver", ["-p", String(port)], { stdio: "inherit" });
   own.on("error", (error) => note("the driver: " + error.message));
-  driver = "http://127.0.0.1:4455";
+  driver = "http://127.0.0.1:" + port++;
   for (const end = Date.now() + 120_000; ;) {
     const why = await send("GET", "/status").then((answer) => (answer.ok ? "" : answer.text), (error) => error.code || error.message);
     if (!why) break;
     if (Date.now() > end) throw new Error("Safari's driver is not up: " + why);
     await pause(250);
   }
+  silent = false;
+}
+// The driver first, while the machine is idle.
+async function start() {
+  byPage = !hasSimulator();
+  if (!byPage) await startDriver();
   device = await turnOn(phone, version);
+  if (byPage) driver = new URL(PAGE).origin;
 }
 async function openSafari() {
   const wanted = device ? { browserName: "safari", platformName: "iOS", "safari:useSimulator": true, "safari:deviceUDID": device } : {};
@@ -448,6 +450,7 @@ async function openSafari() {
     } catch (error) {
       note("no session: " + error.message);
       if (!--left) throw error;
+      if (silent) await startDriver(); // Once it was gone after ten minutes on a busy machine.
       await pause(5000);
     }
   }
