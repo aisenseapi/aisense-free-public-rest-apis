@@ -219,6 +219,7 @@ h3 {
   color: var(--ink);
   margin: 36px 0 6px;
   font-weight: 600;
+  overflow-wrap: break-word;
 }
 
 h4 { font-family: var(--sans); font-size: 16px; color: var(--ink); margin: 22px 0 6px; font-weight: 600; }
@@ -472,7 +473,7 @@ p { margin: 0 0 16px; max-width: 74ch; }
 @keyframes api-pulse { 0% { box-shadow: 0 0 0 0 rgba(125,211,252,0.65); } 70% { box-shadow: 0 0 0 4px rgba(125,211,252,0); } 100% { box-shadow: 0 0 0 0 rgba(125,211,252,0); } }
 .api-request { margin: -22px 0 22px; padding: 0 5px; font-family: var(--mono); font-size: 12px; line-height: 1.6; color: #cbd5e1; white-space: pre-wrap; word-break: break-word; }
 .api-response.is-live { min-height: 9em; white-space: pre-wrap; word-break: break-word; }
-.api-note { display: block; margin-top: 8px; color: #94a3b8; font-size: 11px; line-height: 1.5; white-space: normal; }
+.api-foot { display: block; margin-top: 8px; color: #94a3b8; font-size: 12px; line-height: 1.5; white-space: normal; }
 .api-caret { display: inline-block; width: 7px; height: 13px; margin-left: 2px; vertical-align: -2px; background: #7dd3fc; animation: api-caret 1s steps(1) infinite; }
 @keyframes api-caret { 50% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .api-status-dot { transition: none; } .api-caret, .api-tabs.is-auto button[aria-pressed="true"] { animation: none; } }
@@ -1605,6 +1606,7 @@ td code { white-space: nowrap; }
   }
   :root:not([data-theme="light"]) .product-feature {
     --ink:         #1e293b;
+    --near-black:  #111111;
     --body:        #334155;
     --muted:       #5f6e85;
     --blue:        #046bd2;
@@ -1655,6 +1657,7 @@ td code { white-space: nowrap; }
 }
 :root[data-theme="dark"] .product-feature {
   --ink:         #1e293b;
+  --near-black:  #111111;
   --body:        #334155;
   --muted:       #5f6e85;
   --blue:        #046bd2;
