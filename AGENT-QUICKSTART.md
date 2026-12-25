@@ -110,7 +110,9 @@ The expected final status is `completed`, with one completed job in `counts`.
 Queue does not store the worker's output. The example worker keeps its sample
 output locally. After this process exits, its role tokens are not recoverable
 from the API. A real producer should save creation credentials once in a
-private credential store and share only the role each participant needs.
+private credential store and share only the role each participant needs. The
+`delete_token` in the same answer stays with the producer: it removes the queue
+and every job at once, see [Deleting early](API.md#deleting-early---your-own-object-before-its-24-hours-are-up).
 
 The worker is bounded by job count, polls and elapsed time. Run
 `python3 examples/agent_queue_worker.py --help` for its limits and local state
@@ -128,7 +130,7 @@ operation, not necessarily the MCP transport.
 | `401` or `403` | Stop and fix the missing, malformed or wrong-role credential. Repeating it does not help |
 | `409` on enqueue | Inspect whether the key has a different payload or the 100-job lifetime capacity is full. Do not change keys merely to hide a conflict |
 | `409` on ack, release or renew | The receipt is stale or ownership is lost. Stop using that claim and do not repeat the external effect |
-| `404` or `410` | Stop using the missing or expired resource. Expiry cannot be extended or reversed. Recreating work needs an explicit recovery plan |
+| `404` or `410` | Stop using the missing, deleted or expired resource. Expiry cannot be extended or reversed, and neither can a deletion. Recreating work needs an explicit recovery plan |
 | `429` | Back off within a bounded budget. Respect `Retry-After` if provided and account for the separate queue-creation quota |
 | `503` | Stop on a claim response and treat its outcome as uncertain. For repeat-safe operations use bounded backoff. Stop when the retry budget or queue lifetime ends |
 | Enqueue response is uncertain | Retry the same queue, job key and unchanged payload. Do not generate a fresh key |
@@ -141,7 +143,8 @@ Renewal keeps the same attempt and cannot extend the queue's lifetime. Release
 only when another attempt is appropriate. After five unsuccessful claims a
 job becomes `failed`.
 
-All Queue state expires 86400 seconds after queue creation, including payloads,
-completed jobs, failed jobs and deduplication state. There is no guaranteed
+All Queue state expires 86400 seconds after queue creation, or when its creator
+deletes it, including payloads, completed jobs, failed jobs and deduplication
+state. There is no guaranteed
 initial delivery or exactly-once execution. Keep an independent record of work
 that must survive expiry and make external effects idempotent.

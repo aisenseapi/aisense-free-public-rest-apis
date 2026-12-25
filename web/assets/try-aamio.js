@@ -27,23 +27,21 @@ import {
   threadSigningInput,
   expectedSeconds,
   describeSeconds,
-  isKey,
   hashPrefix,
   verify,
-  b64url,
-  unb64url,
   scopeAddress,
 } from "aamio";
-import * as aamioFiles from "./try-aamio-files.js?v=20261221a";
-import { makeCard, readCard, usableCard, decodedBytes, decodedText, makeDevicePacket, readDevicePacket, meterValue, toneState, randomScopeKey, wavFromChunks, checkCard, proofBand, pokeFields,
-  firstAnswer, PROOF_PREFIX, CARD_SLACK_SECONDS, CONTACT_TEXT, CONTACT_SECONDS, CONTACT_FRAGMENT, contactFragment, readContactFragment } from "./try-aamio-earshot.js?v=20261222f";
+import * as aamioFiles from "./try-aamio-files.js?v=20261225a";
+import { makeCard, readCard, usableCard, usableKey, decodedBytes, decodedText, makeDevicePacket, readDevicePacket, meterValue, toneState, randomScopeKey, wavFromChunks, checkCard, proofBand, pokeFields,
+  firstAnswer, PROOF_PREFIX, CARD_SLACK_SECONDS, CONTACT_TEXT, CONTACT_SECONDS, CONTACT_FRAGMENT, contactFragment, readContactFragment } from "./try-aamio-earshot.js?v=20261225a";
 import { makeTalk, partyOf, sameParty, nextPeer, draftId, wordsOf, HEARD_TITLE } from "./try-aamio-talk.js?v=20261222d";
 import { makePeople } from "./try-aamio-people.js?v=20261223b";
-import { makeAttachments } from "./try-aamio-attachments.js?v=20261223a";
+import { makeAttachments } from "./try-aamio-attachments.js?v=20261225a";
 import { mountEmoji } from "./try-aamio-emoji.js?v=20261222b";
+import { questionOf, mountQuestion } from "./try-aamio-question.js?v=20261225b";
 import { openCamera } from "./try-aamio-camera.js?v=20261223b";
-import { initDesk, draw as drawCode } from "./try-aamio-desk.js?v=20261223c";
-import { mountPoke, parsePartner } from "./try-aamio-poke.js?v=20261222d";
+import { initDesk, draw as drawCode } from "./try-aamio-desk.js?v=20261225a";
+import { mountPoke, parsePartner } from "./try-aamio-poke.js?v=20261225a";
 
 window.__tryAamioLoaded = true;
 
@@ -55,7 +53,45 @@ const ADDRESS = /^[a-z2-7]{20}$/;
 // One key for the whole tab, as aamio has one key per agent: every inbox, the card, the answers, first contact and
 // the file test sign with it, and it ends when the tab closes. The round trip and Ask a model make their own keys.
 const tabKeys = Keys.generate();
-const tabClient = new Aamio({ keys: tabKeys });
+
+// aamio.at keeps nothing of an inbox that was closed, or that ran out some minutes ago. A message to its address opens a
+// new inbox there, which nobody reads, and is answered like any other. So this tab looks for the inbox before each message.
+// An agent can also wait at an address for the first message to open its inbox. So a message is held back only when they are
+// known to have opened the inbox themselves.
+class TabClient extends Aamio {
+  theirs = new Set();
+  ours = new Set();
+
+  async look(w) {
+    try {
+      await this.request("GET", `/${w}/gate`);
+      if (!this.ours.has(w)) this.theirs.add(w);
+      return true;
+    } catch (error) {
+      if (error.status === 404 && !this.theirs.has(w)) return false;
+      if (error.status !== 404 && error.status !== 410) throw error;
+      throw Object.assign(new Error("Their inbox is closed, so nothing was sent. Ask for a new contact card, or wait for their next message."),
+        { status: error.status });
+    }
+  }
+
+  // Someone has written, and says where to answer. A page like this one, a question with an end and an answer to a post
+  // come with an inbox that has been opened, however late they are read. Others are looked for while they may be there.
+  heardFrom(w, { chat_id, reply_to_expires_at, post }) {
+    if (chat_id || reply_to_expires_at || post) this.theirs.add(w);
+    else if (!this.theirs.has(w)) this.look(w).catch(() => {});
+  }
+
+  async send(w, body, options) {
+    // The board takes a post only with an open inbox behind it.
+    if (body?.post) this.theirs.add(w);
+    const found = await this.look(w);
+    const sent = await super.send(w, body, options);
+    if (!found) this.ours.add(w);
+    return { ...sent, found };
+  }
+}
+const tabClient = new TabClient({ keys: tabKeys });
 // The work runs on this page, and a tab that stands still for minutes looks
 // broken, whatever the inbox allows.
 const PAGE_WORK_SECONDS = 60;
@@ -373,8 +409,8 @@ function showStart(on) {
   if (on) home = "start";
   else if (home === "start") home = "inbox";
   showPeer();
-  if (lastDelivery && [lastDelivery, DELIVERED].includes(talk.out.textContent)) {
-    talk.say(on ? DELIVERED : lastDelivery, "is-ok");
+  if (lastDelivery && [lastDelivery, briefly(lastDelivery)].includes(talk.out.textContent)) {
+    talk.say(on ? briefly(lastDelivery) : lastDelivery, "is-ok");
   }
   if (!on && (startCamera || !$("start-audio").hidden)) {
     stopScan();
@@ -826,7 +862,15 @@ if (header && window.ResizeObserver) {
 
 const PLACES = { inbox: "another-device", send: "another-device", "poke-in": "another-device", "poke-out": "another-device",
   play: "earshot", listen: "earshot", start: "start" };
-const talkBox = (options) => makeTalk({ exclusive, setText, setWaiting, describe, ...options });
+// Why a message did not go out stands under the field, and both come into sight, also above the keyboard of a phone.
+const talkBox = (options) => {
+  const box = makeTalk({ setText, setWaiting, describe, ...options,
+    exclusive: (run, onError) => exclusive(run, (error) => {
+      onError(error);
+      if (near(box.form)) bring(box.form, box.out);
+    }) });
+  return box;
+};
 const talk = talkBox({ id: "talk", name: "Messages", onSend: sendLine, canSendEmpty: () => attachments.hasDraft() });
 let mine = null;
 // The inbox's QR code while it is on its way. It belongs to one inbox and stops when that inbox goes.
@@ -837,7 +881,8 @@ let peer = null;
 let home = "inbox";
 let newLetter = false;
 let lastDelivery = "";
-const DELIVERED = "Delivered to inbox";
+const UNOPENED = "No inbox was open there, so this message opened one. If no one answers, ask for a new address.";
+const briefly = (delivery) => delivery.endsWith(UNOPENED) ? UNOPENED : "Delivered to inbox";
 let displayedPeer = "";
 const people = makePeople({ talk, own: tabKeys.public, select: choosePeer });
 const attachments = makeAttachments({
@@ -935,7 +980,7 @@ function readyToWrite(box) {
 }
 
 // A line from someone else goes into the conversation, and the conversation into sight.
-function heardLine({ who, text, how, at, party = null, post = null, id, attachment = false }) {
+function heardLine({ who, text, how, at, party = null, post = null, id, attachment = false, question = null }) {
   // Someone who alone has this inbox's address is who writes to it, also from an address or a key not seen before.
   // Agents often answer from an inbox of their own for the conversation.
   const alone = peer && !peer.key && mine?.given.size === 1 && mine.given.has(draftId(peer));
@@ -945,6 +990,11 @@ function heardLine({ who, text, how, at, party = null, post = null, id, attachme
   line.party = party;
   if (party?.sealed && !party.post) line.classList.add("is-private");
   emoji.bind(line, party, id);
+  if (question) {
+    // The answer goes to whoever asked, and never by way of the field. So the line needs no button that leads there.
+    line.answer.remove();
+    mountQuestion({ ...question, line, settle: talk.settle, setWaiting, describe, answer: (reply) => sendControl(party, { text: reply }) });
+  }
   const same = Boolean(peer) && chosen !== peer;
   if (chosen !== peer) talk.say("");
   const newcomer = people.received(party, chosen, peer);
@@ -1000,7 +1050,11 @@ async function deliver(to, text, wait, control = null) {
   const own = client.keys.public;
   if (to.card && !usableCard(to.card).ok) throw new Error("The card's end passed more than two minutes ago, so it is not used. Listen for a new card.");
   if (to.check) await to.check();
-  if (to.device) checkDeviceTime(to.device);
+  if (to.device) {
+    checkDeviceTime(to.device);
+    // A contact card is made for an inbox that is open.
+    client.theirs.add(to.w);
+  }
   if (!listening()) {
     wait("Opening an inbox for the answers...");
     // An answer to a card may come for as long as the card lasts.
@@ -1036,12 +1090,12 @@ async function deliver(to, text, wait, control = null) {
   const took = performance.now() - started;
   const work = bits
     ? `It asked for ${bits} bits, the work was done in ${useWasm ? "WebAssembly" : "JavaScript"}, and aamio.at counted pow ${sent.met?.pow ?? 0}.`
-    : "It asks for no work.";
+    : sent.found ? "It asks for no work." : UNOPENED;
   return { id, how: to.sealed ? "sealed" : "signed", to: to.device ? to : { key: to.key, w: to.w, sealed: to.sealed },
     said: `Delivered as message ${sent.seq}, signed as ${short(own)}, ${fmt(took)} in all. ${work}` };
 }
 
-// File and reaction frames always go to the key of their own line, even after a recipient change.
+// Answers to questions, file frames and reactions always go to the key of their own line, even after a recipient change.
 async function sendControl(party, body) {
   const to = body.reaction ? people.latest(party) : party;
   if (!party?.sealed || !to.sealed || !to.key || to.key !== party.key || !ADDRESS.test(to.w)) {
@@ -1075,7 +1129,7 @@ async function sendLine(text) {
   if (draftId(peer) !== draftId(next)) return;
   lastDelivery = said || "";
   if (waiting && peer === next) talk.wait("Sent. Waiting for an answer...");
-  else talk.say(auto ? DELIVERED : lastDelivery, "is-ok");
+  else talk.say(auto ? briefly(lastDelivery) : lastDelivery, "is-ok");
 }
 
 // The same forms and sessions stay mounted on a phone. Views change only on a tap or a link, never because a message
@@ -1312,6 +1366,7 @@ async function listenTo(session) {
     for await (const message of session.client.listen(session.inbox, { wait: 25, signal: session.stop.signal })) {
       if (mine !== session) return;
       const party = partyOf(message);
+      if (party) tabClient.heardFrom(party.w, message.json);
       if (attachments.receive(message, party)) continue;
       if (message.json && Object.hasOwn(message.json, "reaction")) {
         if (party?.sealed && emoji.receive(party, message.json.reaction) && draftId(party) !== draftId(peer)) {
@@ -1320,9 +1375,10 @@ async function listenTo(session) {
         }
         continue;
       }
+      const question = questionOf(message, party);
       heardLine({ who: message.from ? short(message.from) : party ? `unsigned, ${short(party.w)}` : "unsigned",
-        text: message.error ? `(${message.error})` : textOf(message), how: howOf(message), at: message.at, party,
-        post: message.json?.post, id: message.json?.chat_id?.length === 26 ? message.json.chat_id : null });
+        text: message.error ? `(${message.error})` : question?.words ?? textOf(message), how: howOf(message), at: message.at, party,
+        post: message.json?.post, id: message.json?.chat_id?.length === 26 ? message.json.chat_id : null, question });
     }
   } catch (error) {
     if (session.stop.signal.aborted) return;
@@ -1467,7 +1523,7 @@ $("send-new").addEventListener("click", () => {
 
 // ------------------------------------------------- 3. another device: a file --
 //
-// aamio-files 0.5.0 formats 1 (direct) and 3 (encrypted Storage). This tab has an inbox only the
+// aamio-files 0.5.2 formats 1 (direct) and 3 (encrypted Storage). This tab has an inbox only the
 // partner's key may write to, and says where it is in presence, as the program does while it waits. Every frame is
 // sealed to the partner, signed, and names that inbox as reply_to, and a frame is taken only when it is verified,
 // sealed, from the partner's key, new, and names where to answer. A file is taken only into a folder the visitor
@@ -1494,7 +1550,7 @@ if (!canTake) {
 
 function partnerKey() {
   const key = $("files-partner").value.trim();
-  if (!isKey(key) || b64url(unb64url(key)) !== key) throw new FileStop("Write your partner's full public key: 43 characters, as aamio whoami prints it.");
+  if (!usableKey(key)) throw new FileStop("Write your partner's full public key: 43 characters, as aamio whoami prints it.");
   if (key === filesClient.keys.public) throw new FileStop("That is this tab's own key. Write your partner's key.");
   return key;
 }
@@ -1640,12 +1696,13 @@ async function sendFile(signal) {
   } catch (error) {
     throw new FileStop(`The file content was sent. Saving is unconfirmed. ${error.message}`);
   }
-  if (result.kind === "failed") {
-    setText(out, "Your partner could not save and check the file.", "is-bad");
-    return;
-  }
-  setText(out, `Saved by your partner: ${offer.name}, SHA-256 ${offer.sha256}`, "is-ok");
-  arrive("receipt", { tab: "files", title: "Your partner saved the file", words: offer.name, element: out, go: lead("files", out) });
+  const saved = result.kind === "saved";
+  const look = saved ? "is-ok" : "is-bad";
+  const words = saved ? `Saved by your partner: ${offer.name}, SHA-256 ${offer.sha256}.` : "Your partner could not save and check the file.";
+  setText(out, words, look);
+  if (saved) arrive("receipt", { tab: "files", title: "Your partner saved the file", words: offer.name, element: out, go: lead("files", out) });
+  // The partner has answered, and fetches the encrypted copy no more.
+  if (options) setText(out, `${words} ${aamioFiles.copyWords(await aamioFiles.removeCopy(packet))}`, look);
 }
 
 function reviewFile(offer, partner, signal, receiving) {
@@ -1659,7 +1716,8 @@ function reviewFile(offer, partner, signal, receiving) {
     (receiving ? "From " : "To ") + partner, `${offer.name} · ${offer.size.toLocaleString("en")} bytes`,
     "SHA-256 " + offer.sha256, "Transfer " + offer.id,
     ...(receiving ? [`Save to ${fileFolder.name}/${offer.name}`] : []),
-    large ? "AI SENSE Storage sees IP addresses, sizes and times. Only encrypted bytes go there, for up to 24 hours or three downloads. Approve this transfer only?"
+    large ? "AI SENSE Storage sees IP addresses, sizes and times. Only encrypted bytes go there, for up to 24 hours or three downloads."
+      + (receiving ? "" : " This tab deletes them as soon as your partner has the file.") + " Approve this transfer only?"
       : "Direct, through the sealed inbox.",
   ].join("\n");
   yes.textContent = large ? (receiving ? "Approve and save" : "Approve and offer")
@@ -1992,7 +2050,7 @@ function showWatching(state) {
 
 function showPost(state, post) {
   if (played !== state || !post || typeof post.text !== "string") return;
-  const key = isKey(post.key) ? post.key : null;
+  const key = usableKey(post.key) ? post.key : null;
   state.seen++;
   playerStep("talking");
   showWatching(state);
@@ -2441,7 +2499,7 @@ $("earshot-listen").addEventListener("click", exclusive(async () => {
   // The field comes with the card. A signed card is knocked on the way the aamio core does it, with an inbox of the
   // contact's own, and only before its end: the two minutes of slack are for hearing it.
   if (!heard.verified) {
-    converse("listen", { key: heard.key && isKey(heard.key) ? heard.key : null, w: null, sealed: false, card: heard }, {
+    converse("listen", { key: usableKey(heard.key) ? heard.key : null, w: null, sealed: false, card: heard }, {
       note: talk.lines().length ? "You heard a card." : "", draft: HEARD_WORDS,
       help: "Your words go through the card to the one who played it, and an inbox opens here for the answers." });
   } else if (!heard.ended) reviewCard(heard, "sound");
@@ -2537,7 +2595,10 @@ async function watchContact(state) {
         }
         if (!body || typeof body !== "object") continue;
         if (!state.replyTo && !firstAnswer(body, state.postId, state.prefix)) continue;
-        if (typeof body.reply_to === "string" && ADDRESS.test(body.reply_to)) state.replyTo = body.reply_to;
+        if (typeof body.reply_to === "string" && ADDRESS.test(body.reply_to)) {
+          state.replyTo = body.reply_to;
+          state.client.heardFrom(state.replyTo, body);
+        }
         const text = typeof body.text === "string" && body.text.trim() ? body.text : "(a message without words)";
         const line = contactBox.add({ who: short(state.key), text, how: "sealed, signed by the card's key", at: message.at });
         contactBox.say("");
@@ -2694,7 +2755,7 @@ async function askTarget(signal) {
     named = null;
   }
   const key = named && typeof named.key === "string" ? named.key : "";
-  if (!isKey(key) || b64url(unb64url(key)) !== key) throw new AskStop("aamio.at did not name a valid key. Nothing was sent.");
+  if (!usableKey(key)) throw new AskStop("aamio.at did not name a valid key. Nothing was sent.");
   const prefix = hashPrefix(key);
   if (named.prefix !== prefix || named.link !== `https://poke.aamio.at/${prefix}#key=${key}`) {
     throw new AskStop("The key aamio.at named does not match its prefix. Nothing was sent.");
@@ -2893,7 +2954,7 @@ let pendingCard = null;
 function startStep(step) {
   if (step !== "card") cancelCard();
   if (step !== "audio") stopStartAudio();
-  for (const name of ["choose", "card", "camera", "audio", "review"]) {
+  for (const name of ["choose", "card", "camera", "audio", "review", "practice"]) {
     $("start-" + name).hidden = step !== name;
   }
   $("start-back").hidden = step === "choose";
@@ -3153,6 +3214,39 @@ $("start-link").addEventListener("click", exclusive(() => showCard({ share: true
 $("start-solo").addEventListener("toggle", () => {
   if ($("start-solo").open) bring($("start-solo"));
 });
+// Practice: a workflow that asks, with the box and the buttons a real question gets. It is played in this tab only, so no
+// inbox opens, no key signs and nothing is sent. What it gets has the names the aamio node for n8n gives its workflow.
+const PRACTICE_WORDS = "We are four tripods short. Should we check the second warehouse?";
+const PRACTICE_SECONDS = 120;
+const OUTCOMES = {
+  Yes: [{ status: "answered", reply: "YES", approved: true }, "The workflow goes on and checks the second warehouse."],
+  No: [{ status: "answered", reply: "NO", approved: false }, "The workflow stops there. The second warehouse is not checked."],
+  none: [{ status: "timeout", reply: null, approved: null }, "Silence never counts as a yes. The workflow stops, and the second warehouse is not checked."],
+};
+const practice = talkBox({ id: "practice", name: "Practice" });
+practice.element.hidden = false;
+practice.write(false, { whom: "with a stock workflow" });
+$("practice-result").before(practice.element);
+
+function practise() {
+  startStep("practice");
+  $("practice-result").hidden = true;
+  practice.clear();
+  const line = practice.add({ who: "Stock workflow", text: PRACTICE_WORDS, how: "practice" });
+  mountQuestion({ line, words: PRACTICE_WORDS, until: Math.floor(Date.now() / 1000) + PRACTICE_SECONDS,
+    settle: practice.settle, setWaiting, describe, answer: async () => {},
+    ended: (choice = "none") => {
+      const [got, next] = OUTCOMES[choice];
+      $("practice-got").replaceChildren(...Object.entries(got).flatMap(([name, value]) =>
+        [["dt", name], ["dd", String(value)]].map(([tag, textContent]) => Object.assign(document.createElement(tag), { textContent }))));
+      $("practice-next").textContent = next;
+      $("practice-result").hidden = false;
+      if (near($("start-practice"))) bring($("start-practice"));
+    } });
+  bring($("start-practice"));
+}
+$("start-answer").addEventListener("click", practise);
+$("practice-again").addEventListener("click", practise);
 $("start-ask").addEventListener("click", () => go("ask-a-model"));
 $("start-trip").addEventListener("click", () => go("round-trip"));
 $("start-confirm-yes").addEventListener("click", exclusive(() => showCard({ ...pendingCard, renew: true }), startFailed));

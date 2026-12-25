@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AI SENSE Agent Queue",
-    "version": "1.0.0",
-    "description": "Agent Queue-only OpenAPI contract for the 1.8.1 source release. This is not a specification of the other API families. Queue was deployed and verified in production on 9 September 2026. Temporary jobs with separate read, write and worker bearer capabilities. The entire queue, jobs and deduplication state expires exactly 86400 seconds after queue creation. Activity never extends expiry. At most 100 lifetime jobs, 16384 encoded payload bytes and five claim attempts. The service does not execute jobs, fetch URLs, make callbacks or contact outside services. Keep external actions idempotent and payloads free of secrets. Jobs can be delivered again after a claim expires or is released. Queue expiry and the attempt limit may leave jobs unfinished. Initial delivery and exactly-once execution are not guaranteed."
+    "version": "1.1.0",
+    "description": "Agent Queue-only OpenAPI contract for the 1.8.1 source release. This is not a specification of the other API families. Queue was deployed and verified in production on 9 September 2026. Temporary jobs with separate read, write and worker bearer capabilities. The entire queue, jobs and deduplication state expires exactly 86400 seconds after queue creation. The delete_token from creation ends it sooner. Activity never extends expiry. At most 100 lifetime jobs, 16384 encoded payload bytes and five claim attempts. The service does not execute jobs, fetch URLs, make callbacks or contact outside services. Keep external actions idempotent and payloads free of secrets. Jobs can be delivered again after a claim expires or is released. Queue expiry and the attempt limit may leave jobs unfinished. Initial delivery and exactly-once execution are not guaranteed."
   },
   "servers": [
     {
@@ -19,7 +19,7 @@
         ],
         "operationId": "create_agent_queue",
         "summary": "Create a queue with a fixed 24-hour lifetime",
-        "description": "No parameters. An empty JSON object is accepted. Issues all three role tokens only once. At most 20 creations per client IP in a fixed 24-hour window starting with its first creation. This is separate from the shared daily request limit. No operation can extend expire_timestamp.",
+        "description": "No parameters. An empty JSON object is accepted. Issues all three role tokens and the delete token only once. At most 20 creations per client IP in a fixed 24-hour window starting with its first creation. This is separate from the shared daily request limit. No operation can extend expire_timestamp.",
         "security": [],
         "responses": {
           "201": {
@@ -1145,6 +1145,93 @@
           }
         }
       }
+    },
+    "/queue/{queue_id}/delete": {
+      "post": {
+        "tags": [
+          "Agent Queue"
+        ],
+        "operationId": "delete_agent_queue",
+        "summary": "Delete the queue and every job before it expires",
+        "description": "Takes the delete_token from creation. No body is needed. The role tokens cannot delete, and every later call with one of them returns 404. The answer is the same when the queue is gone already, so a lost response can be repeated.",
+        "security": [
+          {
+            "QueueDeleteToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The queue is gone",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueueDeleted"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or malformed Authorization Bearer header",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token does not belong to this queue ID, whether or not the ID exists",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Method not allowed for this route",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Shared request limit exceeded. Nothing was deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Deletion unavailable. Send the same request again after a delay",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "queue_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/QueueId"
+            }
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -1166,6 +1253,12 @@
         "scheme": "bearer",
         "bearerFormat": "64 lowercase hex characters",
         "description": "The worker_token from queue creation. Credentials are accepted only in the Authorization header, never in URLs."
+      },
+      "QueueDeleteToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "64 lowercase hex characters",
+        "description": "The delete_token from queue creation. Credentials are accepted only in the Authorization header, never in URLs."
       }
     },
     "schemas": {
@@ -1403,6 +1496,15 @@
           },
           "worker_token": {
             "$ref": "#/components/schemas/QueueToken"
+          },
+          "delete_token": {
+            "$ref": "#/components/schemas/QueueToken",
+            "description": "Deletes the queue early. Keep it out of what you share. Absent when the server cannot issue one."
+          },
+          "delete_url": {
+            "type": "string",
+            "format": "uri",
+            "description": "Where to POST with the delete_token as the bearer token."
           }
         },
         "required": [
@@ -1550,6 +1652,26 @@
         },
         "required": [
           "receipt"
+        ],
+        "additionalProperties": false
+      },
+      "QueueDeleted": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "const": true
+          },
+          "id": {
+            "$ref": "#/components/schemas/QueueId"
+          },
+          "deleted": {
+            "const": true
+          }
+        },
+        "required": [
+          "ok",
+          "id",
+          "deleted"
         ],
         "additionalProperties": false
       }

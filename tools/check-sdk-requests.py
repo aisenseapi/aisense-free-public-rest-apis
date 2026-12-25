@@ -2,7 +2,7 @@
 
 python tools/check-sdk-requests.py
 
-Runs the methods for the Convert, Images, Logic and music endpoints, AIQ, PDF, DNS,
+Runs the methods for the Convert, Images, Logic and music endpoints, AIQ, PDF, DNS, deleting early,
 semantic search, validation and the time, passphrase, slug, hash and email helpers through
 aisense_api.py and, when Node.js 18 or later is on the path, aisense-api.js,
 against a server on 127.0.0.1. Each request is compared with what API.md
@@ -68,6 +68,8 @@ EXPECTED += [
     ("GET", "/dns/abcdefg", None, None, None, None),
     ("POST", "/dns/abcdefg/update/198.51.100.8", "json", {}, None, "dns-token-1"),
     ("POST", "/dns/abcdefg/delete", "json", {}, None, "dns-token-1"),
+    ("POST", "/storage/123e4567-e89b-12d3-a456-426614174000/delete", "json", {}, None, "e" * 64),
+    ("POST", "/url_shortener/Kt-shX_B/delete", "json", {}, None, "f" * 64),
     ("POST", "/secret", "json", SECRET_ENVELOPE, None, None),
     ("POST", "/secret/" + "a" * 32 + "/reveal", "json", {}, None, "b" * 64),
     ("GET", "/secret/" + "a" * 32 + "/receipt", None, None, None, "c" * 64),
@@ -184,6 +186,8 @@ await api.dnsCreate('198.51.100.7')
 await api.dnsRead('abcdefg')
 await api.dnsUpdate('abcdefg', '198.51.100.8', 'dns-token-1')
 await api.dnsDelete('abcdefg', 'dns-token-1')
+await api.deleteObject('storage', '123e4567-e89b-12d3-a456-426614174000', 'e'.repeat(64))
+await api.deleteObject('url_shortener', 'Kt-shX_B', 'f'.repeat(64))
 await api.createOneTimeSecret({ version: 1, algorithm: 'AES-256-GCM', nonce: 'AAAAAAAAAAAAAAAA', ciphertext: 'AAAAAAAAAAAAAAAAAAAAAAA' })
 await api.revealOneTimeSecret('a'.repeat(32), 'b'.repeat(64))
 await api.readOneTimeSecretReceipt('a'.repeat(32), 'c'.repeat(64))
@@ -387,6 +391,8 @@ def run_python(base: str, folder: pathlib.Path) -> dict:
     api.dns_read("abcdefg")
     api.dns_update("abcdefg", "198.51.100.8", "dns-token-1")
     api.dns_delete("abcdefg", "dns-token-1")
+    api.delete_object("storage", "123e4567-e89b-12d3-a456-426614174000", "e" * 64)
+    api.delete_object("url_shortener", "Kt-shX_B", "f" * 64)
     api.create_one_time_secret(SECRET_ENVELOPE)
     api.reveal_one_time_secret("a" * 32, "b" * 64)
     api.read_one_time_secret_receipt("a" * 32, "c" * 64)

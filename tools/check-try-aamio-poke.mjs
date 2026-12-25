@@ -3,14 +3,14 @@
 import assert from "node:assert/strict";
 import { randomFillSync } from "node:crypto";
 import { register } from "node:module";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 
 const assets = new URL("../web/assets/", import.meta.url);
-const imports = {
-  aamio: new URL("aamio/aamio-0.8.15/aamio.js", assets).href,
-  tweetnacl: new URL("aamio/tweetnacl-1.0.3/tweetnacl.js", assets).href,
-};
+// The modules the page's own import map names.
+const html = readFileSync(new URL("../try-aamio.html", assets), "utf8");
+const imports = Object.fromEntries(Object.entries(JSON.parse(html.match(/<script type="importmap">([\s\S]*?)<\/script>/)[1]).imports)
+  .map(([name, at]) => [name, new URL(".." + at, assets).href]));
 register("data:text/javascript," + encodeURIComponent(`
   const imports = ${JSON.stringify(imports)};
   export function resolve(specifier, context, next) {
@@ -21,6 +21,7 @@ const { default: nacl } = await import("tweetnacl");
 nacl.setPRNG((bytes, count) => randomFillSync(bytes, 0, count));
 const { Aamio, Keys, hashPrefix, verify, boardSigningInput, boardDeleteSigningInput, sha256hex } = await import("aamio");
 const { mountPoke, isInvitation, parsePartner } = await import("../web/assets/try-aamio-poke.js");
+const { usableKey } = await import("../web/assets/try-aamio-earshot.js");
 
 const now = Math.floor(Date.now() / 1000);
 const sent = [];
@@ -127,6 +128,17 @@ a.$("poke-consent").checked = true;
 await a.click("send");
 const post = [...board.values()][0];
 assert.ok(isInvitation(post, b.key), a.$("poke-out").textContent);
+// The neutral key is held by nobody and signed for by anybody: this signature is made without any private key.
+const nobody = Buffer.from("01" + "00".repeat(31), "hex").toString("base64url");
+const forged = Buffer.from("01" + "00".repeat(63), "hex").toString("base64url");
+assert.equal(verify(nobody, "Any words at all", forged), false, "the page's client takes no signature from a key nobody holds");
+assert.equal(parsePartner(nobody), null);
+assert.equal(parsePartner(`https://poke.aamio.at/${hashPrefix(nobody)}#key=${nobody}`), null);
+assert.ok(!isInvitation({ ...post, key: nobody }, b.key));
+// The client's isKey takes such a key, so every view asks usableKey instead.
+for (const name of readdirSync(assets).filter((file) => /^try-aamio.*\.js$/.test(file))) {
+  assert.ok(!/\bisKey\b/.test(readFileSync(new URL(name, assets), "utf8")), name);
+}
 assert.ok(!isInvitation(post, a.key));
 assert.equal(post.w, a.inbox().w);
 assert.equal(post.text, "I would like to get in touch.");
@@ -203,7 +215,7 @@ console.log("ok  withdrawal is signed and brings the form back");
 // The bot stands in the second tab, and its inbox is where the question goes.
 b.startInbox();
 // Keep the lookup and inbox off the network and let the client sign, seal and check the bytes.
-const { threadSigningInput, AamioError, b64url, unb64url, isKey } = await import("aamio");
+const { threadSigningInput, AamioError } = await import("aamio");
 const aamioFiles = await import(new URL("try-aamio-files.js", assets));
 const source = readFileSync(new URL("try-aamio.js", assets), "utf8");
 const start = source.indexOf("const ASK_SECONDS =");
@@ -211,6 +223,7 @@ const end = source.indexOf("\n", source.indexOf('$("ask-stop").addEventListener'
 assert.ok(start > 0 && end > start);
 const question = "A private test question";
 let lookups = 0;
+let named = b.key;
 let opened = 0;
 let offline = false;
 let bits = 0;
@@ -263,14 +276,14 @@ $("ask-partner").value = "mine";
 $("ask-question").value = question;
 const status = (element, text) => { element.textContent = text; };
 runInNewContext(source.slice(start, end), {
-  $, Aamio: Peer, Keys, AamioError, AbortController, crypto, aamioFiles, b64url, unb64url, isKey,
+  $, Aamio: Peer, Keys, AamioError, AbortController, crypto, aamioFiles, usableKey,
   hashPrefix, sha256hex, threadSigningInput, parsePartner, wasmSolver: null, setWorkSolver() {},
   setText: status, setWaiting: status, describe: (error) => error.message, dismiss() {}, arrive() {}, lead: () => () => {},
   PAGE_WORK_SECONDS: 60, expectedSeconds: () => 300, setInterval() {}, clearInterval() {},
   async fetch(url) {
     lookups++;
     assert.equal(url, "https://aamio.at/ask");
-    return Response.json({ key: b.key, prefix, link });
+    return Response.json({ key: named, prefix: hashPrefix(named), link: `https://poke.aamio.at/${hashPrefix(named)}#key=${named}` });
   },
 });
 $("ask-key").value = link;
@@ -301,8 +314,12 @@ $("ask-partner").value = "public";
 $("ask-partner").change();
 assert.equal($("ask-custom").hidden, true);
 assert.equal($("ask-answer").textContent, "");
+named = nobody;
 await $("ask-send").click();
-assert.equal(lookups, 1);
+assert.match($("ask-out").textContent, /did not name a valid key/);
+named = b.key;
+await $("ask-send").click();
+assert.equal(lookups, 2);
 assert.equal($("ask-answer").textContent, "Confirmed", $("ask-out").textContent);
 assert.deepEqual(deliveries, [question, question]);
 console.log("ok  My bot and public bot sealed round trips, explicit switch, no fallback, bounded work and verified answers");

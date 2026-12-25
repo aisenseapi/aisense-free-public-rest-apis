@@ -4,9 +4,9 @@ https://aisenseapi.com
 
 No dependencies beyond the standard library (uses urllib). There is no account.
 Most requests need nothing beyond the path and, for POST endpoints, the body.
-Agent Queue, semantic search, One-time Secret, Agent Handoff and Agent Run calls carry a role token, and AIQ calls a
-run token, which this client sends as an Authorization header and never puts in
-a URL.
+Agent Queue, semantic search, One-time Secret, Agent Handoff and Agent Run calls carry a role token, AIQ calls a run
+token and delete_object a delete token, which this client sends as an
+Authorization header and never puts in a URL.
 
 Usage:
     from aisense_api import AISenseAPI
@@ -779,14 +779,15 @@ class AISenseAPI:
         """Store data for 24 hours, or for a set number of downloads.
 
         Response keys: ``storage_id``, ``storage_url``, ``sha256_hash``,
-        ``bytes``, ``expire_timestamp`` and
-        ``expire_datetime``. With ``max_downloads``, 1 to 100, the object is
+        ``bytes``, ``expire_timestamp``, ``expire_datetime``, ``delete_token``
+        and ``delete_url``. With ``max_downloads``, 1 to 100, the object is
         removed after that many downloads, the answer also carries
         ``downloads_max`` and ``downloads_left``, and a spent id answers 410.
 
         The request body is stored verbatim, so whatever you pass here is
         exactly what :meth:`storage_get` gives back. No ``data`` wrapper is
-        added or removed.
+        added or removed. :meth:`delete_object` removes it sooner with the
+        ``delete_token``, so hand on ``storage_url`` alone.
         """
         if max_downloads is None:
             return self._post("/storage", data)
@@ -804,9 +805,10 @@ class AISenseAPI:
     def shorten_url(self, url: str) -> dict:
         """Shorten a URL for 24 hours.
 
-        Response keys: ``short_url``, ``expire_timestamp`` and
-        ``expire_datetime``. This is a GET with the target URL inline in the
-        path, not a POST.
+        Response keys: ``short_url``, ``expire_timestamp``,
+        ``expire_datetime``, ``delete_token`` and ``delete_url``. This is a GET
+        with the target URL inline in the path, not a POST. Share ``short_url``
+        alone: the token takes the link down with :meth:`delete_object`.
         """
         return self._get(f"/url_shortener/{url}")
 
@@ -814,9 +816,10 @@ class AISenseAPI:
         """Create a URL that records the next request sent to it.
 
         Response keys: ``ok``, ``capture_id``, ``status``, ``update_url``,
-        ``read_url``, ``wait_url``, ``expire_timestamp``, ``expire_datetime``.
-        Point any HTTP client at ``update_url``, then read it back with
-        :meth:`webhook_capture_read`.
+        ``read_url``, ``wait_url``, ``expire_timestamp``, ``expire_datetime``,
+        ``delete_token``, ``delete_url``. Point any HTTP client at
+        ``update_url``, then read it back with :meth:`webhook_capture_read` and
+        remove it with :meth:`delete_object`.
         """
         body = {}
         if notify_url is not None:
@@ -846,7 +849,9 @@ class AISenseAPI:
         """Create a human-in-the-loop action form.
 
         Response keys: ``ok``, ``action_id``, ``form_url``, ``result_url``,
-        ``wait_url``, ``expire_timestamp``, ``expire_datetime``.
+        ``wait_url``, ``expire_timestamp``, ``expire_datetime``,
+        ``delete_token``, ``delete_url``. Send people the form link alone: the
+        token removes the form with :meth:`delete_object`.
 
         With ``respondents`` above 1 the shape changes: there is no
         ``form_url``, and ``form_urls`` carries one link per respondent,
@@ -937,7 +942,12 @@ class AISenseAPI:
         on_miss: dict,
         grace_seconds: int = 0,
     ) -> dict:
-        """Create a Heartbeat that fires once when check-ins stop."""
+        """Create a Heartbeat that fires once when check-ins stop.
+
+        Response keys: ``ok``, ``heartbeat_id``, ``status``, timing fields,
+        ``ping_url``, ``status_url``, ``delete_token`` and ``delete_url``. When
+        the work is done, :meth:`delete_object` stops the monitor without a miss.
+        """
         return self._post(
             "/heartbeat",
             {
@@ -1002,7 +1012,8 @@ class AISenseAPI:
 
         For a verification code, a confirmation link or a sign-up mail. Takes no
         arguments. Response keys: ``ok``, ``inbox_id``, ``slug``, ``address``,
-        ``read_url``, ``wait_url``, ``expire_timestamp``.
+        ``read_url``, ``wait_url``, ``expire_timestamp``, ``delete_token``,
+        ``delete_url``.
 
         The two identifiers are not interchangeable. ``slug`` is the seven
         characters ``[a-z0-9]`` inside ``address``, and it is public by
@@ -1019,7 +1030,8 @@ class AISenseAPI:
         Caps: 20 messages per inbox, 64 KiB of cleaned text per message, 256 KiB
         per inbox, 50 inboxes per address and 5000 per User-Agent string per UTC
         day, 20000 active inboxes service wide. The 24 hour lifetime is fixed and
-        cannot be extended.
+        cannot be extended. :meth:`delete_object` ends it sooner with the
+        ``delete_token``; the ``inbox_id`` alone deletes nothing.
 
         The routes are GET or POST /inbox, GET /inbox/{inbox_id} and
         GET /inbox/{inbox_id}/wait/{0..25}. A wait outside 0 to 25 answers 404,
@@ -1063,12 +1075,14 @@ class AISenseAPI:
 
         Takes no arguments. Response keys: ``ok``, ``queue_id``,
         ``created_at_timestamp``, ``expire_timestamp``, ``counts``,
-        ``read_token``, ``write_token``, ``worker_token``.
+        ``read_token``, ``write_token``, ``worker_token``, ``delete_token``,
+        ``delete_url``.
 
-        The three tokens are separate capabilities, and each is returned once,
+        The four tokens are separate capabilities, and each is returned once,
         here. ``read_token`` reads counts and single jobs, ``write_token`` adds
         jobs, and ``worker_token`` claims, acknowledges, releases and renews
-        them. A token used for another role answers 403, so each agent can be
+        them. ``delete_token`` removes the queue and every job with
+        :meth:`delete_object`. A token used for another role answers 403, so each agent can be
         given only the token its role needs. Every queue method below takes the
         queue ID first, then the token, then the job details, and sends the
         token as an Authorization header.
@@ -1439,11 +1453,29 @@ class AISenseAPI:
         Authorization header."""
         return self._post(f"/dns/{slug}/delete", {}, token=dns_token)
 
+    def delete_object(self, service: str, object_id: str, delete_token: str) -> dict:
+        """Delete something you made before its 24 hours are up.
+
+        ``service`` is ``"storage"``, ``"url_shortener"``,
+        ``"webhook_capture"``, ``"webhook_action"``, ``"inbox"``, ``"queue"`` or
+        ``"heartbeat"``. A converted file, an image or a PDF is ``"storage"``.
+        ``object_id`` is the id from the answer that created the object, and for
+        a short link the eight characters after ``https://307.fi/``.
+        ``delete_token`` is from the same answer and goes in the Authorization
+        header.
+
+        Response keys: ``ok``, ``id`` and ``deleted``, the same when the object
+        is gone already. A token that does not belong to the id answers 403.
+        Nothing brings the content back, and a copy somebody has fetched stays
+        with them.
+        """
+        return self._post(f"/{service}/{object_id}/delete", {}, token=delete_token)
+
     def html_to_pdf(self, html: str, options: Optional[dict] = None) -> dict:
         """Render HTML to a PDF stored for 24 hours. Response keys: the
         Storage fields ``storage_id``, ``storage_url``, ``sha256_hash``,
-        ``bytes`` and ``expire_timestamp``; a GET on ``storage_url`` returns the
-        PDF. ``options`` may set ``page-size``, ``orientation`` and the four
+        ``bytes``, ``expire_timestamp``, ``delete_token`` and ``delete_url``; a
+        GET on ``storage_url`` returns the PDF. ``options`` may set ``page-size``, ``orientation`` and the four
         margins such as ``margin-top``. The renderer has no network, so inline
         images, styles and fonts."""
         body: dict = {"html": html}
@@ -1455,8 +1487,9 @@ class AISenseAPI:
 
     # These store their result for 24 hours and answer with the Storage fields
     # (storage_id, storage_url, sha256_hash, bytes, expire_timestamp,
-    # expire_datetime) plus content_type, filename and operation. Read the
-    # result with storage_get or a GET on storage_url.
+    # expire_datetime, delete_token, delete_url) plus content_type, filename and
+    # operation. Read the result with storage_get or a GET on storage_url, and
+    # remove it sooner with delete_object.
 
     def json_to_csv(
         self, columns: list, rows: list, delimiter: Optional[str] = None, spreadsheet_safe: Optional[bool] = None

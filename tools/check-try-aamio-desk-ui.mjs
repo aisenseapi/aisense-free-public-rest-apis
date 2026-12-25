@@ -92,7 +92,7 @@ async function serve(route) {
       inboxes.delete(w);
       return json({});
     }
-    if (action === "gate") return json({});
+    if (action === "gate") return inboxes.has(w) ? json({}) : json({ error: "No thread" }, 404);
     const inbox = inboxes.get(w);
     if (!inbox) return json({ error: "No such inbox" }, 410);
     if (action === "after") {
@@ -248,9 +248,29 @@ try {
   assert.notEqual(sent[2].w, sent[0].w);
   assert.doesNotMatch(await visitor.textContent("#contact-log"), /Room 24/);
   assert.doesNotMatch(await second.textContent("#contact-log"), /On my way/);
+  // Whoever writes to someone who has ended the contact is told so, in either direction, and nothing is sent.
+  const closed = async (page, box) => {
+    await page.fill(box + "-text", "Are you still there?");
+    await page.click(box + "-send");
+    await page.waitForFunction((id) => document.querySelector(id).textContent.startsWith("Stopped. Their inbox is closed, so nothing was sent."), box + "-out");
+    await inSight(page, box + "-text", box + "-out");
+    assert.equal(await page.inputValue(box + "-text"), "Are you still there?");
+  };
+  await visitor.click("#contact-end");
+  await closed(host, "#request-1");
+  // The same for the first answer to a visitor who knocked and left, and for the first words back to a desk that closed.
+  await visitor.click("#qr-again");
+  await visitor.fill("#qr-input-card", card);
+  await visitor.fill("#qr-input-proof", proof);
+  await visitor.click("#qr-check");
+  await visitor.fill("#contact-text", "Me again");
+  await visitor.click("#contact-send");
+  await host.waitForSelector("#request-3-log .is-theirs");
+  await visitor.click("#contact-end");
+  await closed(host, "#request-3");
   await host.click("#desk-stop");
   assert.ok(await host.isHidden("#desk-visitors") && await host.isVisible("#desk-guest"));
-  await visitor.click("#contact-end");
+  await closed(second, "#contact");
   await second.click("#contact-end");
   assert.equal(await host.locator("#desk-requests .try-request").count(), 0);
   assert.equal(await host.inputValue("#qr-card-text"), "");
@@ -274,10 +294,10 @@ try {
   await visitor.evaluate(() => window.allowCamera());
   await visitor.waitForFunction(() => window.track.readyState === "ended");
   assert.ok(await visitor.isHidden("#qr-video"));
-  assert.equal(scopePosts.length, 2);
+  assert.equal(scopePosts.length, 3);
   assert.equal(sent.length, 3);
   assert.deepEqual(errors, []);
-  console.log("PASS: QR pair, camera stop, consent, two scoped knocks, isolated replies and sealed follow-up in three local tabs, each on the screen by itself");
+  console.log("PASS: QR pair, camera stop, consent, two scoped knocks, isolated replies and sealed follow-up in three local tabs, each on the screen by itself, and nothing sent to anyone who has left");
 } finally {
   await browser.close();
 }

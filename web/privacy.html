@@ -21,8 +21,8 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://aisense.no/assets/aisense-share.jpg?v=20261219">
 
-<link rel="stylesheet" href="/assets/aisense.css?v=20261223phone">
-<script src="/assets/aisense-theme.js?v=20261223phone"></script>
+<link rel="stylesheet" href="/assets/aisense.css?v=20261224notes">
+<script src="/assets/aisense-theme.js?v=20261224notes"></script>
 
 
 
@@ -69,7 +69,7 @@
 <div class="hero">
   <h1>Privacy</h1>
   <p class="lede">What our free public REST APIs record, how long it stays, and who else sees it. Written from the service source rather than from a template, so it describes this system and not a generic one.</p>
-  <p><small>Last updated 23 December 2026.</small></p>
+  <p><small>Last updated 24 December 2026.</small></p>
 </div>
 
 <h2 id="controller">Who operates this service</h2>
@@ -123,7 +123,7 @@
 </tbody>
 </table>
 </div>
-<p><strong>Webhook Capture deserves particular attention.</strong> It records every header a caller sends, and services that post to webhooks routinely include authorisation tokens and signatures in those headers. Webhook Capture replaces the value of X-AISENSE-Key with [redacted] before storage. Other headers, including Authorization, are recorded as received. If you point a third-party service at a capture URL, its credentials will sit in our storage for 24 hours. That is the endpoint working as intended, but you should know it before you use it.</p>
+<p><strong>Webhook Capture deserves particular attention.</strong> It records every header a caller sends, and services that post to webhooks routinely include authorisation tokens and signatures in those headers. Webhook Capture replaces the value of X-AISENSE-Key with [redacted] before storage. Other headers, including Authorization, are recorded as received. If you point a third-party service at a capture URL, its credentials will sit in our storage for 24 hours, or until you <a href="#deleting">delete the capture</a>. That is the endpoint working as intended, but you should know it before you use it.</p>
 <p>Lease replaces values under secret-shaped field names such as <code>authorization</code>, <code>password</code>, <code>token</code> and <code>api_key</code> with <code>[redacted]</code> before storage. It cannot detect a secret placed under an ordinary field name. Keep credentials and personal data out of Lease results and Heartbeat payloads.</p>
 
 <p>The Queue service writes payload content to its JSON state files without encrypting it. It normalizes object-key ordering and JSON serialization. Authorized readers and claiming workers can read the content. Keep credentials and sensitive personal data out of them. Queue processing does not execute payloads, fetch URLs, make callbacks or send content to outside services. </p>
@@ -159,7 +159,8 @@
 <table>
 <thead><tr><th scope="col">Data</th><th scope="col">Kept for</th></tr></thead>
 <tbody>
-<tr><td>Storage, URL shortener, webhook capture, webhook action, Agent Wake</td><td>Up to 24 hours</td></tr>
+<tr><td>Storage, URL shortener, webhook capture, webhook action</td><td>Up to 24 hours, or until you <a href="#deleting">delete it</a></td></tr>
+<tr><td>Agent Wake</td><td>Up to 24 hours</td></tr>
 <tr><td>One-time Secret encrypted envelopes and receipt metadata</td><td>Message access ends after one delivery, revocation or the fixed 24-hour expiry. Encrypted records and metadata can remain until cleanup, including across restarts</td></tr>
 <tr><td>Managed Agent Run model key and optional delivery credentials</td><td>Encrypted per run. The executor removes the usable record when it processes a terminal state. Messages and shared links have their own lifetimes.</td></tr>
 <tr><td>Agent Run plan, results and creator's address</td><td>Until the run's fixed deadline of at most 24 hours, and the expired record is removed 48 hours after creation. Nothing extends it</td></tr>
@@ -167,12 +168,12 @@
 <tr><td>AI SENSE Tunnel path, limits, counts and hashes of the keys</td><td>Until the tunnel's own time is up, at most 24 hours. A keyed hash of the creator's address is kept for up to three days to count the limits</td></tr>
 <tr><td>Reports of a tunnel</td><td>Seven days</td></tr>
 <tr><td>Webhook Schedule</td><td>Scheduled for up to 24 hours. The final result can remain readable for another 24 hours</td></tr>
-<tr><td>Heartbeat</td><td>Armed for no more than 24 hours. Terminal timing and delivery state can remain readable for another 24 hours</td></tr>
+<tr><td>Heartbeat</td><td>Armed for no more than 24 hours. Terminal timing and delivery state can remain readable for another 24 hours. <a href="#deleting">Deleting it</a> removes all of it sooner</td></tr>
 <tr><td>Lease</td><td>Until the fixed absolute expiry 24 hours after the first acquisition. Renewals do not extend it</td></tr>
-<tr><td>Agent Inbox API state</td><td>At most 24 hours from creation. Activity does not extend expiry</td></tr>
+<tr><td>Agent Inbox API state</td><td>At most 24 hours from creation, or until you <a href="#deleting">delete the inbox</a>. Activity does not extend expiry</td></tr>
 <tr><td>Temporary DNS names</td><td>24 hours from creation, or until deleted. The name and its address are public in DNS for as long as the name lives. The creator's address, a hash of the token and the timestamps are kept with the record on both name servers and are removed within a minute of expiry. The lookup counters on the primary count queries per name and hold no client addresses</td></tr>
-<tr><td>Raw Inbox mail at the receiving provider</td><td>Separate mailbox and provider retention. The 24-hour API expiry does not delete this copy, and the default worker does not configure a purge period</td></tr>
-<tr><td>Agent Queue, including completed and failed jobs</td><td>Until the fixed expiry 24 hours after queue creation. Activity does not extend it</td></tr>
+<tr><td>Raw Inbox mail at the receiving provider</td><td>Separate mailbox and provider retention. Neither the 24-hour API expiry nor deleting the inbox removes this copy, and the default worker does not configure a purge period</td></tr>
+<tr><td>Agent Queue, including completed and failed jobs</td><td>Until the fixed expiry 24 hours after queue creation, or until you <a href="#deleting">delete the queue</a>. Activity does not extend it</td></tr>
 <tr><td>Semantic search collections, notes and vectors</td><td>Until the fixed expiry 24 hours after creation. Activity does not extend it. A deleted note's text and vector are removed at once</td></tr>
 <tr><td>Rate limit counters</td><td>Shared request counters and the storage byte counters reset at 22:00 UTC from late March to late October and at 23:00 UTC the rest of the year (midnight in Norway, time zone Europe/Oslo). Queue and semantic search creation use separate fixed 24-hour windows. Inbox creation uses a UTC-day quota</td></tr>
 <tr><td>Raw server access and MCP method logs</td><td>Temporary local copies are pruned after 14 days. Compressed archives are kept for approximately 24 months, with the cleanup threshold set to 744 days</td></tr>
@@ -184,6 +185,10 @@
 </table>
 </div>
 <p>Once the stated readable period ends, the data becomes unreachable through the API. Cleanup runs on a schedule, so removal of the underlying file can happen after the stated API expiry.</p>
+
+<h3 id="deleting">Deleting something yourself</h3>
+<p>Storage, the URL shortener, Webhook Capture, Webhook Action, Agent Inbox, Agent Queue and Heartbeat give you a <code>delete_token</code> when you create something, and so does every converted file, image or PDF kept in Storage. Send the token to the <code>delete_url</code> beside it, and we remove the data at once. The token is computed from the identifier with a key only our server holds, so we store no copy of it and cannot send it to you again.</p>
+<p>A deletion does not reach copies somebody has already fetched, a notification already on its way, the raw mail at the receiving provider, or the request logs and counters described above.</p>
 
 <h2 id="where">Where data goes</h2>
 <p>Some endpoints contact another service or a destination you selected. Only the value needed for that call is sent:</p>

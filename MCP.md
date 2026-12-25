@@ -13,9 +13,9 @@ retry decisions.
 
 **Server URL:** `https://aisenseapi.com/mcp`
 
-The server reports version `1.31.0` and offers 89 tools. The official MCP
-Registry lists `com.aisenseapi/free-public-tools` version `1.31.0` as active
-and latest, published 21 November 2026 at 20:01 UTC. The agent guide in this
+The server reports version `1.32.0` and offers 90 tools. The official MCP
+Registry lists `com.aisenseapi/free-public-tools` version `1.32.0` as active
+and latest, published 24 December 2026 at 12:31 UTC. The agent guide in this
 repository names its resource version at the top of AGENT-GUIDE.md.
 
 No account, API key or OAuth token is required. The limit is 5000 requests per
@@ -221,6 +221,7 @@ and the body it received.
 | `read_dns_name` | Reads what a name points at and when it expires |
 | `update_dns_name` | Moves a name to another address without moving its expiry |
 | `delete_dns_name` | Removes a name before it expires |
+| `delete_object` | Deletes a stored value or file, a short link, a capture, an approval, an inbox, a queue or a heartbeat before it expires |
 | `encode_data` | Encodes text as Base64, base64url, Base32, Base58, hex, URL percent-encoding, HTML entities or Morse code, or decodes it back to text or base64 bytes |
 | `encode_audio` | Turns 1 to 128 bytes into a WAV audio block using FSK, chirp, OOK, AFSK, Morse text or DTMF keypad tones. All six offer audible and experimental high-frequency bands |
 | `spell_audio` | Spells text as a spoken WAV, one recorded clip per letter and digit, in one of two voices |
@@ -286,7 +287,7 @@ Files go in as base64, up to about 190 KB because an MCP request is at most
 256 KB, or as a `storage_id`: store a larger file with REST
 `POST /services/v1/storage` first, or pass the `storage_id` an earlier tool
 returned, which lets image calls be chained. Tools that make a file store it
-for 24 hours and answer with its `storage_id` and `storage_url`, and
+for 24 hours and answer with its `storage_id`, `storage_url` and `delete_token`, and
 `read_stored_file` returns it, as an image or an embedded resource of at most
 4 MB. The server never fetches a file from an address a caller gives it.
 
@@ -462,11 +463,34 @@ acquire for the same namespace, key and fingerprint returns that result.
 Renewal stays inside the original 24-hour lifetime. Raw keys, namespaces,
 owner tokens and fingerprints are not stored. There is no Lease listing tool.
 
+## Deleting early
+
+Every tool that creates a stored value or file, a short link, a capture, an
+approval, an inbox, a queue or a heartbeat answers a `delete_token` beside its
+own fields. `delete_object` takes three arguments from that same answer:
+
+| Argument | Value |
+| --- | --- |
+| `service` | `storage`, `url_shortener`, `webhook_capture`, `webhook_action`, `inbox`, `queue` or `heartbeat`, as it stands in `delete_url` after `/services/v1/`. An approval is `webhook_action`, and a converted file, an image or a PDF is `storage` |
+| `id` | The `storage_id`, `capture_id`, `action_id`, `inbox_id`, `queue_id` or `heartbeat_id`. For a short link, the eight characters after `https://307.fi/` |
+| `delete_token` | 64 lowercase hex characters that fit that one object |
+
+The object is gone at once, and the answer is `ok`, `id` and `deleted: true`. It
+is the same when the object was deleted before or has expired. A token that does
+not belong to the ID answers `status_code` 403, a fault on our side 503.
+
+The tool carries `destructiveHint` and `idempotentHint`, so a client can ask the
+person first and still repeat a call whose answer was lost. Whoever has the token
+can delete the object: leave it out of what you pass on. Copies already fetched,
+a notification already on its way and the raw mail behind an inbox are out of its
+reach, and no daily quota comes back. The REST call and what goes in each service
+are in [Deleting early](API.md#deleting-early---your-own-object-before-its-24-hours-are-up).
+
 ## Agent Queue
 
 Create a queue with `create_agent_queue` and `{}`. Keep its `queue_id`,
-`read_token`, `write_token` and `worker_token`. The three 64-character hex
-tokens are issued only by creation. The 32-character queue ID is not a secret
+`read_token`, `write_token`, `worker_token` and `delete_token`. The four
+64-character hex tokens are issued only by creation. The 32-character queue ID is not a secret
 capability on its own. Queue tool calls supply the appropriate token in their
 arguments, as listed below. REST calls use `Authorization: Bearer TOKEN`.
 Never place these credentials in a URL.
@@ -508,7 +532,8 @@ succeeds but before ack.
 
 The queue and all its jobs, deduplication entries, completed records and failed
 records expire exactly 24 hours after creation. No operation extends the
-returned `expire_timestamp`. There is no TTL setting. At most 100 distinct jobs
+returned `expire_timestamp`. There is no TTL setting, and `delete_object` ends
+the queue sooner. At most 100 distinct jobs
 can be added over that lifetime, including completed and failed jobs. Creation
 is limited to 20 queues per client IP per 24 hours within the shared limit.
 
@@ -577,7 +602,7 @@ public service.
 `create_agent_inbox` takes no arguments. It returns a disposable mail address
 an agent can use to receive a verification code, a confirmation link or a
 sign-up mail. The inbox lasts at most 24 hours. The lifetime is fixed and is
-not extendable.
+not extendable, and `delete_object` ends it sooner.
 
 Creation returns two identifiers with different jobs:
 

@@ -45,7 +45,7 @@ single row here. Each one is listed in `sitemap.xml`.
 | `worldtimeapi-alternative.html` | `/worldtimeapi-alternative` |
 | `free-public-api-ip-datetime-api-endpoint.html` | `/free-public-api-ip-datetime-api-endpoint` |
 | `custom-apis.html` | `/custom-apis` |
-| `upload.html` | `/upload` |
+| `upload.html` | `/upload` - upload a file or a text and get a link, with Delete now beside it. `../tools/check-upload-browser.cjs` checks the page in a browser, with the storage service played by the check |
 | `tokenizer-cost-study.html` | `/tokenizer-cost-study` |
 | `verifyum.html` | `/verifyum` |
 | `verifyum-private-file-proofs.html` | `/verifyum-private-file-proofs` |
@@ -95,7 +95,7 @@ single row here. Each one is listed in `sitemap.xml`.
 | `assets/copy-text.js` | a copy button for a block of text, made by the script so a page without JavaScript shows none; used by `/aisense-aiq` and `/aisense-aiq-versions` |
 | `assets/try-aamio.js` | Auto and Custom on `/try-aamio`, with `try-aamio-earshot.js`, `try-aamio-files.js`, `try-aamio-poke.js` and `try-aamio-desk.js` for the individual views |
 | `assets/try-aamio-camera.js` | the camera behind both QR scanners. It asks for 1920 x 1080, reads the middle of the picture without shrinking it and can turn the light down in the camera, so a small code on a bright screen is read. Auto does it by itself, Custom has Zoom and Light. The box shows exactly the part that is read |
-| `assets/try-aamio-talk.js` | Shared message box. `try-aamio-people.js` handles names and recipients, `try-aamio-emoji.js` handles emoji and reactions, and `try-aamio-attachments.js` handles private file offers and browser downloads. |
+| `assets/try-aamio-talk.js` | Shared message box. `try-aamio-people.js` handles names and recipients, `try-aamio-emoji.js` handles emoji and reactions, and `try-aamio-attachments.js` handles private file offers and browser downloads. `try-aamio-question.js` puts Yes and No under a question from a workflow, also under the practice question on the start page, which sends nothing. |
 | `/try-aamio#start` | Auto shows one contact at a time. Custom shows the inbox in arrival order. Both use the same tab key, individual recipient drafts and single-recipient delivery. A name is a display label. The full key identifies a private contact. |
 | `assets/aamio/` | the modules `/try-aamio` loads, with their licences: aamio, aamio-wasm, aamio-files, tweetnacl and jsQR as published, and a QRcast encoder adapted for browsers; `SOURCES.txt` says which versions, where each came from and what was changed. A published file there never changes in place, see The modules under `assets/aamio/` |
 | `assets/aamio-logo-light.png` | the aamio logo |

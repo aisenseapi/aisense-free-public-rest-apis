@@ -20,8 +20,8 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://aisense.no/assets/aisense-share.jpg?v=20261219">
 
-<link rel="stylesheet" href="/assets/aisense.css?v=20261223phone">
-<script src="/assets/aisense-theme.js?v=20261223phone"></script>
+<link rel="stylesheet" href="/assets/aisense.css?v=20261224notes">
+<script src="/assets/aisense-theme.js?v=20261224notes"></script>
 
 <script type="application/ld+json">
 {
@@ -601,7 +601,9 @@ Response: { "html": "&lt;p&gt;&lt;strong&gt;Bold&lt;/strong&gt; &amp;lt;b&amp;gt
   "expire_datetime": "2026-09-30T09:21:05+00:00",
   "content_type": "text/csv; charset=utf-8",
   "filename": "result.csv",
-  "operation": "json_to_csv"
+  "operation": "json_to_csv",
+  "delete_token": "64_LOWERCASE_HEX_CHARACTERS",
+  "delete_url": "https://aisenseapi.com/services/v1/storage/b5b3016f-52df-43a7-801c-7b7d0baa4b94/delete"
 }</code></pre>
 
 <article class="endpoint">
@@ -682,7 +684,9 @@ Response: { "html": "&lt;p&gt;&lt;strong&gt;Bold&lt;/strong&gt; &amp;lt;b&amp;gt
   "width": 1600,
   "height": 1200,
   "input_format": "jpeg",
-  "input_bytes": 641358
+  "input_bytes": 641358,
+  "delete_token": "64_LOWERCASE_HEX_CHARACTERS",
+  "delete_url": "https://aisenseapi.com/services/v1/storage/1ddd4269-b51c-4209-a4de-6908926f672b/delete"
 }</code></pre>
 
 <article class="endpoint">
@@ -941,10 +945,22 @@ Response: { "email": "test@gmail.com", "valid_syntax": true, "domain": "gmail.co
 { "storage_id": "123e4567-e89b-12d3-a456-426614174000",
   "storage_url": "https://aisenseapi.com/services/v1/storage/123e4567-e89b-12d3-a456-426614174000",
   "sha256_hash": "7ecbd6ed72a9632423e471e35dfa32b41e4a44b94c4e1be3a771696a73f05db4",
-  "bytes": 14, "expire_timestamp": 1738457158 }
+  "bytes": 14, "expire_timestamp": 1738457158,
+  "delete_token": "64_LOWERCASE_HEX_CHARACTERS",
+  "delete_url": "https://aisenseapi.com/services/v1/storage/123e4567-e89b-12d3-a456-426614174000/delete" }
 
 curl https://aisenseapi.com/services/v1/storage/123e4567-e89b-12d3-a456-426614174000
 Response: {"result": 42}</code></pre>
+</article>
+
+<article class="endpoint" id="delete-early">
+<h3>Delete Early REST API Endpoint</h3>
+<p class="sig"><span class="method post">POST</span> <span class="path">/{service}/{id}/delete</span></p>
+<p>Take back what you made before its 24 hours are up. Storage, URL Shortener, Webhook Capture, Webhook Action, Agent Inbox, Agent Queue and Heartbeat answer a <code>delete_token</code> and a <code>delete_url</code> when you create something, and so does every converted file, image or PDF kept in Storage. Keep the token to yourself: whoever gets the whole answer can delete what you made.</p>
+<pre><code>curl -X POST https://aisenseapi.com/services/v1/storage/STORAGE_ID/delete \
+  -H "Authorization: Bearer DELETE_TOKEN"
+
+{ "ok": true, "id": "STORAGE_ID", "deleted": true }</code></pre>
 </article>
 
 <article class="endpoint">
@@ -953,7 +969,9 @@ Response: {"result": 42}</code></pre>
 <p>The target URL goes inline in the path. Links expire after 24 hours.</p>
 <pre><code>curl "https://aisenseapi.com/services/v1/url_shortener/https://example.com/some/long/path"
 
-{ "short_url": "https://307.fi/KtNshX2B", "expire_timestamp": 1786959715 }</code></pre>
+{ "short_url": "https://307.fi/KtNshX2B", "expire_timestamp": 1786959715,
+  "delete_token": "64_LOWERCASE_HEX_CHARACTERS",
+  "delete_url": "https://aisenseapi.com/services/v1/url_shortener/KtNshX2B/delete" }</code></pre>
 </article>
 
 <article class="endpoint">
@@ -971,7 +989,8 @@ Response: {"result": 42}</code></pre>
 <p>Create a capture session, point a sender at its unique URL and read back the first inbound request. The result includes method, headers, client IP and parsed body. Wait for up to 25 seconds or ask for one completion signal. No program or server is needed. Expires after 24 hours. To bring the webhook to your own code, open an <a href="/tunnel">AI SENSE Tunnel</a>. Users of webhook.site find each of its steps set against this endpoint on the <a href="/webhook-site-alternative">Webhook.site alternative</a> page.</p>
 <pre><code># 1. create
 curl -X POST https://aisenseapi.com/services/v1/webhook_capture
-{ "ok": true, "capture_id": "6f8c9e52-...", "update_url": ".../update", "read_url": "...", "expire_timestamp": ... }
+{ "ok": true, "capture_id": "6f8c9e52-...", "update_url": ".../update", "read_url": "...", "expire_timestamp": ...,
+  "delete_token": "...", "delete_url": ".../delete" }
 
 # 2. point any HTTP method at update_url
 
@@ -1005,7 +1024,8 @@ curl -X POST https://aisenseapi.com/services/v1/webhook_capture
 }
 
 { "ok": true, "action_id": "9e0e6d3b-...", "form_url": ".../form", "result_url": "...",
-  "expire_timestamp": ..., "expire_datetime": "2026-08-17T09:45:12Z" }</code></pre>
+  "expire_timestamp": ..., "expire_datetime": "2026-08-17T09:45:12Z",
+  "delete_token": "...", "delete_url": ".../delete" }</code></pre>
 <pre><code># poll the result
 { "ok": true, "action_id": "9e0e6d3b-...", "status": "answered",
   "answered_at_datetime": "2026-08-16T15:13:20Z",
@@ -1089,7 +1109,7 @@ POST /lease
 <p class="sig"><span class="method post">POST</span> <span class="path">/queue</span> - <span class="method post">POST</span> <span class="path">/queue/{id}/claim</span></p>
 <p>Pass JSON jobs from producers to workers with separate read, write and worker tokens.</p>
 <pre><code>POST /queue   {}
-  -> queue_id, read_token, write_token, worker_token, expire_timestamp
+  -> queue_id, read_token, write_token, worker_token, expire_timestamp, delete_token, delete_url
 
 POST /queue/{queue_id}/jobs
 Authorization: Bearer WRITE_TOKEN
@@ -1126,7 +1146,8 @@ Authorization: Bearer READ_TOKEN
 <p>Create a disposable mail address an agent can read for up to 24 hours. Verification codes and public links are extracted from the cleaned text. Attachments, raw MIME and arbitrary headers are never stored.</p>
 <pre><code>GET /inbox
   -> { "ok": true, "inbox_id": "a85d0bee-...", "slug": "ztjqt7n",
-       "address": "aisense+ztjqt7n@aisenseapi.com" }
+       "address": "aisense+ztjqt7n@aisenseapi.com",
+       "delete_token": "...", "delete_url": ".../delete" }
 
 GET  /inbox/{inbox_id}
   -> { "received": 1, "truncated": false,
@@ -1246,7 +1267,7 @@ response = client.chat.completions.create(
 
 <section id="summary" aria-labelledby="summary-heading">
 <h2 id="summary-heading">All endpoints</h2>
-<p>Relative to <code>https://aisenseapi.com/services/v1</code>. Temporary active state has a 24-hour ceiling. Heartbeat terminal state and Webhook Schedule results can remain readable for another 24 hours. Queue state shares its fixed creation-time expiry. Storage fields are the keys <code>/storage</code> answers: <code>storage_id</code>, <code>storage_url</code>, <code>sha256_hash</code>, <code>bytes</code> and <code>expire_timestamp</code>.</p>
+<p>Relative to <code>https://aisenseapi.com/services/v1</code>. Temporary active state has a 24-hour ceiling. Heartbeat terminal state and Webhook Schedule results can remain readable for another 24 hours. Queue state shares its fixed creation-time expiry. Storage fields are the keys <code>/storage</code> answers: <code>storage_id</code>, <code>storage_url</code>, <code>sha256_hash</code>, <code>bytes</code>, <code>expire_timestamp</code>, <code>delete_token</code> and <code>delete_url</code>.</p>
 
 <div class="table-wrap">
 <table>
@@ -1363,6 +1384,7 @@ response = client.chat.completions.create(
 <tr><td>Web</td><td><code>/semantic_search</code></td><td>GET / POST</td><td><code>collection_id</code>, <code>model</code>, read and write tokens on creation, ranked <code>results</code> from a search</td></tr>
 <tr><td>Web</td><td><code>/webhook_capture</code></td><td>POST / GET</td><td>pending or captured state, update, read and wait URLs</td></tr>
 <tr><td>Web</td><td><code>/webhook_action</code></td><td>POST / GET</td><td>single or group forms, result and wait URLs</td></tr>
+<tr><td>Web</td><td><code>/{service}/{id}/delete</code></td><td>POST</td><td><code>ok</code>, <code>id</code>, <code>deleted</code>. For what <code>/storage</code>, <code>/url_shortener</code>, <code>/webhook_capture</code>, <code>/webhook_action</code>, <code>/inbox</code>, <code>/queue</code> and <code>/heartbeat</code> made</td></tr>
 <tr><td>Crypto</td><td><code>/solana/generate_new_wallet</code></td><td>GET</td><td><code>private_key</code>, <code>private_key_base58</code>, <code>public_address</code></td></tr>
 <tr><td>Crypto</td><td><code>/solana/balance/{address}</code></td><td>GET</td><td><code>balance_sol</code>, <code>balance_lamports</code></td></tr>
 <tr><td>Crypto</td><td><code>/bitcoin/generate_new_wallet</code></td><td>GET</td><td><code>private_key</code>, <code>private_key_wif</code>, <code>public_address</code></td></tr>

@@ -1375,7 +1375,7 @@
     "type": "function",
     "function": {
       "name": "storage_set",
-      "description": "Store data for 24 hours. Returns {\"storage_id\": \"...\", \"storage_url\": \"...\", \"sha256_hash\": \"...\", \"bytes\": ..., \"expire_timestamp\": ...} - the key is storage_id, not uuid. storage_url is the link to hand on and sha256_hash is the digest of the bytes as stored. The request body is stored verbatim, so whatever is sent is exactly what storage_get returns. POST /storage",
+      "description": "Store data for 24 hours. Returns {\"storage_id\": \"...\", \"storage_url\": \"...\", \"sha256_hash\": \"...\", \"bytes\": ..., \"expire_timestamp\": ..., \"delete_token\": \"...\", \"delete_url\": \"...\"} - the key is storage_id, not uuid. storage_url is the link to hand on and sha256_hash is the digest of the bytes as stored. The request body is stored verbatim, so whatever is sent is exactly what storage_get returns. Whoever has delete_token can delete the object with delete_object, so keep it out of what you pass on. POST /storage",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1399,7 +1399,7 @@
     "type": "function",
     "function": {
       "name": "storage_get",
-      "description": "Retrieve stored data, returned verbatim, with an ETag that is sha256_hash in quotes. GET /storage/{storage_id}/sha256/{64 hex} serves the same bytes only if they hash to that value and answers 412 if they do not, so a link can carry its own expectation. An unknown or expired id returns {\"error\": \"Storage id unknown\"}, and one whose downloads are all taken answers 410 with {\"error\": \"Storage object gone\"}. GET /storage/{storage_id}",
+      "description": "Retrieve stored data, returned verbatim, with an ETag that is sha256_hash in quotes. GET /storage/{storage_id}/sha256/{64 hex} serves the same bytes only if they hash to that value and answers 412 if they do not, so a link can carry its own expectation. An unknown, expired or deleted id returns {\"error\": \"Storage id unknown\"}, and one whose downloads are all taken answers 410 with {\"error\": \"Storage object gone\"}. GET /storage/{storage_id}",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1418,7 +1418,7 @@
     "type": "function",
     "function": {
       "name": "shorten_url",
-      "description": "Shorten a URL for 24 hours. Returns {\"short_url\": \"https://307.fi/KtNshX2B\", \"expire_timestamp\": ...}. This is a GET with the target URL inline in the path, not a POST. GET /url_shortener/{url}",
+      "description": "Shorten a URL for 24 hours. Returns {\"short_url\": \"https://307.fi/KtNshX2B\", \"expire_timestamp\": ..., \"delete_token\": \"...\", \"delete_url\": \"...\"}. Whoever has delete_token can delete the object with delete_object, so keep it out of what you pass on. This is a GET with the target URL inline in the path, not a POST. GET /url_shortener/{url}",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1437,7 +1437,7 @@
     "type": "function",
     "function": {
       "name": "webhook_capture_create",
-      "description": "Open a webhook capture session with a fixed 24-hour lifetime. Returns {ok, capture_id, update_url, read_url, wait_url, expire_timestamp, expire_datetime}. The first request to update_url wins. Later captures do not replace it. Keep IDs and URLs secret. Optional notify_url receives a small best-effort signal after capture. POST /webhook_capture",
+      "description": "Open a webhook capture session with a fixed 24-hour lifetime. Returns {ok, capture_id, update_url, read_url, wait_url, expire_timestamp, expire_datetime, delete_token, delete_url}. Whoever has delete_token can delete the object with delete_object, so keep it out of what you pass on. The first request to update_url wins. Later captures do not replace it. Keep IDs and URLs secret. Optional notify_url receives a small best-effort signal after capture. POST /webhook_capture",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1484,7 +1484,7 @@
     "type": "function",
     "function": {
       "name": "webhook_action_create",
-      "description": "Create a fixed 24-hour human form. Returns {ok, action_id, form_url, result_url, expire_timestamp, expire_datetime}. With respondents > 1, form_urls replaces form_url and contains one private URL per respondent and the result becomes partial until all respond. Send each person only their own form URL. Title and fields may be omitted for a default Approve/Reject form. Optional notify_url receives one small best-effort completion signal. POST /webhook_action",
+      "description": "Create a fixed 24-hour human form. Returns {ok, action_id, form_url, result_url, expire_timestamp, expire_datetime, delete_token, delete_url}. Whoever has delete_token can delete the object with delete_object, so keep it out of what you pass on. With respondents > 1, form_urls replaces form_url and contains one private URL per respondent and the result becomes partial until all respond. Send each person only their own form URL. Title and fields may be omitted for a default Approve/Reject form. Optional notify_url receives one small best-effort completion signal. POST /webhook_action",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2060,7 +2060,7 @@
     "type": "function",
     "function": {
       "name": "agent_inbox_create",
-      "description": "Create a disposable mail inbox that lasts at most 24 hours. Takes no arguments. Returns {\"ok\", \"inbox_id\", \"slug\", \"address\", \"read_url\", \"wait_url\", \"expire_timestamp\"}. The slug is seven characters of a-z0-9 and appears in the address, so it is public by construction: knowing it lets anyone send mail to the inbox and never lets anyone read it. The inbox_id is a UUID, is returned once, and is the only credential that reads the mail. The lifetime is fixed and not extendable. GET /inbox",
+      "description": "Create a disposable mail inbox that lasts at most 24 hours. Takes no arguments. Returns {\"ok\", \"inbox_id\", \"slug\", \"address\", \"read_url\", \"wait_url\", \"expire_timestamp\", \"delete_token\", \"delete_url\"}. The slug is seven characters of a-z0-9 and appears in the address, so it is public by construction: knowing it lets anyone send mail to the inbox and never lets anyone read it. The inbox_id is a UUID, is returned once, and is the only credential that reads the mail. The lifetime is fixed and not extendable. Whoever has delete_token can delete the object with delete_object, so keep it out of what you pass on. GET /inbox",
       "parameters": {
         "type": "object",
         "properties": {},
@@ -2169,7 +2169,7 @@
     "type": "function",
     "function": {
       "name": "heartbeat_create",
-      "description": "Create a deadline monitor for a job, device or agent that should keep checking in. Call ping_heartbeat before the expected interval plus grace period ends. One missed deadline calls a public HTTP or HTTPS webhook or wakes an active Agent Wake webhook task. The monitor lasts at most 24 hours from creation, and pings cannot extend that limit. The returned heartbeat ID and URLs are bearer secrets. No account or API key is required. POST /heartbeat",
+      "description": "Create a deadline monitor for a job, device or agent that should keep checking in. Call ping_heartbeat before the expected interval plus grace period ends. One missed deadline calls a public HTTP or HTTPS webhook or wakes an active Agent Wake webhook task. The monitor lasts at most 24 hours from creation, and pings cannot extend that limit. The returned heartbeat ID and URLs are bearer secrets. When the work is done, delete_object with the returned delete_token stops the monitor without a miss. No account or API key is required. POST /heartbeat",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2435,7 +2435,7 @@
     "type": "function",
     "function": {
       "name": "create_agent_queue",
-      "description": "Create a small temporary pull queue for cooperating agents. Its fixed 24 hour lifetime cannot be extended. Returns separate read, write and worker bearer tokens once. Keep them secret and share only the role needed. Maximum 100 jobs over the queue lifetime, 16 KiB per JSON payload, 5 claims per job and 20 queues per client IP in 24 hours. The server does not execute jobs. No account or API key is required. POST /queue. Takes no arguments. Returns queue_id, counts, created_at_timestamp, expire_timestamp and read_token/write_token/worker_token, disclosed only on creation.",
+      "description": "Create a small temporary pull queue for cooperating agents. Its fixed 24 hour lifetime cannot be extended. Returns separate read, write and worker bearer tokens once. Keep them secret and share only the role needed. Maximum 100 jobs over the queue lifetime, 16 KiB per JSON payload, 5 claims per job and 20 queues per client IP in 24 hours. The server does not execute jobs. No account or API key is required. POST /queue. Takes no arguments. Returns queue_id, counts, created_at_timestamp, expire_timestamp, read_token/write_token/worker_token and delete_token, disclosed only on creation. delete_token removes the queue and every job with delete_object.",
       "parameters": {
         "type": "object",
         "properties": {},
@@ -3647,6 +3647,48 @@
         "required": [
           "slug",
           "dns_token"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "delete_object",
+      "description": "Delete something you made here before its 24 hours are up: stored data or a stored file, a short link, a webhook capture, an approval form, an agent inbox, an agent queue or a heartbeat. It takes the delete_token from the answer that created the object. The request is a POST with no body or {}, and the token goes in Authorization: Bearer. Reading and every link stop at once and nothing brings the content back, so ask the person first when it was not them who decided it. Returns {\"ok\": true, \"id\": \"...\", \"deleted\": true}, the same when the object is gone already. A token that does not belong to the id answers 403. POST /{service}/{id}/delete",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "service": {
+            "type": "string",
+            "enum": [
+              "storage",
+              "url_shortener",
+              "webhook_capture",
+              "webhook_action",
+              "inbox",
+              "queue",
+              "heartbeat"
+            ],
+            "description": "What the object is, as it stands in delete_url after /services/v1/. A stored file, PDF or image is storage, and an approval form is webhook_action."
+          },
+          "id": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 64,
+            "description": "The id from the same answer: storage_id, capture_id, action_id, inbox_id, queue_id or heartbeat_id, and for a short link the eight characters after https://307.fi/."
+          },
+          "delete_token": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "description": "The delete_token from the same answer. Send it as Authorization: Bearer, never in the path."
+          }
+        },
+        "required": [
+          "service",
+          "id",
+          "delete_token"
         ],
         "additionalProperties": false
       }

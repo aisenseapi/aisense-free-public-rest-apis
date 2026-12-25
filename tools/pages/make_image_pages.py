@@ -60,6 +60,7 @@ STORAGE_SECTION = '''<h2 id="storage">The answer is a Storage link</h2>
     <tr><td><code>storage_id</code>, <code>storage_url</code></td><td>Where the result is. A GET on the URL returns the image.</td></tr>
     <tr><td><code>sha256_hash</code>, <code>bytes</code></td><td>The digest and size of the stored image.</td></tr>
     <tr><td><code>expire_timestamp</code>, <code>expire_datetime</code></td><td>When the result is removed, 24 hours after it was stored.</td></tr>
+    <tr><td><code>delete_token</code>, <code>delete_url</code></td><td>Delete the result before then, as the <a href="/free-public-api-storage-api-endpoint#delete">Storage page</a> shows. Keep the token to yourself.</td></tr>
     <tr><td><code>content_type</code>, <code>filename</code></td><td>The type of the image and the name to save it under.</td></tr>
     <tr><td><code>operation</code>, <code>format</code>, <code>width</code>, <code>height</code></td><td>The endpoint that made it, and the format and size of the result in pixels.</td></tr>
     <tr><td><code>input_format</code>, <code>input_bytes</code></td><td>What the upload was, so the saving can be read off.</td></tr>
@@ -70,7 +71,8 @@ STORAGE_SECTION = '''<h2 id="storage">The answer is a Storage link</h2>
 
 STORAGE_ROWS = '''    <tr><td><code>storage_id</code>, <code>storage_url</code></td><td>Where the result is. A GET on the URL returns it.</td></tr>
     <tr><td><code>sha256_hash</code>, <code>bytes</code></td><td>The digest and size of the stored result.</td></tr>
-    <tr><td><code>expire_timestamp</code>, <code>expire_datetime</code></td><td>When the result is removed, 24 hours after it was stored.</td></tr>'''
+    <tr><td><code>expire_timestamp</code>, <code>expire_datetime</code></td><td>When the result is removed, 24 hours after it was stored.</td></tr>
+    <tr><td><code>delete_token</code>, <code>delete_url</code></td><td>Delete the result before then, as the <a href="/free-public-api-storage-api-endpoint#delete">Storage page</a> shows. Keep the token to yourself.</td></tr>'''
 
 LIMITS = '''<h2 id="limits">Limits</h2>
 <ul>
@@ -256,7 +258,11 @@ def curl(operation, fields, upload=None):
 
 
 def answer_json(operation):
-    return json.dumps(json.loads(RESULTS[operation]['answer'], object_pairs_hook=OrderedDict), indent=2, ensure_ascii=False)
+    answer = json.loads(RESULTS[operation]['answer'], object_pairs_hook=OrderedDict)
+    # The recorded runs are older than the two fields every stored result ends with.
+    answer['delete_token'] = '64_LOWERCASE_HEX_CHARACTERS'
+    answer['delete_url'] = answer['storage_url'] + '/delete'
+    return json.dumps(answer, indent=2, ensure_ascii=False)
 
 
 def example(key):

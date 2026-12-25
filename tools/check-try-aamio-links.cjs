@@ -44,9 +44,11 @@ const proofVectors = JSON.parse(fs.readFileSync(path.join(__dirname, 'aamio-card
     assert.equal(actual, expected, name);
     paths.add(name);
   }
-  for (const folderName of ['qrcode-jsqr-1.4.0', 'qrcode-qrcast-0.5.0', 'aamio-files-0.5.0']) {
-    for (const file of fs.readdirSync(path.join(folder, folderName))) {
-      assert.ok(paths.has(folderName + '/' + file), 'missing checksum for ' + file);
+  for (const folderName of ['qrcode-jsqr-1.4.0', 'qrcode-qrcast-0.5.0', 'aamio-0.8.18', 'aamio-files-0.5.2', 'aamio-wasm-0.1.2']) {
+    for (const file of fs.readdirSync(path.join(folder, folderName), { recursive: true, withFileTypes: true })) {
+      if (!file.isFile()) continue;
+      const name = path.relative(folder, path.join(file.parentPath, file.name)).split(path.sep).join('/');
+      assert.ok(paths.has(name), 'missing checksum for ' + name);
     }
   }
   console.log('OK: ' + paths.size + ' local files match SOURCES.txt');
@@ -64,7 +66,7 @@ const proofVectors = JSON.parse(fs.readFileSync(path.join(__dirname, 'aamio-card
     'aamio-files': version(files, '"./aamio/aamio-files'),
   };
   const start = html.indexOf('<p>The modules come from this site');
-  const about = html.slice(start, html.indexOf('</p>', start)).replace(/<[^>]+>/g, '');
+  const about = html.slice(start, html.indexOf('</p>', start)).replace(/<span class="visually-hidden">[^<]*<\/span>|<[^>]+>/g, '');
   for (const [name, at] of Object.entries(loaded)) {
     assert.ok(at, `the page loads ${name} from a versioned folder`);
     assert.ok(about.includes(`${name} ${at} `), `About this page names ${name} ${at}`);
@@ -243,7 +245,8 @@ async function run(browser, width) {
       },
     } });
   });
-  page.setDefaultTimeout(5000);
+  // A browser can stand still for some seconds on a busy machine: one press has taken five. Speed is not what this checks.
+  page.setDefaultTimeout(20000);
   await page.route('**/*', serve);
   // With no fragment the page starts in Auto, and the views wait behind Custom. #proof-of-work still
   // opens Inside aamio.
@@ -263,9 +266,9 @@ async function run(browser, width) {
   const calls = [];
   const track = (request) => { if (['fetch', 'xhr'].includes(request.resourceType())) calls.push(request.method()); };
   page.on('request', track);
-  assert.ok(await page.isHidden('#start-ask') && await page.isHidden('#start-trip'));
+  assert.ok(await page.isHidden('#start-answer') && await page.isHidden('#start-ask') && await page.isHidden('#start-trip'));
   await page.click('#start-solo summary');
-  await inSight(page, '#start-solo summary', '#start-ask', '#start-trip');
+  await inSight(page, '#start-solo summary', '#start-answer', '#start-ask', '#start-trip');
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'one-device choices fit');
   for (const [shortcut, hash, action, tab] of [
     ['#start-ask', 'ask-a-model', '#ask-send', '#tab-ask-a-model'],
@@ -280,9 +283,39 @@ async function run(browser, width) {
     await page.waitForSelector('#start-solo[open]:visible');
     assert.equal(await page.getAttribute('#mode-auto', 'aria-pressed'), 'true');
   }
+  // Practice: a workflow asks, and what each answer gives it stands below. All of it is in sight where the visitor is.
+  await page.click('#start-answer');
+  const choices = page.locator('#practice .try-question button:visible');
+  const gets = async (status, reply, approved, says) => {
+    await page.waitForSelector('#practice-result:visible');
+    assert.deepEqual(await page.locator('#practice-got dd').allTextContents(), [status, reply, approved]);
+    assert.match(await page.textContent('#practice-next'), says);
+    assert.equal(await choices.count(), 0);
+    // On the smallest screen the question has gone up to make room for what the answer gave.
+    await inSight(page, ...(width === 320 ? [] : ['#practice']), '#practice-got', '#practice-next', '#practice-again');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the practice fits');
+  };
+  for (const [choice, ...outcome] of [
+    ['Yes', 'answered', 'YES', 'true', /goes on and checks/],
+    ['No', 'answered', 'NO', 'false', /second warehouse is not checked/],
+    [null, 'timeout', 'null', 'null', /^Silence never counts as a yes\./],
+  ]) {
+    await inSight(page, '#start-practice h2', '#practice .try-question');
+    assert.ok(await page.isHidden('#practice-result'));
+    assert.deepEqual(await choices.allTextContents(), ['Yes', 'No']);
+    if (choice) {
+      await page.waitForTimeout(700);
+      await choices.getByText(choice, { exact: true }).click();
+    } else await page.evaluate(() => { const real = Date.now; Date.now = () => real() + 121000; setTimeout(() => { Date.now = real; }, 1500); });
+    await gets(...outcome);
+    if (choice) await page.click('#practice-again');
+  }
+  await page.click('#start-back');
+  await page.waitForSelector('#start-solo[open]:visible');
+  assert.equal(page.url(), origin + '/try-aamio#start');
   await page.click('#start-solo summary');
   page.off('request', track);
-  assert.deepEqual(calls, [], 'opening the options sends nothing');
+  assert.deepEqual(calls, [], 'opening the options and the practice sends nothing');
   // Custom opens Messages. The tabs stay below the site header, and the heading of Messages below them.
   await page.click('#mode-custom');
   await page.locator('#another-device #recv-open').waitFor({ state: 'visible' });
@@ -501,7 +534,7 @@ async function run(browser, width) {
     assert.ok(await page.isHidden('#earshot-again'), 'the card’s controls take one line once someone has answered');
     await page.click('#earshot-player-tools > summary');
     assert.ok(await page.isVisible('#earshot-again'));
-    // aamio 0.8.15 takes a signal for find, so Stop lets the find the board holds go at once.
+    // aamio takes a signal for find since 0.8.15, so Stop lets the find the board holds go at once.
     const abortedFinds = [];
     const onFailed = (request) => { if (request.url() === 'https://board.aamio.at/find') abortedFinds.push(request.failure()?.errorText || ''); };
     page.on('requestfailed', onFailed);
@@ -798,12 +831,54 @@ async function arrivals(browser) {
   console.log('OK: links into the page keep the tabs or the start in sight at ' + sizes.map((size) => size.join('x')).join(', '));
 }
 
+// A link that leads away opens beside this tab. Followed in it, Firefox comes back with a new key and no inbox when one was
+// open, and the visitor may just have given that key away (measured 25 December 2026).
+async function linksOut(browser) {
+  const install = 'https://aamio.at/install';
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  await context.route('**/*', (route) => route.request().url().startsWith(install)
+    ? route.fulfill({ contentType: 'text/html', body: '<title>Install aamio</title>' }) : serve(route));
+  context.setDefaultTimeout(5000);
+  const page = await context.newPage();
+  await page.goto(origin + '/try-aamio#files');
+  await page.waitForFunction(() => window.__tryAamioLoaded);
+  // Every link in the text, also one a later change adds. The menu and the footer work as on any page of the site.
+  const out = await page.locator('.try-aamio a[href]').evaluateAll((links) => links.filter((a) => a.origin + a.pathname !== location.origin + location.pathname)
+    .map((a) => ({ to: a.getAttribute('href'), beside: a.target === '_blank' && a.relList.contains('noopener'), said: a.textContent.endsWith(' (opens in a new tab)') })));
+  assert.ok(out.length);
+  assert.deepEqual(out.filter((a) => !a.beside || !a.said), [], 'links that leave this tab, or open a new one without saying so');
+  const key = await page.textContent('#files-mine');
+  assert.equal(key.length, 43);
+  for (const [view, link, url] of [
+    ['files', `#files a[href="${install}#addons"]`, install + '#addons'],
+    ['ask-a-model', `#ask-a-model a[href="${install}#computer"]`, install + '#computer'],
+    ['another-device', `#message-examples a[href="${install}"]`, install],
+    ['another-device', `.try-about a[href="${install}"]`, install],
+    ['another-device', `#not-a-messaging-app a[href="${article}"]`, origin + article],
+  ]) {
+    await page.click('#tab-' + view);
+    if (link.startsWith('#message-examples')) {
+      await page.click('#code-tabs [data-code=install]');
+      await inSight(page, '#code-tabs [data-code=install]', link);
+    }
+    const [opened] = await Promise.all([context.waitForEvent('page'), page.click(link)]);
+    await opened.waitForLoadState();
+    assert.equal(opened.url(), url);
+    assert.equal(await opened.evaluate(() => window.opener), null, 'the opened page cannot reach this one');
+    await opened.close();
+    assert.equal(page.url(), origin + '/try-aamio#' + view, 'the tab stays where it was');
+    assert.equal(await page.textContent('#files-mine'), key, 'the tab keeps its key');
+  }
+  await context.close();
+  console.log('OK: ' + out.length + ' links out of the page open beside the tab, which keeps its key');
+}
+
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.BROWSER_BIN || undefined, headless: true,
     args: ['--autoplay-policy=no-user-gesture-required', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
   try {
     const widths = process.argv.slice(2).map(Number);
-    if (!widths.length || widths.includes(390)) await arrivals(browser);
+    if (!widths.length || widths.includes(390)) await Promise.all([arrivals(browser), linksOut(browser)]);
     for (const width of widths.length ? widths : [1280, 390, 320]) await run(browser, width);
   } finally {
     await browser.close();

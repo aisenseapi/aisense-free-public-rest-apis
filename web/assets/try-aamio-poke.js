@@ -1,13 +1,12 @@
 // Open-board contact for Messages. Watching the board, posting in public and sharing an inbox address are separate
 // choices. Once two people have each other's address, they go on in the tab's conversation, right where they met.
-import { b64url, unb64url, isKey, hashPrefix, setWorkSolver, BOARD_POST_MARGIN } from "aamio";
+import { hashPrefix, setWorkSolver, BOARD_POST_MARGIN } from "aamio";
+import { usableKey } from "./try-aamio-earshot.js?v=20261225a";
 import { wordsOf, CONTACT_TITLE } from "./try-aamio-talk.js?v=20261222d";
 
 const link = /^https:\/\/poke\.aamio\.at\/([0-9a-f]{8})#key=([A-Za-z0-9_-]{43})$/;
 const WATCH_SECONDS = 600;
 const address = (w) => typeof w === "string" && /^[a-z2-7]{20}$/.test(w);
-const canonical = (key) => typeof key === "string" && /^[A-Za-z0-9_-]{43}$/.test(key)
-  && isKey(key) && b64url(unb64url(key)) === key;
 const alive = (post) => Number.isSafeInteger(post?.expire_at) && post.expire_at > Date.now() / 1000;
 const tag = (key) => "poke." + hashPrefix(key);
 const clock = (seconds) => new Date(seconds * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
@@ -17,7 +16,7 @@ export function parsePartner(text) {
   const value = typeof text === "string" ? text.trim() : "";
   const found = link.exec(value);
   const key = found ? found[2] : value;
-  if (!canonical(key)) return null;
+  if (!usableKey(key)) return null;
   const prefix = hashPrefix(key);
   return !found || found[1] === prefix ? { key, prefix } : null;
 }
@@ -25,7 +24,7 @@ export function parsePartner(text) {
 // Board searches include dotted children. Only the exact tag is a poke for this tab.
 // The service checked the signed post. A prefix alone does not authenticate the owner.
 export function isInvitation(post, own) {
-  return alive(post) && address(post.id) && address(post.w) && canonical(post.key) && post.key !== own
+  return alive(post) && address(post.id) && address(post.w) && usableKey(post.key) && post.key !== own
     && post.kind === "need" && post.scope == null && Array.isArray(post.tags) && post.tags.includes(tag(own))
     && typeof post.title === "string" && typeof post.text === "string";
 }

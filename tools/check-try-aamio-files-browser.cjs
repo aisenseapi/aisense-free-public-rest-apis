@@ -14,7 +14,7 @@ const boxes = new Map();
 const presence = new Map();
 const errors = [];
 const operations = [];
-let object, blob, corrupt;
+let object, blob, corrupt, token, refuses;
 
 async function mock(route) {
   const req = route.request();
@@ -28,7 +28,7 @@ async function mock(route) {
   }
   const method = req.method();
   const headers = { 'access-control-allow-origin': origin, 'access-control-allow-methods': 'GET, PUT, POST',
-    'access-control-allow-headers': 'accept, content-type, x-key, x-sig, x-read, x-ttl, x-allow' };
+    'access-control-allow-headers': 'accept, authorization, content-type, x-key, x-sig, x-read, x-ttl, x-allow' };
   const json = value => route.fulfill({ headers, json: value });
   if (method === 'OPTIONS') return route.fulfill({ status: 204, headers });
   if (host === 'https://aamio.at') {
@@ -60,6 +60,12 @@ async function mock(route) {
     return json({ messages: box.messages.slice(Number(after || 0)), next: box.messages.length });
   }
   if (host === 'https://aisenseapi.com' && pathname.startsWith('/services/v1/storage/')) {
+    if (pathname === '/services/v1/storage/' + object + '/delete') {
+      operations.push('DELETE');
+      assert.equal(method, 'POST');
+      assert.equal(req.headers().authorization, 'Bearer ' + token);
+      return refuses ? route.fulfill({ status: 503, headers }) : json({ ok: true, id: object, deleted: true });
+    }
     operations.push(method);
     if (method === 'POST') {
       assert.equal(pathname, '/services/v1/storage/max_downloads/3');
@@ -67,7 +73,8 @@ async function mock(route) {
       assert.equal(form.get('file').name, 'blob.bin');
       blob = Buffer.from(await form.get('file').arrayBuffer());
       object = crypto.randomUUID();
-      return json({ storage_id: object, sha256_hash: hash(blob), bytes: blob.length });
+      token = crypto.randomBytes(32).toString('hex');
+      return json({ storage_id: object, sha256_hash: hash(blob), bytes: blob.length, delete_token: token });
     }
     assert.equal(pathname, '/services/v1/storage/' + object + '/sha256/' + hash(blob));
     return route.fulfill({ headers, body: corrupt ? blob.subarray(1) : blob, contentType: 'application/octet-stream' });
@@ -119,6 +126,10 @@ function fakeDirectory() {
     await send.fill('#files-partner', await key(send));
     await send.click('#files-send');
     await send.locator('#files-send-out').filter({ hasText: 'own key' }).waitFor();
+    // The neutral key, which nobody holds and anybody can sign for.
+    await send.fill('#files-partner', 'AQ' + 'A'.repeat(41));
+    await send.click('#files-send');
+    await send.locator('#files-send-out').filter({ hasText: 'full public key' }).waitFor();
     await send.fill('#files-partner', await key(take));
     await take.fill('#files-partner', await key(send));
     await take.click('#files-folder');
@@ -127,7 +138,9 @@ function fakeDirectory() {
       await send.setInputFiles('#files-file', { name, mimeType: 'application/octet-stream', buffer });
       await send.click('#files-send');
       await send.locator('#files-review').waitFor();
-      assert.ok((await send.textContent('#files-review-text')).includes(await key(take)));
+      const terms = await send.textContent('#files-review-text');
+      assert.ok(terms.includes(await key(take)));
+      assert.equal(terms.includes('This tab deletes them as soon as your partner has the file.'), buffer.length > 16384);
       assert.ok(await send.isDisabled('#files-partner'));
     }
     await review('sample.bin', large);
@@ -144,6 +157,7 @@ function fakeDirectory() {
       const details = await take.textContent('#files-offer-text');
       assert.ok(details.includes(await key(send)) && details.includes(hash(bytes)));
       assert.equal(details.includes('AI SENSE Storage sees IP addresses'), bytes.length > 16384);
+      assert.ok(!details.includes('This tab deletes'), 'the receiver deletes nothing');
       assert.deepEqual(operations, before, 'no upload before recipient consent');
       await take.click(decline ? '#files-decline' : '#files-save');
       await send.locator('#files-send-out').filter({ hasText: expected }).waitFor();
@@ -152,18 +166,21 @@ function fakeDirectory() {
     await transfer('sample.bin', large, true, /declined/);
     await transfer('small.bin', large.subarray(0, 16384), false, /Saved by your partner/);
     assert.deepEqual(operations, [], 'declined and direct files never use Storage');
-    await transfer('sample.bin', large, false, /Saved by your partner/);
-    assert.deepEqual(operations, ['POST', 'GET']);
+    await transfer('sample.bin', large, false, /Saved by your partner: sample\.bin, SHA-256 [0-9a-f]{64}\. The encrypted copy in Storage is deleted\.$/);
+    assert.deepEqual(operations, ['POST', 'GET', 'DELETE']);
     assert.ok(!blob.includes(large) && blob.length === large.length + 40);
     await transfer('sample.bin', large, false, /already has/);
     await transfer('sample.bin', crypto.randomBytes(16385), false, /declined/);
-    assert.deepEqual(operations, ['POST', 'GET'], 'duplicate and name collision do not upload again');
+    assert.deepEqual(operations, ['POST', 'GET', 'DELETE'], 'duplicate and name collision do not upload again');
     corrupt = true;
-    await transfer('incomplete.bin', large, false, /could not save and check/);
-    assert.deepEqual(operations, ['POST', 'GET', 'POST', 'GET']);
+    await transfer('incomplete.bin', large, false, /could not save and check the file\. The encrypted copy in Storage is deleted\.$/);
+    assert.deepEqual(operations, ['POST', 'GET', 'DELETE', 'POST', 'GET', 'DELETE']);
     assert.ok(await take.isVisible('#files-take-out.is-bad'), 'no saved receipt after a broken download');
+    corrupt = false;
+    refuses = true;
+    await transfer('kept.bin', large, false, /Saved by your partner: kept\.bin.*The encrypted copy may stay in Storage for up to 24 hours\.$/);
     assert.deepEqual(errors, []);
-    console.log('OK: two tabs, both approvals, decline, direct, encrypted Storage, read-back receipt, duplicate, conflict and truncated download');
+    console.log('OK: two tabs, both approvals, decline, direct, encrypted Storage, read-back receipt, duplicate, conflict, truncated download and the deletion of the encrypted copy');
   } finally {
     await browser.close();
   }

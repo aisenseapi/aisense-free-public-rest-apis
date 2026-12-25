@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { CARD_MAX_BYTES, CARD_SLACK_SECONDS, makeCard, readCard, usableCard, decodedText, meterValue, toneState, randomScopeKey, wavFromChunks,
-  checkCard, proofBand, pokeFields, firstAnswer, CONTACT_TITLE, CONTACT_TEXT } from "../web/assets/try-aamio-earshot.js";
+  checkCard, proofBand, pokeFields, firstAnswer, usableKey, readDevicePacket, PROOF_PREFIX, CONTACT_TITLE, CONTACT_TEXT } from "../web/assets/try-aamio-earshot.js";
 // The tweetnacl the page loads, so the Ed25519 check here is the one in the browser.
 import nacl from "../web/assets/aamio/tweetnacl-1.0.3/tweetnacl.js";
 
@@ -45,6 +45,41 @@ check("a proof made with the vectors' seed is the vectors' proof", () => {
     const signed = nacl.sign.detached(new TextEncoder().encode("aamio:card-proof/1\u0000" + vector.card), pair.secretKey);
     assert.equal(vectors.proof.proof_prefix + Buffer.from(signed).toString("base64url"), vector.proof);
   }
+});
+check("a key nobody holds, another spelling of a key and what is no key at all are refused, and a key somebody holds is taken", () => {
+  // Both signs of it: half of all keys have the last bit set.
+  for (const sign of [0, 0x80]) assert.ok(usableKey(Buffer.from(b64(vectors.proof.public_key).map((byte, i) => i === 31 ? byte & 0x7f | sign : byte)).toString("base64url")));
+  // The points of small order in both signs, and a number that is not below the prime.
+  const points = ["00".repeat(32), "01" + "00".repeat(31), "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+    "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a", "ec" + "ff".repeat(30) + "7f", "ed" + "ff".repeat(30) + "7f", "ee" + "ff".repeat(30) + "7f"];
+  for (const point of [...points, "f5" + "ff".repeat(30) + "7f"]) {
+    for (const sign of [0, 0x80]) {
+      const bytes = Buffer.from(point, "hex");
+      bytes[31] |= sign;
+      assert.equal(usableKey(bytes.toString("base64url")), false, bytes.toString("hex"));
+    }
+  }
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  const twin = vectors.proof.public_key.slice(0, -1) + alphabet[alphabet.indexOf(vectors.proof.public_key.at(-1)) + 1];
+  assert.deepEqual(b64(twin), b64(vectors.proof.public_key));
+  for (const bad of [twin, vectors.proof.public_key + "A", "", null, undefined, 7, {}]) assert.equal(usableKey(bad), false);
+});
+check("a card and a device contact signed for a key nobody holds are refused, whatever the Ed25519 check says", () => {
+  // Made without a private key: for the neutral key, the base point and the number one fit every text.
+  const key = "AQ" + "A".repeat(41);
+  const signature = Buffer.from("58" + "66".repeat(31) + "01" + "00".repeat(31), "hex");
+  assert.equal(verify(key, "Any words at all", signature.toString("base64url")), true);
+  const address = "k7rq2m4xw5tbz3yd6ena";
+  const now = 1797800000;
+  const { card } = makeCard({ address, key, expires: now + 600 });
+  assert.equal(checkCard(card, PROOF_PREFIX + signature.toString("base64url"), now, verify), "invalid_proof");
+  const packet = new Uint8Array(124);
+  packet.set(Buffer.from("CZ01"));
+  new DataView(packet.buffer).setUint32(4, now + 600);
+  packet.set(Buffer.from(address), 8);
+  packet.set(Buffer.from(key, "base64url"), 28);
+  packet.set(signature, 60);
+  assert.throws(() => readDevicePacket(packet, verify, vectors.proof.public_key, now), /signature or address is invalid/);
 });
 check("a proof plays in the band above, and a card in ultrasound is never signed", () => {
   assert.deepEqual([proofBand("audible"), proofBand("high"), proofBand("ultrasound"), proofBand("x")], ["high", "ultrasound", null, null]);

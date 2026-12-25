@@ -20,8 +20,8 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://aisense.no/assets/aisense-share.jpg?v=20261219">
 
-<link rel="stylesheet" href="/assets/aisense.css?v=20261223phone">
-<script src="/assets/aisense-theme.js?v=20261223phone"></script>
+<link rel="stylesheet" href="/assets/aisense.css?v=20261224notes">
+<script src="/assets/aisense-theme.js?v=20261224notes"></script>
 <link rel="stylesheet" href="/assets/aisense-tools.css?v=20261010a">
 
 <script type="application/ld+json">
@@ -167,7 +167,9 @@
   "removed": [
     "EXIF"
   ],
-  "kept": []
+  "kept": [],
+  "delete_token": "64_LOWERCASE_HEX_CHARACTERS",
+  "delete_url": "https://aisenseapi.com/services/v1/storage/3a60f9aa-1277-4025-9028-9d1a6c618118/delete"
 }</code></pre></div>
     </div>
     <div class="tool-badges">
@@ -224,6 +226,7 @@
     <tr><td><code>storage_id</code>, <code>storage_url</code></td><td>Where the result is. A GET on the URL returns it.</td></tr>
     <tr><td><code>sha256_hash</code>, <code>bytes</code></td><td>The digest and size of the stored result.</td></tr>
     <tr><td><code>expire_timestamp</code>, <code>expire_datetime</code></td><td>When the result is removed, 24 hours after it was stored.</td></tr>
+    <tr><td><code>delete_token</code>, <code>delete_url</code></td><td>Delete the result before then, as the <a href="/free-public-api-storage-api-endpoint#delete">Storage page</a> shows. Keep the token to yourself.</td></tr>
     <tr><td><code>content_type</code>, <code>filename</code></td><td>The image type, and <code>result.jpg</code>, <code>result.png</code>, <code>result.webp</code> or <code>result.gif</code>.</td></tr>
     <tr><td><code>operation</code>, <code>format</code>, <code>width</code>, <code>height</code></td><td><code>image_strip</code>, and the format and size of the image.</td></tr>
     <tr><td><code>input_bytes</code></td><td>The size of the upload. <code>bytes</code> is the size without the metadata.</td></tr>

@@ -1,7 +1,7 @@
 # Free Public REST APIs - AI SENSE AS
 
 > **Base URL:** `https://aisenseapi.com/services/v1`
-> **Authentication:** No account or API key. Queue, semantic search, One-time Secret, Agent Handoff and Agent Run operations require role-specific bearer tokens
+> **Authentication:** No account or API key. Queue, semantic search, One-time Secret, Agent Handoff and Agent Run operations require role-specific bearer tokens, and deleting an object early takes the `delete_token` from the answer that created it
 > **Cost:** Free
 > **Rate limit:** 5000 requests per IP per day, reset at 22:00 UTC from late March to late October and at 23:00 UTC the rest of the year (midnight in Norway, time zone Europe/Oslo)
 
@@ -33,6 +33,7 @@ guess it.
 - [Hash](#hash)
 - [Web](#web)
 - [Agent Queue](#agent-queue---temporary-work-for-multiple-workers)
+- [Deleting early](#deleting-early---your-own-object-before-its-24-hours-are-up)
 - [Agent Handoff](#agent-handoff---one-piece-of-work-as-a-small-state-machine)
 - [Agent Run](#agent-run---a-plan-of-steps-the-service-goes-through)
 - [One-time Secret](#one-time-secret---client-encrypted-single-reveal)
@@ -1074,6 +1075,8 @@ None of them returns its result in the answer. Each stores the result in
 plus `content_type`, `filename` and `operation`. Read the result with a GET on
 `storage_url`. Anyone with that link can read it, and stored results count
 against the Storage budget of 80 MB per IP address per day, more on a Pro plan.
+The `delete_token` in the answer removes the result sooner, see
+[Deleting early](#deleting-early---your-own-object-before-its-24-hours-are-up).
 
 All five take `POST` with `Content-Type: application/json` and a JSON object
 of at most 256 KB, with lists and objects nested at most 63 deep. Unknown
@@ -1093,7 +1096,9 @@ carries `error` and `fix`, and stores nothing.
   "expire_datetime": "2026-09-30T09:21:05+00:00",
   "content_type": "text/csv; charset=utf-8",
   "filename": "result.csv",
-  "operation": "json_to_csv"
+  "operation": "json_to_csv",
+  "delete_token": "<64 lowercase hex characters>",
+  "delete_url": "https://aisenseapi.com/services/v1/storage/b5b3016f-52df-43a7-801c-7b7d0baa4b94/delete"
 }
 ```
 
@@ -1304,7 +1309,8 @@ alone accepts static SVG, and `image_metadata` and `image_strip` also read
 GIF. The upload limit is 10 MB for raster images and 1 MiB for SVG. Like the Convert endpoints,
 they store the result in [Storage](#storage---24h-ttl) for 24 hours and answer
 with the Storage fields plus `operation` and what the result is. A GET on
-`storage_url` downloads the result.
+`storage_url` downloads the result, and the `delete_token` removes it before the
+24 hours are up, see [Deleting early](#deleting-early---your-own-object-before-its-24-hours-are-up).
 
 `image_convert`, `image_compress`, `image_resize`, `image_vectorize`, `image_colors` and
 `image_favicon` take raster images of at most 25 megapixels. Raster conversions use the first frame of an animated image. Each converted raster image is
@@ -1335,7 +1341,9 @@ pixel.
   "width": 1600,
   "height": 1200,
   "input_format": "jpeg",
-  "input_bytes": 641358
+  "input_bytes": 641358,
+  "delete_token": "<64 lowercase hex characters>",
+  "delete_url": "https://aisenseapi.com/services/v1/storage/1ddd4269-b51c-4209-a4de-6908926f672b/delete"
 }
 ```
 
@@ -2189,14 +2197,18 @@ optional `options` object sets the page up.
   "storage_url": "https://aisenseapi.com/services/v1/storage/1c896e41-d5b7-4017-b888-8381d7866088",
   "sha256_hash": "38f4ffe5184786d22c3370bd351b8cff30087d9f87eac15f92374272653893e7",
   "bytes": 12764,
-  "expire_timestamp": 1787257796
+  "expire_timestamp": 1787257796,
+  "delete_token": "<64 lowercase hex characters>",
+  "delete_url": "https://aisenseapi.com/services/v1/storage/1c896e41-d5b7-4017-b888-8381d7866088/delete"
 }
 ```
 
 Fetching `storage_url` returns the file with `Content-Type: application/pdf`,
 and an `ETag` that is `sha256_hash` in quotes. The digest and byte count
 above are from one real render of that request; a PDF carries its creation
-time, so the next render of the same markup hashes differently.
+time, so the next render of the same markup hashes differently. The
+`delete_token` removes the PDF before its 24 hours are up, see
+[Deleting early](#deleting-early---your-own-object-before-its-24-hours-are-up).
 
 `options` accepts `page-size` (A3, A4, A5, Letter, Legal, Tabloid),
 `orientation` (Portrait, Landscape) and `margin-top`, `margin-bottom`,
@@ -2317,7 +2329,9 @@ retrieve `{"data": {...}}`.
   "sha256_hash": "9874854240b45b4bdbf43fca6110bafce8525aedbeca5babaee0cb137d9a7868",
   "bytes": 17,
   "expire_timestamp": 1738457158,
-  "expire_datetime": "2025-02-02T01:25:58+00:00"
+  "expire_datetime": "2025-02-02T00:45:58+00:00",
+  "delete_token": "<64 lowercase hex characters>",
+  "delete_url": "https://aisenseapi.com/services/v1/storage/123e4567-e89b-12d3-a456-426614174000/delete"
 }
 ```
 
@@ -2325,6 +2339,10 @@ retrieve `{"data": {...}}`.
 bytes as stored, so whoever fetches them can tell they got what you sent.
 `bytes` is the stored length. The digest above is the real one for the 17 byte
 body in this example.
+
+Hand on `storage_url` alone. The `delete_token` removes the object before its 24
+hours are up, for whoever has it, see
+[Deleting early](#deleting-early---your-own-object-before-its-24-hours-are-up).
 
 **Limit the downloads:** `POST /storage/max_downloads/{n}` stores the same
 way and removes the object after `n` downloads, 1 to 100. The answer carries
@@ -2340,7 +2358,9 @@ two more fields, `downloads_max` and `downloads_left`.
   "expire_timestamp": 1791409876,
   "expire_datetime": "2026-10-07T21:51:16+00:00",
   "downloads_max": 2,
-  "downloads_left": 2
+  "downloads_left": 2,
+  "delete_token": "<64 lowercase hex characters>",
+  "delete_url": "https://aisenseapi.com/services/v1/storage/5e1c0a7e-9b3f-4c62-8a1d-2f7b6d4c9e10/delete"
 }
 ```
 
@@ -2355,8 +2375,9 @@ object. Any other value outside 1 to 100 is `400`.
 `application/json` for a JSON record. For stored files, the server detects the media type from the bytes. Detected plain text is served as `text/plain`.
 The answer carries `ETag`, which is `sha256_hash` in quotes, so a repeat fetch
 sending `If-None-Match` with that value is answered `304 Not Modified` with no
-body. An unknown or expired id returns `{"error": "Storage id unknown"}`, and
-an object whose downloads are all taken returns `410` with
+body. An unknown, expired or deleted id returns `404` with
+`{"error": "Storage id unknown"}`, and an object whose downloads are all taken
+returns `410` with
 `{"error": "Storage object gone"}`.
 
 **Fetch only if it is what you expect:** put the digest in the link.
@@ -2413,8 +2434,17 @@ GET /url_shortener/https://developer.mozilla.org/some/long/path
 ```
 
 ```json
-{ "short_url": "https://307.fi/KtNshX2B", "expire_timestamp": 1786959715 }
+{
+  "short_url": "https://307.fi/KtNshX2B",
+  "expire_timestamp": 1786959715,
+  "expire_datetime": "2026-08-17T09:41:55+00:00",
+  "delete_token": "<64 lowercase hex characters>",
+  "delete_url": "https://aisenseapi.com/services/v1/url_shortener/KtNshX2B/delete"
+}
 ```
+
+Share `short_url` alone. The `delete_token` takes the link down before its 24
+hours are up, see [Deleting early](#deleting-early---your-own-object-before-its-24-hours-are-up).
 
 ---
 
@@ -2434,7 +2464,10 @@ must use a host name: a URL with an IP address is refused.
   "update_url": "https://aisenseapi.com/services/v1/webhook_capture/6f8c9e52-.../update",
   "read_url": "https://aisenseapi.com/services/v1/webhook_capture/6f8c9e52-...",
   "wait_url": "https://aisenseapi.com/services/v1/webhook_capture/6f8c9e52-.../wait/25",
-  "expire_timestamp": 1772893200
+  "expire_timestamp": 1772893200,
+  "expire_datetime": "2026-03-07T14:20:00+00:00",
+  "delete_token": "<64 lowercase hex characters>",
+  "delete_url": "https://aisenseapi.com/services/v1/webhook_capture/6f8c9e52-.../delete"
 }
 ```
 
@@ -2464,8 +2497,12 @@ adds `waited_seconds` and `wait_reason`.
 
 The first request to `update_url` wins. Later retries return the stored first
 request and cannot replace it or send a second completion signal. Captured
-bodies are capped at 256 KB. An unknown ID returns HTTP 404. An expired capture
-returns HTTP 410.
+bodies are capped at 256 KB. An unknown or deleted ID returns HTTP 404. An
+expired capture returns HTTP 410.
+
+A captured request can hold credentials in its headers. The `delete_token`
+removes it as soon as you have read it, see
+[Deleting early](#deleting-early---your-own-object-before-its-24-hours-are-up).
 
 ---
 
@@ -2505,7 +2542,9 @@ objects. Field types: `radio`, `select`, `text`, `textarea`, `checkbox`.
   "result_url": "https://aisenseapi.com/services/v1/webhook_action/9e0e6d3b-...",
   "wait_url": "https://aisenseapi.com/services/v1/webhook_action/9e0e6d3b-.../wait/25",
   "expire_timestamp": 1786959912,
-  "expire_datetime": "2026-08-17T09:45:12Z"
+  "expire_datetime": "2026-08-17T09:45:12Z",
+  "delete_token": "<64 lowercase hex characters>",
+  "delete_url": "https://aisenseapi.com/services/v1/webhook_action/9e0e6d3b-.../delete"
 }
 ```
 
@@ -2554,6 +2593,10 @@ answer or the last group answer. The signal names the action, status and result
 URL. It does not contain submitted answers. `notify_url` must use a host name: a
 URL with an IP address is refused. Create bodies are capped at 64 KB,
 with at most 20 fields and 50 options per field.
+
+The `delete_token` removes the form and its answers before the 24 hours are up,
+see [Deleting early](#deleting-early---your-own-object-before-its-24-hours-are-up). Send people the form URL and nothing else
+from the answer.
 
 ---
 
@@ -2734,7 +2777,9 @@ GET /inbox
   "address": "aisense+ztjqt7n@aisenseapi.com",
   "read_url": "https://aisenseapi.com/services/v1/inbox/a85d0bee-f8f7-4be1-a1b3-8d58f3dbdfc7",
   "wait_url": "https://aisenseapi.com/services/v1/inbox/a85d0bee-f8f7-4be1-a1b3-8d58f3dbdfc7/wait/25",
-  "expire_timestamp": 1800086400
+  "expire_timestamp": 1800086400,
+  "delete_token": "<64 lowercase hex characters>",
+  "delete_url": "https://aisenseapi.com/services/v1/inbox/a85d0bee-f8f7-4be1-a1b3-8d58f3dbdfc7/delete"
 }
 ```
 
@@ -2747,6 +2792,10 @@ credential that reads the inbox. It is a bearer secret, returned once at
 creation, and anyone holding it reads the mail. So guessing the address does
 not read the inbox. A wrong `inbox_id` and an inbox that never existed both
 answer HTTP 404 and never 403, which leaves the two indistinguishable.
+
+The `delete_token` is a secret of its own. It removes the inbox with its mail
+before the 24 hours are up and reads nothing, see
+[Deleting early](#deleting-early---your-own-object-before-its-24-hours-are-up). The `inbox_id` alone deletes nothing.
 
 **Read:** `GET /inbox/{inbox_id}`
 
@@ -2882,7 +2931,9 @@ the `working` state.
   "late": false,
   "on_miss": { "type": "webhook" },
   "ping_url": "https://aisenseapi.com/services/v1/heartbeat/58c85e3e.../ping",
-  "status_url": "https://aisenseapi.com/services/v1/heartbeat/58c85e3e..."
+  "status_url": "https://aisenseapi.com/services/v1/heartbeat/58c85e3e...",
+  "delete_token": "<64 lowercase hex characters>",
+  "delete_url": "https://aisenseapi.com/services/v1/heartbeat/58c85e3e.../delete"
 }
 ```
 
@@ -2915,6 +2966,9 @@ The 64-character heartbeat ID is a bearer secret. There is no list operation.
 The target URL, payload or Agent Wake task ID is removed when the monitor
 becomes terminal. Its terminal status remains readable for up to another 24
 hours.
+
+When the work is done, the `delete_token` stops the monitor without a missed
+check-in, see [Deleting early](#deleting-early---your-own-object-before-its-24-hours-are-up).
 
 ---
 
@@ -3062,11 +3116,13 @@ HTTP 201 returns:
   "read_token": "<64 lowercase hex characters>",
   "write_token": "<64 lowercase hex characters>",
   "worker_token": "<64 lowercase hex characters>",
-  "counts": { "pending": 0, "claimed": 0, "completed": 0, "failed": 0, "total": 0 }
+  "counts": { "pending": 0, "claimed": 0, "completed": 0, "failed": 0, "total": 0 },
+  "delete_token": "<64 lowercase hex characters>",
+  "delete_url": "https://aisenseapi.com/services/v1/queue/0123456789abcdef0123456789abcdef/delete"
 }
 ```
 
-Values above are placeholders. Save all three tokens from this response: they
+Values above are placeholders. Save all four tokens from this response: they
 are issued only at creation. Queue and job IDs are 32 lowercase hex characters.
 Tokens and claim receipts are 64 lowercase hex characters. The queue ID is not
 a credential. Each later REST request requires `Authorization: Bearer TOKEN`
@@ -3081,6 +3137,7 @@ with the token for that operation. Never put credentials in paths or query strin
 | `POST /queue/{queue_id}/jobs/{job_id}/ack` | `worker_token` | `receipt` |
 | `POST /queue/{queue_id}/jobs/{job_id}/release` | `worker_token` | `receipt` |
 | `POST /queue/{queue_id}/jobs/{job_id}/renew` | `worker_token` | `receipt`, optional `visibility_timeout` |
+| `POST /queue/{queue_id}/delete` | `delete_token` | None |
 
 **Enqueue:** A producer submits a stable key and a JSON value. The key must
 match `^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$`. Payload may be any JSON value,
@@ -3148,14 +3205,16 @@ the job key or ID.
 creation. Every job, completed record, failed record and deduplication entry
 shares that boundary. Enqueue, claim, read, ack, release and renew never move
 `expire_timestamp`. There is no expiry or TTL option. No claim can extend
-past that timestamp. Expired state becomes unavailable and is cleaned up.
+past that timestamp. Expired state becomes unavailable and is cleaned up. The
+`delete_token` ends the queue sooner, with every job in it, see
+[Deleting early](#deleting-early---your-own-object-before-its-24-hours-are-up). The three role tokens cannot.
 
 | HTTP status | Queue error |
 | --- | --- |
 | `400` | Invalid JSON, fields or values. Query parameters are not accepted |
 | `401` | Missing or malformed Authorization bearer header |
 | `403` | Token is invalid or does not grant the required role |
-| `404` | Unknown queue, job or route. Also returned after expired state is cleaned up |
+| `404` | Unknown queue, job or route. Also returned after the queue is deleted, and after expired state is cleaned up |
 | `405` | Wrong method for the route |
 | `409` | Job key conflict, 100-job lifetime capacity reached, or stale claim receipt |
 | `410` | Queue expired and its record has not yet been cleaned up |
@@ -3188,7 +3247,7 @@ out of them. Queue processing does not fetch payload URLs, execute jobs,
 make callbacks or contact outside services. Your workers perform the work.
 
 The eight MCP equivalents and their argument names are listed in
-[`MCP.md`](MCP.md#agent-queue).
+[`MCP.md`](MCP.md#agent-queue). Deleting a queue is the MCP tool `delete_object`.
 The standalone machine-readable Queue contract is
 [`queue-openapi.json`](queue-openapi.json). It does not describe other endpoints.
 
@@ -3251,14 +3310,75 @@ change a name. Creating stays a GET, so an agent that can only fetch a URL can
 make one.
 
 ```bash
-curl -X POST -H "Authorization: Bearer <DNS_TOKEN>" \n  "https://aisenseapi.com/services/v1/dns/<SLUG>/update/<NEW_PUBLIC_IP>"
-curl -X POST -H "Authorization: Bearer <DNS_TOKEN>" \n  "https://aisenseapi.com/services/v1/dns/<SLUG>/delete"
+curl -X POST -H "Authorization: Bearer <DNS_TOKEN>" \
+  "https://aisenseapi.com/services/v1/dns/<SLUG>/update/<NEW_PUBLIC_IP>"
+curl -X POST -H "Authorization: Bearer <DNS_TOKEN>" \
+  "https://aisenseapi.com/services/v1/dns/<SLUG>/delete"
 ```
 
 Limits are 10 names per client address per hour, more on a Pro plan, one change per name per 10
 seconds, and 100 active names while the service is a pilot. The four MCP
 equivalents are `create_dns_name`, `read_dns_name`, `update_dns_name` and
 `delete_dns_name`.
+
+---
+
+### Deleting early - your own object, before its 24 hours are up
+
+Seven services answer a creation with two more fields, `delete_token` and
+`delete_url`. Send a `POST` to `delete_url` with the token in the Authorization
+header, and the object is gone at once.
+
+```bash
+curl -X POST "https://aisenseapi.com/services/v1/storage/STORAGE_ID/delete" \
+  -H "Authorization: Bearer DELETE_TOKEN"
+```
+
+```json
+{
+  "ok": true,
+  "id": "123e4567-e89b-12d3-a456-426614174000",
+  "deleted": true
+}
+```
+
+| Method and path | What goes | What it does not reach |
+| --- | --- | --- |
+| `POST /storage/{storage_id}/delete` | The object, its link and its count of downloads, also when Convert, Images or `/html2pdf` stored it | Copies already fetched. A download under way finishes |
+| `POST /url_shortener/{code}/delete` | The short link. `code` is the eight characters after `https://307.fi/` | The page it led to |
+| `POST /webhook_capture/{capture_id}/delete` | The captured request, and a signal to `notify_url` that waits to be sent. A sender that comes later gets 404 | A signal already on its way |
+| `POST /webhook_action/{action_id}/delete` | The form, its answers, every form link and a signal that waits to be sent. Whoever submits afterwards gets 404 | A signal already on its way |
+| `POST /inbox/{inbox_id}/delete` | The mail and the address. Mail that comes later is not stored | The raw mail in the mailbox that receives it |
+| `POST /queue/{queue_id}/delete` | The queue with every job. All three role tokens get 404 | What a worker has already read or done |
+| `POST /heartbeat/{heartbeat_id}/delete` | The monitor, which stops without its `on_miss` action, or the record of one that has ended | An action already on its way |
+
+**Whoever has the whole creation answer can delete the object.** Hand on the
+link, the address or the role token, and leave `delete_token` out.
+
+A token fits one object and reads nothing. It is worked out from the id with a
+key only the server holds, and no copy of it is kept, so nobody can look it up
+for you later. An `inbox_id`, a `heartbeat_id` or a role token deletes nothing.
+Should an answer come without the two fields, the object is there all the same
+and leaves when its time is up.
+
+The answer is the same for an object that was deleted before or has expired, so
+a request whose answer was lost can be sent again. A deletion counts as one
+request, and it gives nothing back of the day's Storage budget or any other
+quota.
+
+| Status | When |
+| --- | --- |
+| `200` | The object is gone |
+| `401` | The Authorization header with the token is missing |
+| `403` | The token does not belong to this id. The answer is the same whether or not the id exists |
+| `405` | The method is not `POST`. A GET deletes nothing, so a link preview or a crawler cannot |
+| `429` | The day's requests are used up, and nothing was deleted |
+| `503` | A fault on our side. Send the same request again in a few seconds |
+
+The token goes in the header, never in the address. The MCP tool is
+`delete_object`, with `service`, `id` and `delete_token`. A DNS name and a
+one-time secret have tokens of their own for this, with
+`POST /dns/{slug}/delete` and `POST /secret/{secret_id}/burn`.
 
 ---
 
@@ -3942,7 +4062,9 @@ The other four answer with a Message carrying the created resource:
         "status": "pending",
         "form_url": "https://aisenseapi.com/services/v1/webhook_action/f959a9b7-.../form",
         "result_url": "https://aisenseapi.com/services/v1/webhook_action/f959a9b7-...",
-        "wait_url": "https://aisenseapi.com/services/v1/webhook_action/f959a9b7-.../wait/25"
+        "wait_url": "https://aisenseapi.com/services/v1/webhook_action/f959a9b7-.../wait/25",
+        "delete_token": "<64 lowercase hex characters>",
+        "delete_url": "https://aisenseapi.com/services/v1/webhook_action/f959a9b7-.../delete"
       },
       "mediaType": "application/json"
     }
@@ -3950,10 +4072,11 @@ The other four answer with a Message carrying the created resource:
 }
 ```
 
-Those three create the resource and stop there. Reading a captured request, the
-mail in an inbox or a submitted form is not an A2A operation: follow the
-`read_url`, `result_url` and `wait_url` in the reply, which are the REST
-endpoints documented above, or call the matching MCP tool.
+Those four create the resource and stop there. Reading a captured request, the
+mail in an inbox or a submitted form is not an A2A operation, and neither is
+deleting one: follow the `read_url`, `result_url`, `wait_url` and `delete_url`
+in the reply, which are the REST endpoints documented above, or call the
+matching MCP tool.
 
 ### Methods
 
@@ -4029,7 +4152,7 @@ what to send instead.
 ```json
 {
   "error": "Storage id unknown",
-  "fix": "The id is unknown or its 24 hours have passed. Store the value again and use the new storage_id."
+  "fix": "The id is unknown, was deleted, or its 24 hours have passed. Store the value again and use the new storage_id."
 }
 ```
 
@@ -4089,7 +4212,7 @@ operations use JSON with the fields documented in their own sections.
 | `/qrcode_encode` | `qrcode_image`, `image_type` |
 | `/barcode` | `barcode_image` or `barcode_svg`, `image_type`, `type`, `data`, `modules`, `width`, `height` |
 | `/qrcode_decode` | `qrcode_content` |
-| `/json_to_csv`, `/csv_to_json`, `/table_match`, `/json_format` | `storage_id`, `storage_url`, `sha256_hash`, `bytes`, `expire_timestamp`, `expire_datetime`, `content_type`, `filename`, `operation` |
+| `/json_to_csv`, `/csv_to_json`, `/table_match`, `/json_format` | `storage_id`, `storage_url`, `sha256_hash`, `bytes`, `expire_timestamp`, `expire_datetime`, `content_type`, `filename`, `operation`, `delete_token`, `delete_url` |
 | `/json_validate` | the same fields, plus `valid` |
 | `/image_convert`, `/image_compress` | the Storage fields, `content_type`, `filename`, `operation`, `format`, `width`, `height`, `input_format`, `input_bytes` |
 | `/image_vectorize` | the same image result fields with `format` set to `svg`, plus `threshold` |
@@ -4116,7 +4239,7 @@ operations use JSON with the fields documented in their own sections.
 | `/captcha[/{level}]` | `id`, `level`, `expires_at`, `expires_in`, `proof_of_work`, `verify`, `click` |
 | `/captcha_verify/{id}/{nonce}[/{clicks}]` | `valid`, `checked`, `reason`, `level` |
 | `/client_ip` | `ip` |
-| `/html2pdf` | `storage_id`, `storage_url`, `sha256_hash`, `bytes`, `expire_timestamp` |
+| `/html2pdf` | `storage_id`, `storage_url`, `sha256_hash`, `bytes`, `expire_timestamp`, `delete_token`, `delete_url` |
 | `/user_agent` | `user_agent` |
 | `/ip_reverse_lookup` | `ip`, `country`, `city`, `location`, `place`, `timezone` |
 | `/domain_ip_lookup` | `domain`, `ip` |
@@ -4124,25 +4247,26 @@ operations use JSON with the fields documented in their own sections.
 | `/hash_verify` | `match`, `algorithm`, `computed` |
 | `/password_verify` | `match`, `algorithm`, `params` |
 | `/slugify` | `slug` |
-| `/storage` (store) | `storage_id`, `storage_url`, `sha256_hash`, `bytes`, `expire_timestamp`, `expire_datetime` |
+| `/storage` (store) | `storage_id`, `storage_url`, `sha256_hash`, `bytes`, `expire_timestamp`, `expire_datetime`, `delete_token`, `delete_url` |
 | `/storage/max_downloads/{n}` (store) | the same, plus `downloads_max`, `downloads_left` |
-| `/url_shortener` | `short_url`, `expire_timestamp` |
-| `/webhook_capture` (create) | `ok`, `capture_id`, `update_url`, `read_url`, `expire_timestamp` |
-| `/webhook_action` (create) | `ok`, `action_id`, `form_url`, `result_url`, `expire_timestamp`, `expire_datetime` |
+| `/url_shortener` | `short_url`, `expire_timestamp`, `expire_datetime`, `delete_token`, `delete_url` |
+| `/webhook_capture` (create) | `ok`, `capture_id`, `status`, `update_url`, `read_url`, `wait_url`, `expire_timestamp`, `expire_datetime`, `delete_token`, `delete_url` |
+| `/webhook_action` (create) | `ok`, `action_id`, `form_url`, `result_url`, `expire_timestamp`, `expire_datetime`, `delete_token`, `delete_url` |
 | `/webhook_schedule` (create) | `ok`, `schedule_id`, `status`, `fire_at_timestamp`, `result_url`, `expire_timestamp` |
 | `/webhook_schedule/{id}` (poll) | `ok`, `schedule_id`, `status`, `attempts`, `http_status`, `response_excerpt` |
 | `/agent_wake` (create) | `taskId`, `status`, `ttlMs`, event URLs in `_meta` |
 | `/agent_wake/{id}` (read or cancel) | `status`, `result` or cancellation state |
-| `/inbox` (create) | `ok`, `inbox_id`, `slug`, `address`, `read_url`, `wait_url`, `expire_timestamp` |
+| `/inbox` (create) | `ok`, `inbox_id`, `slug`, `address`, `read_url`, `wait_url`, `expire_timestamp`, `delete_token`, `delete_url` |
 | `/inbox/{id}` (read or wait) | `ok`, `slug`, `address`, `received`, `truncated`, `messages`, `created_at_timestamp`, `expire_timestamp` |
-| `/heartbeat` (create) | `ok`, `heartbeat_id`, `status`, timing fields, `ping_url`, `status_url` |
+| `/heartbeat` (create) | `ok`, `heartbeat_id`, `status`, timing fields, `ping_url`, `status_url`, `delete_token`, `delete_url` |
 | `/heartbeat/{id}` (read or ping) | `status`, timing fields, `ping_count`, `misses`, `late`, `delivery` when terminal |
 | `/lease/namespace` | `ok`, `namespace`, `entropy_bits` |
 | `/lease` or `/lease/acquire` | `status`, `owner_token` for the winner, `fencing_token`, expiry fields, completed `result` when reused |
 | `/lease/renew`, `/lease/release`, `/lease/complete` | `status`, `fencing_token`, expiry fields, optional `result` |
-| `/queue` (create) | `ok`, `queue_id`, creation and expiry timestamps, `counts`, three role tokens |
+| `/queue` (create) | `ok`, `queue_id`, creation and expiry timestamps, `counts`, three role tokens, `delete_token`, `delete_url` |
 | `/queue/{id}` (read) | `ok`, `queue_id`, creation and expiry timestamps, `counts` |
 | Queue enqueue, job read, claim, ack, release and renew | `ok`, `queue_id`, `expire_timestamp`, `job`. Enqueue adds `deduplicated`. Claim alone returns a receipt |
+| A `POST` to any `delete_url` | `ok`, `id`, `deleted` |
 | `/validate/{type}` | `type`, `valid`, plus per-check fields (`checksum_ok`, `luhn_ok`, ...) |
 
 ### Active lifetimes and retained results
@@ -4152,6 +4276,10 @@ and Queue have active lifetimes of at most 24 hours. Agent Wake can use a
 shorter timeout. Lease expiry is fixed at first acquisition. Queue expiry is
 fixed at creation and covers all jobs and deduplication state. Activity cannot
 extend either deadline.
+
+Whoever made a stored object, a short link, a capture, an approval, an inbox, a
+queue or a heartbeat can end it sooner, see
+[Deleting early](#deleting-early---your-own-object-before-its-24-hours-are-up).
 
 Webhook Schedule can schedule work within a 24-hour horizon and retain its
 final result for up to another 24 hours. Heartbeat terminal timing and
