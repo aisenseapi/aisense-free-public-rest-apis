@@ -15,7 +15,7 @@ concurrency:
 # What this round tries. talk: a question from a workflow, the practice, a closed inbox and the phone's own keyboard.
 # camera: both views with a camera.
 env:
-  ROUND: talk
+  ROUND: talk camera
 
 jobs:
   safari:
@@ -29,6 +29,9 @@ jobs:
           # The newest Safari. Its machines come with Xcode 27, where Safari's driver finds no phone, so the page does the
           # work itself. They are few and small: a job that has waited a quarter of an hour for one is called off.
           - { check: page, machine: xcode-27, ios: '27.2', phone: iPhone Air }
+          - { check: driver, machine: macos-26-intel, ios: '26.5', phone: iPhone SE (3rd generation) }
+          - { check: driver, machine: macos-26-intel, ios: '26.5', phone: iPhone Air }
+          - { check: driver, machine: macos-15-intel, ios: '18.5', phone: iPhone SE (3rd generation) }
           - { check: finger, machine: macos-26-intel, ios: '26.5', phone: iPhone SE (3rd generation) }
           - { check: finger, machine: macos-26-intel, ios: '26.5', phone: iPhone Air }
           - { check: finger, machine: macos-15-intel, ios: '18.5', phone: iPhone SE (3rd generation), only: talk }
@@ -60,7 +63,6 @@ jobs:
         timeout-minutes: 60
         env:
           ONLY: talk
-          PROBE: 1
         run: |
           mkdir -p talks/hub
           node tools/check-try-aamio-finger.mjs "$PHONE" "$IOS" talks 2>&1 | tee talks/log/finger.txt
@@ -73,7 +75,6 @@ jobs:
         timeout-minutes: 70
         env:
           ONLY: talk
-          PROBE: 1
         run: node "tools/check-try-aamio-$CHECK.mjs" "$PHONE" "$IOS" talks 2>&1 | tee talks/log/check.txt
       - name: Pictures of those
         if: ${{ !cancelled() && contains(env.ROUND, 'talk') }}

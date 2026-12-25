@@ -58,15 +58,16 @@ export function write(words) {
 export function toTheEdge() {
   const field = document.getElementById("talk-text");
   if (document.activeElement !== field) field.focus({ preventScroll: true });
-  const { offsetTop, height } = visualViewport;
-  scrollBy({ top: document.getElementById("talk-write").getBoundingClientRect().bottom + 12 - offsetTop - height, behavior: "instant" });
+  scrollBy({ top: document.getElementById("talk-write").getBoundingClientRect().bottom + 12 - visualViewport.height, behavior: "instant" });
 }
 // What can be read is below the site's header and above the keyboard. The names of what is outside it, and by how much.
+// Safari measures from the top of what is seen, also when the keyboard has lifted it. The phone's own screen has the last
+// word: where the page says that Send is, the letters must be.
 export function sight(names) {
   const { offsetTop, height, scale } = visualViewport;
   const head = document.querySelector(".site-header").getBoundingClientRect().bottom;
-  const top = Math.max(head, offsetTop);
-  const bottom = offsetTop + height;
+  const top = Math.max(head, 0);
+  const bottom = height;
   const outside = [];
   const at = [];
   for (const name of names) {

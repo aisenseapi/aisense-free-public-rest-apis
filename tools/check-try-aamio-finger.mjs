@@ -18,8 +18,7 @@ import { join } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { cameraPlace, command, finish, folderOf, hasSimulator, inPage, keyboardByMenu, note, openInSafari, picture, rotate, show, smaller, step, turnOn } from "./iphone.mjs";
-import { WAYS, scrolled } from "./iphone-scrolls.mjs";
-import { CLOSED, NEWEST, QUESTION, card, follow, isThere, sight, toTheEdge, workflow } from "./iphone-talks.mjs";
+import { write, CLOSED, NEWEST, QUESTION, card, follow, isThere, sight, toTheEdge, workflow } from "./iphone-talks.mjs";
 
 const PAGE = process.env.PAGE || "http://localhost:8461/try-aamio";
 const [phone, version, pictures = "pictures"] = process.argv.slice(2);
@@ -215,7 +214,8 @@ async function keyboard() {
   let number = 0;
   let top = 0; // Where the page begins on the phone's screen.
   const { run, until } = inPage(async (script, args) => {
-    const answer = await fetch(new URL(`/drive/do?page=${number}&seconds=120`, PAGE), { method: "POST", body: JSON.stringify({ script, args }) });
+    // A look at the screen can last longer than the server keeps a connection, so each call has its own.
+    const answer = await fetch(new URL(`/drive/do?page=${number}&seconds=120`, PAGE), { method: "POST", headers: { connection: "close" }, body: JSON.stringify({ script, args }) });
     const { value } = await answer.json();
     if (!answer.ok) throw new Error(value.message);
     return value;
@@ -232,9 +232,10 @@ async function keyboard() {
   const tale = () => run(() => window.tale.splice(0));
   // The middle of something in the page, from the top of what is seen of it.
   const middle = (name) => run((which) => {
-    const box = document.querySelector(which).getBoundingClientRect();
+    window.aim = document.querySelector(which);
+    const box = window.aim.getBoundingClientRect();
     window.touched = window.clicked = null;
-    return [box.left + box.width / 2 - visualViewport.offsetLeft, box.top + box.height / 2 - visualViewport.offsetTop];
+    return [box.left + box.width / 2, box.top + box.height / 2];
   }, name);
   // The page tells what was hit. A press that went elsewhere is told, and made once more, or the whole round is.
   class Missed extends Error {}
@@ -244,12 +245,12 @@ async function keyboard() {
       touch(x, top + y);
       const hit = await until("the page is touched", 4, () => Boolean(window.touched)).then(() => run((which) => {
         const { x: atX, y: atY, on } = window.touched;
-        const box = document.querySelector(which).getBoundingClientRect();
-        return { right: Boolean(on.closest(which)), on: on.id || on.className || on.localName, at: [Math.round(atX), Math.round(atY)], box: [box.top, box.bottom].map(Math.round), off: Math.round(visualViewport.offsetTop) };
+        const box = document.querySelector(which)?.getBoundingClientRect();
+        return { right: window.aim.contains(on), on: on.id || on.className || on.localName, at: [Math.round(atX), Math.round(atY)], box: box && [box.top, box.bottom].map(Math.round), off: Math.round(visualViewport.offsetTop) };
       }, name), (error) => ({ right: false, on: error.message }));
       if (hit.right) {
         // On a busy Mac a short press can last too long to be one, and then the phone gives no click.
-        const done = await until("the click", 3, (which) => Boolean(window.clicked?.closest(which)), name).then(() => true, () => false);
+        const done = await until("the click", 3, () => Boolean(window.clicked && window.aim.contains(window.clicked))).then(() => true, () => false);
         if (done) return;
         hit.right = "no click";
       }
@@ -341,12 +342,13 @@ async function keyboard() {
     smaller(`${folder}/${name}.png`);
     const later = await run(sight, parts);
     const send = find(lines, /^Send$/);
-    let missing = words.filter((one) => !find(lines, one));
+    const says = (seen, one) => one.test(seen.map((line) => line.words).join(" ")) || find(seen, one);
+    let missing = words.filter((one) => !says(lines, one));
     // A word can be misread. What the page says is in sight, and has not moved, gets two more looks.
     for (let left = 2; left && missing.length && !page.outside.length && later.y === page.y; left--) {
       const again = see();
       note(`not read at first: ${missing.join(", ")}. It says: ${all(lines)}`);
-      missing = missing.filter((one) => !find(again, one));
+      missing = missing.filter((one) => !says(again, one));
     }
     missing = missing.map(String);
     const wrong = page.outside.length ? !missing.length : missing.length > 0;
@@ -354,11 +356,26 @@ async function keyboard() {
     return { ...page, moved: later.y - page.y, send: [Math.round(top + y), send ? Math.round(send.cy) : null], missing };
   }
 
+  // A contact card lasts for ten minutes, and on a busy Mac the rounds take longer than that.
+  let since = 0;
+  const contact = async () => {
+    await visit(new URL(card()).hash);
+    since = performance.now();
+    await until("the card is read", 20, isThere, "#start-review");
+  };
+  const newest = async () => {
+    if (performance.now() - since < 300_000) return;
+    await contact();
+    await run(() => document.getElementById("start-write").click());
+    await until("the field is there", 10, isThere, "#talk-write");
+    await pause(1500);
+    await run(() => { window.tale.length = 0; });
+  };
+
   const PARTS = ["#talk-out", "#talk-text"];
   await step("a finger in the field brings the phone's keyboard, and its letters arrive", async () => {
     command("xcrun", "simctl", "spawn", device, "defaults", "write", "com.apple.keyboard.preferences", "DidShowContinuousPathIntroduction", "-bool", "true");
-    await visit(new URL(card()).hash);
-    await until("the card is read", 20, isThere, "#start-review");
+    await contact();
     if (!hasSimulator()) await measure();
     await align(/^I checked the key/, "#start-write");
     await tap("#start-write");
@@ -371,14 +388,6 @@ async function keyboard() {
     assert.equal(got.scale, 1, "the phone does not make the page larger to write in it");
     assert.deepEqual(got.missing, [], JSON.stringify(got));
     return `"${words}", ${JSON.stringify(got)}`;
-  }, failed);
-
-  if (process.env.PROBE) await step("what each way to scroll does above the keyboard", async () => {
-    for (const [way, by] of WAYS) note(await run(scrolled, way, by));
-    const got = await look("keyboard-scrolls", ["#talk-text"], []);
-    await run(() => document.activeElement.blur());
-    await until("the keyboard is down", 10, isDown);
-    return JSON.stringify(got);
   }, failed);
 
   // A press on Send, and what the page and the screen say about the words two seconds after the page has its answer.
@@ -407,6 +416,7 @@ async function keyboard() {
   async function round(work) {
     for (let left = 2; ; left--) {
       try {
+        await newest();
         return await work();
       } catch (error) {
         if (!(error instanceof Missed) || !left) throw error;
@@ -447,6 +457,40 @@ async function keyboard() {
       return verdict(from);
     }, async (count) => { note("the page tells: " + (await tale()).slice(-30).join(" / ")); return failed(count); });
   }
+
+  await step("Send without any words says so above the keyboard", async () => {
+    const got = await round(async () => {
+      await writeIn();
+      await run(write, "");
+      await run(toTheEdge);
+      await pause(1000);
+      await tap("#talk-send", 0);
+      await pause(2000);
+      return look("keyboard-empty", PARTS, [/Write a message first/]);
+    });
+    note(`${JSON.stringify(got)} ${(await tale()).join(" / ")}`);
+    assert.deepEqual([got.missing, got.keyboard > 150], [[], true], "the words can be read on the screen, and the keyboard is up");
+    return "they can be read on the screen";
+  }, failed);
+
+  await step("the emoji open beside their button above the keyboard, and a finger picks one", async () => {
+    await round(async () => {
+      await writeIn();
+      await tap("#talk-emoji", 0);
+    });
+    await until("the emoji are there", 10, isThere, "#talk-emojis");
+    await pause(1500);
+    const got = await look("keyboard-emoji", ["#talk-emojis"], []);
+    const gap = await run(() => {
+      const [panel, button] = ["talk-emojis", "talk-emoji"].map((id) => document.getElementById(id).getBoundingClientRect());
+      return Math.round(Math.max(button.top - panel.bottom, panel.top - button.bottom));
+    });
+    note(`${JSON.stringify(got)} ${gap} px from the button. ${(await tale()).join(" / ")}`);
+    assert.deepEqual(got.outside, [], "all of them are in sight");
+    await tap("#talk-emojis button:nth-child(9)");
+    await until("the emoji is in the field", 5, () => document.getElementById("talk-text").value.includes("\u{1F44D}"));
+    return `${gap} px from the button`;
+  }, failed);
 
   await step("a question from a workflow arrives while someone writes, and a finger answers it", async () => {
     await visit("");

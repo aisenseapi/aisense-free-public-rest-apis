@@ -213,9 +213,9 @@ async function draw(text, square) {
 // What of the page is on the screen: below the site's own header, and above Safari's bar.
 function places(selectors) {
   const top = document.querySelector(".site-header").getBoundingClientRect().bottom;
-  const { width, height, offsetTop } = visualViewport;
+  const { width, height } = visualViewport;
   const boxes = selectors.map((name) => [name, document.querySelector(name).getBoundingClientRect()]);
-  const outside = boxes.filter(([, box]) => !box.height || box.top < top - 1 || box.bottom > offsetTop + height + 1 || box.left < -1 || box.right > width + 1);
+  const outside = boxes.filter(([, box]) => !box.height || box.top < top - 1 || box.bottom > height + 1 || box.left < -1 || box.right > width + 1);
   const said = ([name, box]) => `${name} ${[box.left, box.top, box.right, box.bottom].map(Math.round)}`;
   return { window: [innerWidth, innerHeight].join("x"), seen: `${Math.round(width)}x${Math.round(height)}`, header: Math.round(top),
     picture: said(boxes[0]), outside: outside.map(said), sideways: document.documentElement.scrollWidth - innerWidth };

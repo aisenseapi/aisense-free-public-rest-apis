@@ -251,17 +251,32 @@ async function says(page, words, { box = '#talk', key = false } = {}) {
   assert.equal(await page.inputValue(box + '-text'), '', 'the field is ready for the next line');
 }
 
+// A keyboard takes the lower part of a phone's screen without changing the page's own height, and the field stands right
+// above it. The phone may have lifted what is seen, so the top of the page behind the keyboard lies above the screen.
+// Safari measures from what is seen, and the others from that top. window.above is what can be seen then. Safari also tells
+// where it is a moment after a script has moved the page. The field can stand half above what is seen.
+const keyboardUp = (page, taken, { lifted = 0, safari = true, half = false } = {}) => page.evaluate(([high, up, own, over]) => {
+  const height = innerHeight - high;
+  const above = window.above = { top: own ? 0 : up, bottom: height + (own ? 0 : up) };
+  let told = scrollY;
+  addEventListener('scroll', () => setTimeout(() => { told = scrollY; }, 100), { passive: true });
+  Object.defineProperty(window, 'visualViewport', { configurable: true, value: { offsetLeft: 0, offsetTop: up, width: innerWidth, height,
+    get pageLeft() { return scrollX; }, get pageTop() { return own ? told : scrollY + up; } } });
+  const field = document.querySelector('#talk-text');
+  field.focus({ preventScroll: true });
+  const box = field.getBoundingClientRect();
+  scrollBy({ top: over ? box.top + box.height / 2 - above.top : box.bottom + 12 - above.bottom, behavior: 'instant' });
+}, [taken, lifted, safari, half]);
+const aboveKeyboard = (page, selectors, what) => page.waitForFunction((ids) => ids.every((id) => {
+  const box = [...document.querySelectorAll(id)].at(-1)?.getBoundingClientRect();
+  return box?.height && box.top >= above.top - 1 && box.bottom <= above.bottom + 1;
+}), selectors, { timeout: 2500 }).catch(async () => {
+  throw new Error(`${what}: ${selectors} not above the keyboard: ${await page.evaluate((ids) => JSON.stringify([above, ...ids.map((id) => [...document.querySelectorAll(id)].at(-1)?.getBoundingClientRect())]), selectors)}`);
+});
+
 // The other inbox is closed. The page says so beside the field, the words wait there, and nothing is sent or looks sent.
-// A keyboard takes the lower part of a phone's screen without changing the page's own height, and the phone lifts the field
-// above it.
-async function refused(page, aamio, words, keyboard = 0) {
-  if (keyboard) await page.evaluate((taken) => {
-    const height = innerHeight - taken;
-    Object.defineProperty(window, 'visualViewport', { value: { offsetTop: 0, height } });
-    const field = document.querySelector('#talk-text');
-    field.focus();
-    scrollBy({ top: field.getBoundingClientRect().bottom + 12 - height, behavior: 'instant' });
-  }, keyboard);
+async function refused(page, aamio, words, keyboard) {
+  if (keyboard) await keyboardUp(page, ...keyboard);
   const lines = await page.locator('#talk-log .is-mine').count();
   const sent = () => aamio.log.filter((entry) => entry !== 'open').length;
   const before = sent();
@@ -274,8 +289,7 @@ async function refused(page, aamio, words, keyboard = 0) {
   assert.equal(await page.inputValue('#talk-text'), words, 'the words wait in the field');
   assert.equal(await page.locator('#talk-log .is-mine').count(), lines, 'no line looks sent');
   assert.equal(sent(), before, 'nothing is sent');
-  await inView(page, ['#talk-text', '#talk-out']);
-  if (keyboard) await page.waitForFunction((taken) => document.querySelector('#talk-out').getBoundingClientRect().bottom <= innerHeight - taken, keyboard, { timeout: 2500 });
+  await (keyboard ? aboveKeyboard(page, ['#talk-text', '#talk-out'], `closed, ${JSON.stringify(keyboard)}`) : inView(page, ['#talk-text', '#talk-out']));
 }
 
 const played = async (page) => {
@@ -1134,6 +1148,18 @@ const scenarios = {
     const { code } = await flow.ask('In the open?', false);
     await reads(a, `Reply ${code} YES or ${code} NO within 120 seconds.`);
     assert.equal(await answerButtons(a).count(), 0);
+    // Above a keyboard there is no room for all of the box. The buttons and the field are what has to be seen.
+    for (const [taken, how] of [[275, {}], [315, { lifted: 40, safari: false }]]) {
+      await keyboardUp(a, taken, how);
+      await flow.ask('Above the keyboard?');
+      await a.waitForFunction(() => document.querySelector('#talk-log > :last-child .try-talk-words').textContent === 'Above the keyboard?');
+      await pause(700);
+      await aboveKeyboard(a, ['#talk-log > :last-child .try-question', '#talk-text'], `a question, ${JSON.stringify(how)}`);
+      const [row, head] = await a.evaluate(() => [document.querySelector('#talk-log > :last-child .try-question').getBoundingClientRect().top, document.querySelector('.site-header').getBoundingClientRect().bottom]);
+      assert.ok(row >= head, `a question, ${JSON.stringify(how)}: its buttons at ${row} are behind the header, ${head}`);
+      await a.evaluate(() => document.querySelector('#talk-log > :last-child').remove());
+    }
+    await keyboardUp(a, 0);
     // A long question is all there, with the buttons in sight below it. Then the time to answer ends, for this one while
     // someone looks at it, and for the next while the answer is on its way.
     const long = 'One more thing. '.repeat(160) + 'Still there?';
@@ -1784,13 +1810,67 @@ const scenarios = {
     await reads(a, 'First');
     await says(a, 'Hello');
     await reads(b, 'Hello');
+    const lifts = [{ lifted: 150 }, {}, { lifted: 150, safari: false }, { lifted: 250 }]; // The first line makes the box taller.
+    // What comes while someone writes leaves the field where it can be seen, from the first moment. Safari before 27 does not
+    // hold the page in place by itself.
+    await b.emulateMedia({ reducedMotion: 'no-preference' });
+    await b.evaluate(() => {
+      document.documentElement.style.overflowAnchor = 'none';
+      const field = document.querySelector('#talk-text');
+      const look = () => {
+        window.lowest = Math.max(window.lowest, field.getBoundingClientRect().bottom - (window.above?.bottom ?? innerHeight));
+        requestAnimationFrame(look);
+      };
+      look();
+    });
+    for (const how of lifts) {
+      await keyboardUp(b, 250, how);
+      await b.evaluate(() => { window.lowest = -1000; });
+      const words = `Are you writing? ${lifts.indexOf(how)}`;
+      await says(a, words);
+      await reads(b, words);
+      await aboveKeyboard(b, ['#talk-text', '#talk-log > *'], `a new line, ${JSON.stringify(how)}`);
+      assert.ok(await b.evaluate(() => window.lowest) <= 0, `a new line, ${JSON.stringify(how)}: the field was never behind the keyboard`);
+      await pause(700);
+      assert.equal(await b.evaluate(() => Math.round(above.bottom - document.querySelector('#talk-write').getBoundingClientRect().bottom)), 12,
+        `a new line, ${JSON.stringify(how)}: the field stands right above the keyboard`);
+    }
+    await b.emulateMedia({ reducedMotion: 'reduce' });
     const old = await a.textContent('#recv-w');
     await a.click('#mode-custom');
     await a.click('#recv-open');
     await a.click('#recv-confirm-yes');
     await a.waitForFunction((w) => document.querySelector('#recv-w').textContent !== w, old);
-    await refused(b, aamio, 'Second', 250);
-    await b.locator('.is-theirs .try-react').click();
+    for (const how of lifts) {
+      await refused(b, aamio, 'Second', [250, how]);
+      // Safari drops the first wishes to scroll. The field has the focus all the time.
+      await b.evaluate(() => {
+        const real = window.scrollTo;
+        window.lost = 0;
+        window.scrollTo = () => { window.lost++; };
+        setTimeout(() => { window.scrollTo = real; }, 900);
+      });
+      await refused(b, aamio, 'Second', [250, how]);
+      assert.ok(await b.evaluate(() => window.lost) > 0, 'a wish was dropped');
+      // The emoji open right above their button, also where what stays put on the screen is counted from another top.
+      await keyboardUp(late, 250, how);
+      await late.evaluate((other) => { document.body.style.transform = other ? 'translateY(0)' : ''; }, how.safari !== false);
+      await late.click('#talk-emoji');
+      await aboveKeyboard(late, ['#talk-emojis', '#talk-emoji'], `emoji, ${JSON.stringify(how)}`);
+      assert.equal(await late.evaluate(() => Math.round(document.querySelector('#talk-emoji').getBoundingClientRect().top - document.querySelector('#talk-emojis').getBoundingClientRect().bottom)), 6);
+      await late.keyboard.press('Escape');
+      await late.evaluate(() => { document.body.style.transform = ''; });
+    }
+    await refused(b, aamio, 'Second', [250, { lifted: 150, safari: false, half: true }]);
+    // Send without any words says so where it can be read.
+    await b.fill('#talk-text', '');
+    await keyboardUp(b, 250, { lifted: 150 });
+    await b.click('#talk-send');
+    await b.waitForSelector('#talk-out:text-is("Write a message first.")');
+    await aboveKeyboard(b, ['#talk-text', '#talk-out'], 'an empty field');
+    await b.fill('#talk-text', 'Second');
+    await keyboardUp(b, 250);
+    await b.locator('.is-theirs .try-react').last().click();
     await b.locator('#talk-emojis button', { hasText: '👍' }).click();
     await b.waitForSelector('#talk-out.is-bad:has-text("Could not send your reaction. Their inbox is closed")');
     // The first words to a card whose inbox closed while the card was on the screen.
@@ -2346,7 +2426,7 @@ const scenarios = {
         await pause(700);
       }
       await page.emulateMedia({ reducedMotion: 'reduce' });
-      for (const hand of ['touchmove', 'pointerdown', 'the other way', 'writing']) {
+      for (const hand of ['touchmove', 'pointerdown', 'input', 'the other way', 'writing']) {
         await on(700);
         const place = await page.evaluate((name) => {
           if (name === 'the other way') scrollBy(0, -200);
