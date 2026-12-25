@@ -416,6 +416,49 @@ async function attach(page, file, action = 'Choose file') {
   await page.waitForSelector('#talk-file-draft:visible');
 }
 
+// A workflow that asks the holder of a contact card for a yes or a no, as the aamio node for n8n does it, with the page's
+// own client: the answer has an inbox of its own, open to the one who is asked. It counts when that key signed it, it came
+// sealed and it says this question's code and then yes or no. The first such answer decides, and the inbox is closed.
+async function workflow(browser, aamio, link) {
+  const page = await device(browser, aamio, 'computer', '');
+  await page.evaluate(async (fragment) => {
+    const { Aamio, Keys, hashPrefix, verify } = await import('aamio');
+    const { readContactFragment } = await import('/assets/try-aamio-earshot.js');
+    const client = new Aamio({ keys: new Keys(crypto.getRandomValues(new Uint8Array(32))) });
+    const { key, address } = readContactFragment(fragment, verify, client.keys.public);
+    const asked = new Map();
+    window.ask = async (words, sealed) => {
+      const inbox = await client.open({ ttl: 180, allow: [key] });
+      const code = inbox.w.slice(0, 6).toUpperCase();
+      const until = Math.floor(Date.now() / 1000) + 120;
+      asked.set(inbox.w, { inbox, code });
+      await client.send(address, { text: `${words}\n\nReply ${code} YES or ${code} NO within 120 seconds.`,
+        reply_to: inbox.w, reply_to_expires_at: until, from: hashPrefix(client.keys.public) }, { encryptTo: sealed ? key : null });
+      return { w: inbox.w, code };
+    };
+    window.answers = async (w) => {
+      const { inbox, code } = asked.get(w);
+      const { messages } = await client.read(inbox, { wait: 1 });
+      const valid = messages.filter(({ from, verified, encrypted, json }) => from === key && verified && encrypted &&
+        json.text.trim().toUpperCase().startsWith(code + ' ')).map(({ json }) => json.text.trim().slice(code.length + 1)).filter((value) => /^(yes|no)$/i.test(value));
+      return [valid[0] ?? null, messages.length];
+    };
+  }, new URL(link).hash);
+  return { page, ask: (words, sealed = true) => page.evaluate(([text, on]) => window.ask(text, on), [words, sealed]),
+    answers: (w) => page.evaluate((at) => window.answers(at), w) };
+}
+const answerButtons = (page) => page.locator('#talk-log .try-question button:visible');
+// The newest line has its buttons inside the box and on the screen. A line taller than the box shows its end.
+const buttonsShow = (page, box = '#talk-log') => page.waitForFunction((id) => {
+  const log = document.querySelector(id);
+  const row = log.querySelector(':scope > :last-child .try-question')?.getBoundingClientRect();
+  const frame = log.getBoundingClientRect();
+  return row?.height > 0 && row.top >= Math.max(frame.top, document.querySelector('.site-header').getBoundingClientRect().bottom) && row.bottom <= Math.min(frame.bottom, innerHeight);
+}, box);
+const questionSays = (page, words) => page.waitForFunction((text) => [...document.querySelectorAll('#talk-log .try-file-status')].pop()?.innerText.startsWith(text), words);
+// The buttons take no press in their first half second and a little more: it was meant for what stood there before.
+const readQuestion = () => pause(700);
+
 const myLabel = page => page.textContent('#talk-name .try-person');
 const scenarios = {
   async people(browser) {
@@ -995,6 +1038,126 @@ const scenarios = {
 
   // The start: one shows the contact card, the other opens its link, compares the key and writes. Everything is sealed,
   // the first message too, and the conversation takes the card's place.
+  // A workflow asks for a yes or a no. Two buttons stand where the typed answer was explained, on the screen by themselves,
+  // and one press sends what the workflow waits for to the address of that question.
+  async question(browser) {
+    const aamio = world();
+    const { a, link } = await cardShown(browser, aamio, 'small');
+    const flow = await workflow(browser, aamio, link);
+    // A press in the same moment as the question arrives was not an answer to it.
+    await a.evaluate(() => new MutationObserver((_, watch) => {
+      const button = document.querySelector('#talk .try-question button');
+      if (!button) return;
+      watch.disconnect();
+      button.click();
+      window.pressedTooSoon = true;
+    }).observe(document.getElementById('talk-log'), { childList: true, subtree: true }));
+    const words = 'We are four tripods short. Should we check the second warehouse?';
+    const first = await flow.ask(words);
+    await reads(a, words);
+    assert.ok(await a.evaluate(() => window.pressedTooSoon));
+    assert.deepEqual(await answerButtons(a).allTextContents(), ['Yes', 'No']);
+    assert.match(await a.textContent('.try-question .try-left'), /^[12]:\d\d left$/);
+    assert.doesNotMatch(await a.innerText('#talk-log'), /Reply|Answer/, 'nothing says how to type the answer');
+    assert.equal(await a.getByRole('group', { name: words }).count(), 1, 'the buttons say what they answer');
+    for (const button of await answerButtons(a).all()) assert.ok((await button.boundingBox()).height >= 44, 'a finger hits it');
+    assert.deepEqual(await flow.answers(first.w), [null, 0]);
+    await readQuestion();
+    await answerButtons(a).first().focus();
+    await a.keyboard.press('Enter');
+    await questionSays(a, 'You answered Yes.');
+    assert.equal(await answerButtons(a).count(), 0);
+    assert.equal(await a.evaluate(() => document.activeElement.className), 'try-file-status', 'the keyboard keeps its place');
+    assert.deepEqual(await flow.answers(first.w), ['YES', 1]);
+    assert.doesNotMatch(await a.innerText('#talk-log'), /Sent as/, 'Auto leaves the code out');
+    // The next question from the same workflow has an address and an answer of its own.
+    const second = await flow.ask('Order four new ones?');
+    await reads(a, 'Order four new ones?');
+    await readQuestion();
+    await answerButtons(a).nth(1).click();
+    await questionSays(a, 'You answered No.');
+    assert.deepEqual([await flow.answers(first.w), await flow.answers(second.w)], [['YES', 1], ['NO', 1]]);
+    // Sent in the open it is an ordinary message, and the words say how to type the answer.
+    const { code } = await flow.ask('In the open?', false);
+    await reads(a, `Reply ${code} YES or ${code} NO within 120 seconds.`);
+    assert.equal(await answerButtons(a).count(), 0);
+    // A long question is all there, with the buttons in sight below it. Then the time to answer ends, for this one while
+    // someone looks at it, and for the next while the answer is on its way.
+    const long = 'One more thing. '.repeat(160) + 'Still there?';
+    await flow.ask(long);
+    await a.waitForFunction((text) => document.querySelector('#talk-log > :last-child .try-talk-words').textContent === text, long);
+    await buttonsShow(a);
+    const late = await flow.ask('In time?');
+    await reads(a, 'In time?');
+    await a.route('https://aamio.at/' + late.w, async (route) => {
+      if (route.request().method() === 'POST') await a.evaluate(() => { const real = Date.now; Date.now = () => real() + 130000; });
+      return route.fallback();
+    });
+    await readQuestion();
+    await answerButtons(a).last().click();
+    await questionSays(a, 'The time is over. Your answer was not confirmed.');
+    await a.waitForFunction(() => [...document.querySelectorAll('#talk-log .try-file-status')].at(-2).textContent === 'The time to answer is over.');
+    assert.equal(await answerButtons(a).count(), 0);
+    await a.click('#mode-custom');
+    assert.match(await a.innerText('#talk-log'), new RegExp(`Sent as ${first.code} YES\\.[^]*Sent as ${second.code} NO\\.`));
+    return [a, flow.page];
+  },
+
+  // The answer goes to who asked, also while the visitor writes to someone else. When it cannot be confirmed it may have
+  // arrived, so only the same answer can be sent again, and a workflow that has its answer has closed the question.
+  async questionKept(browser) {
+    const aamio = world();
+    const { a, link } = await cardShown(browser, aamio, 'computer');
+    const b = await device(browser, aamio, 'phone', new URL(link).hash);
+    await b.click('#start-write');
+    await says(b, 'Hello from the shop');
+    await reads(a, 'Hello from the shop');
+    await a.click('#mode-custom');
+    await a.fill('#talk-text', 'A draft for the shop');
+    const flow = await workflow(browser, aamio, link);
+    const { w } = await flow.ask('Check the second warehouse?');
+    await reads(a, 'Check the second warehouse?');
+    assert.deepEqual(await a.locator('#talk-log > :last-child button:visible').allTextContents(), ['Yes', 'No'], 'no other way to answer');
+    await a.route('https://aamio.at/' + w, async (route) => {
+      const request = route.request();
+      if (request.method() !== 'POST') return route.fallback();
+      aamio.put(w, request.postData(), request.headers());
+      return route.abort();
+    });
+    await readQuestion();
+    await answerButtons(a).nth(1).click();
+    await questionSays(a, 'Could not confirm your answer. It may have arrived');
+    assert.deepEqual(await answerButtons(a).allTextContents(), ['Send No again']);
+    assert.deepEqual(await flow.answers(w), ['NO', 1]);
+    await a.unroute('https://aamio.at/' + w);
+    aamio.inboxes.delete(w);
+    await answerButtons(a).click();
+    await questionSays(a, 'This question is closed. Your answer was not confirmed.');
+    assert.equal(await answerButtons(a).count(), 0);
+    assert.equal(await a.inputValue('#talk-text'), 'A draft for the shop');
+    assert.ok((await a.getAttribute('#talk-send', 'aria-label')).startsWith('Send to ' + await myLabel(b)), 'the field still writes to the shop');
+    assert.equal(await b.locator('#talk-log .is-theirs').count(), 0, 'nobody else gets the answer');
+    return [a, b, flow.page];
+  },
+
+  // A phone held sideways has a low box, and with large text the question fills more than all of it. The buttons are in
+  // sight all the same, also the second time.
+  async practiceLow(browser) {
+    const aamio = world();
+    const page = await device(browser, aamio, 'side', '');
+    await page.addStyleTag({ content: '#practice-log .try-talk-words { font-size: 2em; }' });
+    await page.click('#start-solo summary');
+    await page.click('#start-answer');
+    await buttonsShow(page, '#practice-log');
+    await readQuestion();
+    await page.click('#practice .try-question button');
+    await page.click('#practice-again');
+    await buttonsShow(page, '#practice-log');
+    assert.ok(await page.evaluate(() => { const log = document.getElementById('practice-log'); return log.scrollHeight > log.clientHeight; }), 'the box is too low for all of it');
+    assert.deepEqual(aamio.log, []);
+    return [page];
+  },
+
   async start(browser, shower = 'computer', scanner = 'phone') {
     const aamio = world();
     const { a, link, key } = await cardShown(browser, aamio, shower);

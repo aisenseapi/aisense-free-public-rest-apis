@@ -38,6 +38,7 @@ import { makeTalk, partyOf, sameParty, nextPeer, draftId, wordsOf, HEARD_TITLE }
 import { makePeople } from "./try-aamio-people.js?v=20261223b";
 import { makeAttachments } from "./try-aamio-attachments.js?v=20261225a";
 import { mountEmoji } from "./try-aamio-emoji.js?v=20261222b";
+import { questionOf, mountQuestion } from "./try-aamio-question.js?v=20261225b";
 import { openCamera } from "./try-aamio-camera.js?v=20261223b";
 import { initDesk, draw as drawCode } from "./try-aamio-desk.js?v=20261225a";
 import { mountPoke, parsePartner } from "./try-aamio-poke.js?v=20261225a";
@@ -932,7 +933,7 @@ function readyToWrite(box) {
 }
 
 // A line from someone else goes into the conversation, and the conversation into sight.
-function heardLine({ who, text, how, at, party = null, post = null, id, attachment = false }) {
+function heardLine({ who, text, how, at, party = null, post = null, id, attachment = false, question = null }) {
   // Someone who alone has this inbox's address is who writes to it, also from an address or a key not seen before.
   // Agents often answer from an inbox of their own for the conversation.
   const alone = peer && !peer.key && mine?.given.size === 1 && mine.given.has(draftId(peer));
@@ -942,6 +943,11 @@ function heardLine({ who, text, how, at, party = null, post = null, id, attachme
   line.party = party;
   if (party?.sealed && !party.post) line.classList.add("is-private");
   emoji.bind(line, party, id);
+  if (question) {
+    // The answer goes to whoever asked, and never by way of the field. So the line needs no button that leads there.
+    line.answer.remove();
+    mountQuestion({ ...question, line, settle: talk.settle, setWaiting, describe, answer: (reply) => sendControl(party, { text: reply }) });
+  }
   const same = Boolean(peer) && chosen !== peer;
   if (chosen !== peer) talk.say("");
   const newcomer = people.received(party, chosen, peer);
@@ -1038,7 +1044,7 @@ async function deliver(to, text, wait, control = null) {
     said: `Delivered as message ${sent.seq}, signed as ${short(own)}, ${fmt(took)} in all. ${work}` };
 }
 
-// File and reaction frames always go to the key of their own line, even after a recipient change.
+// Answers to questions, file frames and reactions always go to the key of their own line, even after a recipient change.
 async function sendControl(party, body) {
   const to = body.reaction ? people.latest(party) : party;
   if (!party?.sealed || !to.sealed || !to.key || to.key !== party.key || !ADDRESS.test(to.w)) {
@@ -1317,9 +1323,10 @@ async function listenTo(session) {
         }
         continue;
       }
+      const question = questionOf(message, party);
       heardLine({ who: message.from ? short(message.from) : party ? `unsigned, ${short(party.w)}` : "unsigned",
-        text: message.error ? `(${message.error})` : textOf(message), how: howOf(message), at: message.at, party,
-        post: message.json?.post, id: message.json?.chat_id?.length === 26 ? message.json.chat_id : null });
+        text: message.error ? `(${message.error})` : question?.words ?? textOf(message), how: howOf(message), at: message.at, party,
+        post: message.json?.post, id: message.json?.chat_id?.length === 26 ? message.json.chat_id : null, question });
     }
   } catch (error) {
     if (session.stop.signal.aborted) return;
@@ -2892,7 +2899,7 @@ let pendingCard = null;
 function startStep(step) {
   if (step !== "card") cancelCard();
   if (step !== "audio") stopStartAudio();
-  for (const name of ["choose", "card", "camera", "audio", "review"]) {
+  for (const name of ["choose", "card", "camera", "audio", "review", "practice"]) {
     $("start-" + name).hidden = step !== name;
   }
   $("start-back").hidden = step === "choose";
@@ -3152,6 +3159,39 @@ $("start-link").addEventListener("click", exclusive(() => showCard({ share: true
 $("start-solo").addEventListener("toggle", () => {
   if ($("start-solo").open) bring($("start-solo"));
 });
+// Practice: a workflow that asks, with the box and the buttons a real question gets. It is played in this tab only, so no
+// inbox opens, no key signs and nothing is sent. What it gets has the names the aamio node for n8n gives its workflow.
+const PRACTICE_WORDS = "We are four tripods short. Should we check the second warehouse?";
+const PRACTICE_SECONDS = 120;
+const OUTCOMES = {
+  Yes: [{ status: "answered", reply: "YES", approved: true }, "The workflow goes on and checks the second warehouse."],
+  No: [{ status: "answered", reply: "NO", approved: false }, "The workflow stops there. The second warehouse is not checked."],
+  none: [{ status: "timeout", reply: null, approved: null }, "Silence never counts as a yes. The workflow stops, and the second warehouse is not checked."],
+};
+const practice = talkBox({ id: "practice", name: "Practice" });
+practice.element.hidden = false;
+practice.write(false, { whom: "with a stock workflow" });
+$("practice-result").before(practice.element);
+
+function practise() {
+  startStep("practice");
+  $("practice-result").hidden = true;
+  practice.clear();
+  const line = practice.add({ who: "Stock workflow", text: PRACTICE_WORDS, how: "practice" });
+  mountQuestion({ line, words: PRACTICE_WORDS, until: Math.floor(Date.now() / 1000) + PRACTICE_SECONDS,
+    settle: practice.settle, setWaiting, describe, answer: async () => {},
+    ended: (choice = "none") => {
+      const [got, next] = OUTCOMES[choice];
+      $("practice-got").replaceChildren(...Object.entries(got).flatMap(([name, value]) =>
+        [["dt", name], ["dd", String(value)]].map(([tag, textContent]) => Object.assign(document.createElement(tag), { textContent }))));
+      $("practice-next").textContent = next;
+      $("practice-result").hidden = false;
+      if (near($("start-practice"))) bring($("start-practice"));
+    } });
+  bring($("start-practice"));
+}
+$("start-answer").addEventListener("click", practise);
+$("practice-again").addEventListener("click", practise);
 $("start-ask").addEventListener("click", () => go("ask-a-model"));
 $("start-trip").addEventListener("click", () => go("round-trip"));
 $("start-confirm-yes").addEventListener("click", exclusive(() => showCard({ ...pendingCard, renew: true }), startFailed));

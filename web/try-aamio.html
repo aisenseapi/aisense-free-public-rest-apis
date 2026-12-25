@@ -467,6 +467,13 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
 .try-file-consent { display: flex; gap: 8px; align-items: baseline; margin-top: 8px; }
 .try-aamio .try-file-consent input[type=checkbox] { width: auto; flex-shrink: 0; }
 .try-file-status { font-size: 14px; margin-top: 6px; }
+.try-file-status:empty { margin: 0; }
+/* A question from a workflow: two equal buttons and the time that is left. */
+.try-question { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.try-talk-log .try-question .try-small-button { min-width: 72px; min-height: 44px; margin: 0; border-color: var(--blue); color: var(--blue); font-size: 16px; font-weight: 700; }
+.try-talk-log .try-question .try-small-button:hover { background: var(--current-bg); }
+#practice-result { margin-top: 26px; }
+#practice-next { margin: 14px 0 8px; }
 .try-talk-log:has(> :not([hidden]) .try-file-accept) { max-height: min(62vh, 420px); }
 .try-talk-log > :has(.try-file-accept) { max-width: 100%; }
 .try-talk-log .try-file-actions .try-small-button { margin: 0; min-height: 40px; }
@@ -549,8 +556,9 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
     <p class="try-start-other"><button type="button" id="start-link" data-exclusive>Share a link</button><button type="button" id="start-sound">Connect by sound</button></p>
     <details id="start-solo">
       <summary>Try it on your own</summary>
-      <p class="try-hint">Ask an AI model a question or follow test messages to an inbox and back. Both open in Custom. You choose when to send.</p>
+      <p class="try-hint">Answer a practice question from a workflow, ask an AI model, or follow test messages to an inbox and back. The last two open in Custom. You choose when to send.</p>
       <div class="try-controls">
+        <button type="button" class="try-small-button" id="start-answer" data-exclusive>Answer a workflow</button>
         <button type="button" class="try-small-button" id="start-ask" data-exclusive>Ask a model</button>
         <button type="button" class="try-small-button" id="start-trip" data-exclusive>Explore a round trip</button>
       </div>
@@ -606,6 +614,17 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
     <p>Check that the other screen shows this key. A valid signature does not tell you who owns it.</p>
     <code class="try-address try-key" id="start-owner" dir="ltr"></code>
     <div class="try-controls"><button type="button" class="button button-primary" id="start-write" data-exclusive>I checked the key. Write privately</button></div>
+  </div>
+  <div id="start-practice" hidden>
+    <h2>Practice: a workflow asks you</h2>
+    <p>A shop is four tripods short, so its stock workflow stops and asks you. This is practice: it stays in this tab, uses no inbox or key, and sends nothing.</p>
+    <div id="practice-result" hidden>
+      <h3>What the workflow gets</h3>
+      <div class="try-snippet"><dl id="practice-got"></dl></div>
+      <p id="practice-next" role="status"></p>
+      <p class="try-hint">In real use the question comes sealed to your key. Your answer is signed and sealed too, and the workflow checks the signature before it goes on.</p>
+      <div class="try-controls"><button type="button" class="try-small-button" id="practice-again">Ask me again</button></div>
+    </div>
   </div>
   <p class="try-note" id="start-out" role="status"></p>
   <div data-talk="start"></div>
@@ -1117,7 +1136,7 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
 <div class="try-notices" id="try-notices" aria-live="polite"></div>
 <footer class="site-footer"><div class="inner"><nav aria-label="Footer"><ul><li><a href="/free-public-apis">Free public REST APIs</a></li><li><a href="/free-public-mcp-server">Free MCP server</a></li><li><a href="/custom-apis">Custom APIs</a></li><li><a href="/ai-sense-posts">Posts</a></li><li><a href="/about">About</a></li><li><a href="/contact-us">Contact us</a></li><li><a href="/terms">Terms of Service</a></li><li><a href="/privacy">Privacy</a></li></ul></nav><address><strong>AI SENSE AS</strong><br>Postboks 1202 Vika<br>0110 Oslo<br>Norway</address><p>Free public tools and custom technology. Copyright 2026 AI SENSE AS</p></div></footer>
 
-<script type="module" src="/assets/try-aamio.js?v=20261225a"></script>
+<script type="module" src="/assets/try-aamio.js?v=20261225b"></script>
 <script>
   // If the module never ran, say so instead of leaving "Loading" on screen.
   setTimeout(function () {

@@ -265,9 +265,9 @@ async function run(browser, width) {
   const calls = [];
   const track = (request) => { if (['fetch', 'xhr'].includes(request.resourceType())) calls.push(request.method()); };
   page.on('request', track);
-  assert.ok(await page.isHidden('#start-ask') && await page.isHidden('#start-trip'));
+  assert.ok(await page.isHidden('#start-answer') && await page.isHidden('#start-ask') && await page.isHidden('#start-trip'));
   await page.click('#start-solo summary');
-  await inSight(page, '#start-solo summary', '#start-ask', '#start-trip');
+  await inSight(page, '#start-solo summary', '#start-answer', '#start-ask', '#start-trip');
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'one-device choices fit');
   for (const [shortcut, hash, action, tab] of [
     ['#start-ask', 'ask-a-model', '#ask-send', '#tab-ask-a-model'],
@@ -282,9 +282,39 @@ async function run(browser, width) {
     await page.waitForSelector('#start-solo[open]:visible');
     assert.equal(await page.getAttribute('#mode-auto', 'aria-pressed'), 'true');
   }
+  // Practice: a workflow asks, and what each answer gives it stands below. All of it is in sight where the visitor is.
+  await page.click('#start-answer');
+  const choices = page.locator('#practice .try-question button:visible');
+  const gets = async (status, reply, approved, says) => {
+    await page.waitForSelector('#practice-result:visible');
+    assert.deepEqual(await page.locator('#practice-got dd').allTextContents(), [status, reply, approved]);
+    assert.match(await page.textContent('#practice-next'), says);
+    assert.equal(await choices.count(), 0);
+    // On the smallest screen the question has gone up to make room for what the answer gave.
+    await inSight(page, ...(width === 320 ? [] : ['#practice']), '#practice-got', '#practice-next', '#practice-again');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the practice fits');
+  };
+  for (const [choice, ...outcome] of [
+    ['Yes', 'answered', 'YES', 'true', /goes on and checks/],
+    ['No', 'answered', 'NO', 'false', /second warehouse is not checked/],
+    [null, 'timeout', 'null', 'null', /^Silence never counts as a yes\./],
+  ]) {
+    await inSight(page, '#start-practice h2', '#practice .try-question');
+    assert.ok(await page.isHidden('#practice-result'));
+    assert.deepEqual(await choices.allTextContents(), ['Yes', 'No']);
+    if (choice) {
+      await page.waitForTimeout(700);
+      await choices.getByText(choice, { exact: true }).click();
+    } else await page.evaluate(() => { const real = Date.now; Date.now = () => real() + 121000; setTimeout(() => { Date.now = real; }, 1500); });
+    await gets(...outcome);
+    if (choice) await page.click('#practice-again');
+  }
+  await page.click('#start-back');
+  await page.waitForSelector('#start-solo[open]:visible');
+  assert.equal(page.url(), origin + '/try-aamio#start');
   await page.click('#start-solo summary');
   page.off('request', track);
-  assert.deepEqual(calls, [], 'opening the options sends nothing');
+  assert.deepEqual(calls, [], 'opening the options and the practice sends nothing');
   // Custom opens Messages. The tabs stay below the site header, and the heading of Messages below them.
   await page.click('#mode-custom');
   await page.locator('#another-device #recv-open').waitFor({ state: 'visible' });
