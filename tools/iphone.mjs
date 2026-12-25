@@ -50,12 +50,47 @@ export async function turnOn(phone, version) {
   return found.udid;
 }
 
+// Work in the page. give hands it a script, and patience says how many times longer than usual to wait. run runs a function
+// there and has its answer, and until asks again until the answer is yes.
+export function inPage(give, patience = () => 3) {
+  const run = async (fn, ...args) => {
+    const got = await give(`const done = arguments[arguments.length - 1];
+    (async () => (${fn})(...[...arguments].slice(0, -1)))().then((value) => done({ value }), (error) => done({ error: String(error) }));`, args);
+    if (got.error) throw new Error(got.error);
+    return got.value;
+  };
+  const until = async (what, seconds, fn, ...args) => {
+    const most = seconds * patience();
+    for (const end = Date.now() + most * 1000; ;) {
+      const got = await run(fn, ...args);
+      if (got) return got;
+      if (Date.now() > end) throw new Error(`${what}: not within ${most} seconds`);
+      await pause(100);
+    }
+  };
+  return { run, until };
+}
+
+export async function openInSafari(device, where) {
+  for (let left = 3; ;) {
+    try {
+      return command("xcrun", "simctl", "openurl", device, where);
+    } catch (error) {
+      note("the phone did not open the address: " + error.message.slice(0, 200));
+      if (!--left) throw error;
+      await pause(10_000);
+    }
+  }
+}
+
 // The phone's window on the Mac, without a frame around it.
 export async function show(device) {
   try {
     command("pgrep", "-x", "Simulator");
   } catch {
     command("defaults", "write", "com.apple.iphonesimulator", "ShowChrome", "-bool", "false");
+    // The phone's own keyboard, and not the Mac's.
+    command("defaults", "write", "com.apple.iphonesimulator", "ConnectHardwareKeyboard", "-bool", "false");
     command("open", "-a", "Simulator", "--args", "-CurrentDeviceUDID", device);
     await pause(15_000);
     await settle(60);
@@ -67,6 +102,7 @@ export async function show(device) {
 const simulator = (what) => command("osascript", "-e", `tell application "System Events" to tell process "Simulator" to ${what}`);
 export const rotate = (side) => simulator(`click menu item "Rotate ${side ? "Left" : "Right"}" of menu 1 of menu bar item "Device" of menu bar 1`);
 export const rotateByKey = (side) => simulator(`key code ${side ? 123 : 124} using command down`);
+export const keyboardByMenu = () => simulator('click menu item "Toggle Software Keyboard" of menu 1 of menu item "Keyboard" of menu 1 of menu bar item "I/O" of menu bar 1');
 // Xcode 27 has no Simulator, and a command that turns the phone instead. It must not take ten minutes to say no.
 export const hasSimulator = () => existsSync(command("xcode-select", "-p").trim() + "/Applications/Simulator.app");
 export const rotateByCommand = (side, device) => execFileSync("xcrun", ["devicectl", "device", "orientation", "set", "--device", device, side ? "landscapeLeft" : "portrait"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 120_000 });

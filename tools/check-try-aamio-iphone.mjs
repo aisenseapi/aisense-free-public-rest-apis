@@ -15,30 +15,19 @@
 // Xcode 27 has no Simulator, and Safari's driver finds no phone with it. There the page does the work itself, one script
 // at a time from tools/serve-web.mjs, so PAGE has to come from that server. Safari has no camera then, and every camera is
 // a drawn one.
+//
+// ONLY=picture looks at the camera's place alone, and ONLY=talk at questions, the practice and closed inboxes.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { setTimeout as pause } from "node:timers/promises";
-import { contactFragment, makeDevicePacket } from "../web/assets/try-aamio-earshot.js";
-import { command, finish, folderOf, hasSimulator, light, note, picture as photograph, rotate, rotateByCommand, rotateByKey, show, step, turnOn } from "./iphone.mjs";
+import { finish, folderOf, hasSimulator, inPage as workIn, light, note, openInSafari, picture as photograph, rotate, rotateByCommand, rotateByKey, show, step, turnOn } from "./iphone.mjs";
+import { card, keys, talks } from "./iphone-talks.mjs";
 
 const PAGE = process.env.PAGE || "https://aisense.no/try-aamio";
 const [phone, version, pictures = "pictures"] = process.argv.slice(2);
 const folder = folderOf(pictures, phone);
-
-// A card like the one the page shows, from keys that are made here and forgotten.
-const web = new URL("../web/", import.meta.url);
-const file = (name) => readFileSync(new URL(name, web), "utf8");
-const imports = JSON.parse(file("try-aamio.html").match(/<script type="importmap">([\s\S]*?)<\/script>/)[1]).imports;
-const sdk = file(imports.aamio.slice(1)).replace('"tweetnacl"', JSON.stringify(new URL(imports.tweetnacl.slice(1), web).href));
-const { Keys } = await import("data:text/javascript;base64," + Buffer.from(sdk).toString("base64"));
-const keys = new Keys(new Uint8Array(randomBytes(32)));
-const card = () => {
-  const now = Math.floor(Date.now() / 1000);
-  return "https://aisense.no/try-aamio" + contactFragment(makeDevicePacket(keys, "abcdefghijklmnopqrst", now + 600, now));
-};
 
 let driver = process.env.DRIVER;
 let own = null;
@@ -73,17 +62,6 @@ const go = async (method, path, body) => (byPage ? inPage[`${method} ${path}`]?.
 // What a driver does, for the page that does the work itself. Each page has a number of its own.
 let number = 0;
 let address = "";
-async function openInSafari(where) {
-  for (let left = 3; ;) {
-    try {
-      return command("xcrun", "simctl", "openurl", device, where);
-    } catch (error) {
-      note("the phone did not open the address: " + error.message.slice(0, 200));
-      if (!--left) throw error;
-      await pause(10_000);
-    }
-  }
-}
 const give = (script, args = [], seconds = 120) => ask("POST", `/drive/do?page=${number}&seconds=${seconds}`, { script, args });
 const inPage = {
   "POST /execute/async": ({ script, args }) => give(script, args),
@@ -93,32 +71,17 @@ const inPage = {
     address = page;
     if (page === "about:blank") return; // The next address is loaded anew.
     if (same) return void await give("location.hash = arguments[0]; arguments[1]();", [hash]);
-    const next = `${page}?drive=${Date.now()}${hash && "#" + hash}`;
+    const next = `${page}${page.includes("?") ? "&" : "?"}drive=${Date.now()}${hash && "#" + hash}`;
     // A page that is gone says so at once. One that goes to the next address never answers.
     const gone = !number || await Promise.race([give("location.replace(arguments[0]);", [next]).catch(() => true), pause(2000)]);
-    if (gone) await openInSafari(next);
+    if (gone) await openInSafari(device, next);
     number = new URL(next).searchParams.get("drive");
     await give("arguments[0]();", [], 180);
   },
 };
 
-// Runs a function in the page and waits for its answer.
-async function run(fn, ...args) {
-  const got = await go("POST", "/execute/async", { args, script: `const done = arguments[arguments.length - 1];
-    (async () => (${fn})(...[...arguments].slice(0, -1)))().then((value) => done({ value }), (error) => done({ error: String(error) }));` });
-  if (got.error) throw new Error(got.error);
-  return got.value;
-}
 // A simulated phone gets three times as long: the machine under it has no time to spare.
-async function until(what, seconds, fn, ...args) {
-  const most = seconds * (device ? 3 : 1);
-  for (const end = Date.now() + most * 1000; ;) {
-    const got = await run(fn, ...args);
-    if (got) return got;
-    if (Date.now() > end) throw new Error(`${what}: not within ${most} seconds`);
-    await pause(100);
-  }
-}
+const { run, until } = workIn((script, args) => go("POST", "/execute/async", { args, script }), () => (device ? 3 : 1));
 const press = (selector) => run((name) => document.querySelector(name).click(), selector);
 async function picture(name) {
   const png = `${folder}/${name}.png`;
@@ -287,9 +250,9 @@ const reading = async (more = 4) => {
   const from = await run(() => window.looks);
   await until("the camera is read", 40, (n) => window.looks > n, from + more);
 };
-async function visit(hash) {
+async function visit(hash, how = "") {
   await go("POST", "/url", { url: "about:blank" });
-  await go("POST", "/url", { url: PAGE + hash });
+  await go("POST", "/url", { url: PAGE + how + hash });
   await until("the page starts", 120, () => window.__tryAamioLoaded && document.getElementById("try-status").hidden);
   await run(watch);
 }
@@ -471,8 +434,8 @@ try {
     if (byPage) await run(draw, "", 2.5);
     return run(() => [navigator.userAgent.match(/Version\/[\d.]+/)?.[0], `${innerWidth}x${innerHeight}`, "safe: " + isSecureContext].join(", "));
   });
-  if (process.env.ONLY === "picture") {
-    await shows(trial);
+  if (process.env.ONLY) {
+    await (process.env.ONLY === "talk" ? talks({ trial, run, until, press, visit, onScreen, picture, turn, canTurn: () => turns }) : shows(trial));
     throw null;
   }
   for (const where of ["Custom", "Auto"]) {

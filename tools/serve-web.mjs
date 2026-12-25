@@ -8,6 +8,9 @@
 // ?drive=<number> on a page: the page asks this server what to do, does it and tells the answer. It is for a check on a
 // phone that Safari's own driver does not find. The check sends its script to /drive/do?page=<number>.
 //
+// ?aamio=here on a page: the page plays aamio.at itself, by the same rules, so messages, questions and answers are sealed,
+// signed and read as always, and nothing leaves the machine.
+//
 //   node tools/serve-web.mjs 8461
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -68,6 +71,50 @@ function tell() {
       say(`no camera after ${Date.now() - began} ms: ${error.name}: ${error.message}. Devices: ${devices}. Permission: ${permission}. The page has ${document.hasFocus() ? "" : "no "}focus and is ${document.visibilityState}`);
       throw error;
     }
+  };
+}
+
+// aamio.at in the page: inboxes with a gate, and a message to an address without one opens it. window.calls tells what was
+// asked for. Every other service says no.
+function here() {
+  const real = window.fetch;
+  const inboxes = new Map();
+  const calls = window.calls = [];
+  const now = () => Math.floor(Date.now() / 1000);
+  const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
+  window.fetch = async (input, init = {}) => {
+    const url = new URL(input.url ?? input, location.href);
+    if (url.origin === location.origin) return real(input, init);
+    if (url.origin !== "https://aamio.at") return json({ error: "not on this machine" }, 503);
+    const [, w, action, after] = url.pathname.split("/");
+    const method = (init.method || "GET").toUpperCase();
+    const headers = new Headers(init.headers);
+    const said = (name) => headers.get(name) ?? undefined;
+    if (method !== "GET" || action === "gate") calls.push(`${action === "gate" ? "gate" : method} ${w}`);
+    if (method === "PUT") {
+      const allow = said("x-allow")?.split(",") || [];
+      inboxes.set(w, []);
+      return json({ allow, expire_at: now() + Number(said("x-ttl")) }, 201);
+    }
+    if (method === "DELETE") {
+      inboxes.delete(w);
+      return json({ deleted: true });
+    }
+    if (action === "gate") return inboxes.has(w) ? json({}) : json({ error: "No thread" }, 404);
+    if (method === "POST") {
+      const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(init.body)));
+      if (!inboxes.has(w)) inboxes.set(w, []);
+      const inbox = inboxes.get(w);
+      inbox.push({ body: init.body, seq: inbox.length + 1, at: now(), from: said("x-key"), sig: said("x-sig"),
+        sha256: Array.from(digest, (one) => one.toString(16).padStart(2, "0")).join(""), met: { pow: 0 } });
+      return json({ seq: inbox.length, met: { pow: 0 } }, 201);
+    }
+    for (const end = Date.now() + 1200; Date.now() < end && inboxes.get(w)?.length <= Number(after);) {
+      if (init.signal?.aborted) throw new DOMException("stopped", "AbortError");
+      await new Promise((done) => setTimeout(done, 50));
+    }
+    const inbox = inboxes.get(w);
+    return inbox ? json({ exists: true, messages: inbox.slice(Number(after)), next: inbox.length }) : json({ error: "Thread has expired" }, 410);
   };
 }
 
@@ -146,7 +193,8 @@ createServer(async (request, response) => {
   }
   const file = root + (extname(path) ? path : path + ".html");
   const camera = url.searchParams.get("camera");
-  const scripts = [...(camera ? [patient] : []), ...(camera === "drawn" ? [drawn] : []), ...(camera ? [tell] : []), ...(url.searchParams.has("drive") ? [driven] : [])];
+  const scripts = [...(camera ? [patient] : []), ...(camera === "drawn" ? [drawn] : []), ...(camera ? [tell] : []),
+    ...(url.searchParams.get("aamio") === "here" ? [here] : []), ...(url.searchParams.has("drive") ? [driven] : [])];
   try {
     if (path.includes("..")) throw new Error("outside");
     let body = await readFile(file);

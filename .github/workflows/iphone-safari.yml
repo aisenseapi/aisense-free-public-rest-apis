@@ -12,6 +12,11 @@ permissions:
 concurrency:
   group: iphone-safari-${{ github.sha }}
 
+# What this round tries. talk: a question from a workflow, the practice, a closed inbox and the phone's own keyboard.
+# camera: both views with a camera.
+env:
+  ROUND: talk
+
 jobs:
   safari:
     name: ${{ matrix.check }}, ${{ matrix.phone }}, iOS ${{ matrix.ios }}
@@ -24,10 +29,11 @@ jobs:
           # The newest Safari. Its machines come with Xcode 27, where Safari's driver finds no phone, so the page does the
           # work itself. They are few and small: a job that has waited a quarter of an hour for one is called off.
           - { check: page, machine: xcode-27, ios: '27.2', phone: iPhone Air }
-          - { check: driver, machine: macos-26-intel, ios: '26.5', phone: iPhone SE (3rd generation) }
-          - { check: driver, machine: macos-26-intel, ios: '26.5', phone: iPhone Air }
           - { check: finger, machine: macos-26-intel, ios: '26.5', phone: iPhone SE (3rd generation) }
           - { check: finger, machine: macos-26-intel, ios: '26.5', phone: iPhone Air }
+          - { check: finger, machine: macos-15-intel, ios: '18.5', phone: iPhone SE (3rd generation), only: talk }
+          - { check: driver, machine: macos-26-intel, ios: '26.5', phone: iPhone SE (3rd generation) }
+          - { check: driver, machine: macos-26-intel, ios: '26.5', phone: iPhone Air }
           - { check: driver, machine: macos-15-intel, ios: '18.5', phone: iPhone SE (3rd generation) }
     env:
       PHONE: ${{ matrix.phone }}
@@ -50,13 +56,43 @@ jobs:
           for look in $(seq 60); do curl -sf -o /dev/null "$PAGE" && break; sleep 0.5; done
           curl -sf -o /dev/null "$PAGE" || { cat "$RUNNER_TEMP/server.txt"; exit 1; }
           ! curl -s -m 5 -o /dev/null https://aamio.at/
-          mkdir -p pictures/log outside/log
-      - name: The check
+          mkdir -p talks/log pictures/log outside/log
+      # The page plays aamio.at itself here, so what it writes, asks and answers is real and stays on this machine.
+      - name: Questions, the practice and closed inboxes
+        if: ${{ contains(env.ROUND, 'talk') }}
+        timeout-minutes: 70
+        env:
+          ONLY: talk
+        run: node "tools/check-try-aamio-$CHECK.mjs" "$PHONE" "$IOS" talks 2>&1 | tee talks/log/check.txt
+      # Xcode 27 has no Simulator to put a finger on. What is there instead, and can it be touched?
+      - name: What Device Hub shows
+        if: ${{ !cancelled() && matrix.check == 'page' && contains(env.ROUND, 'talk') }}
+        timeout-minutes: 12
+        continue-on-error: true
+        run: |
+          mkdir -p talks/hub
+          phone=$(xcrun simctl list devices booted | grep -oE '[0-9A-F-]{36}' | head -1)
+          { ls "$(xcode-select -p)/Applications" /Applications | head -60; xcrun simctl help; xcrun simctl help io; xcrun simctl help ui; xcrun devicectl device --help; } > talks/log/hub.txt 2>&1 || true
+          open "devices://device/open?id=$phone" || true
+          sleep 90
+          screencapture -x talks/hub/mac.png || true
+          osascript -e 'tell application "System Events" to get {name, position, size} of windows of (processes whose visible is true)' >> talks/log/hub.txt 2>&1 || true
+          sips -s format jpeg -Z 1800 talks/hub/mac.png --out talks/hub/mac.jpg && rm talks/hub/mac.png
+      - name: Pictures of those
+        if: ${{ !cancelled() && contains(env.ROUND, 'talk') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: talk, ${{ matrix.check }}, ${{ matrix.phone }}, iOS ${{ matrix.ios }}
+          path: talks
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: The camera
+        if: ${{ !cancelled() && contains(env.ROUND, 'camera') && !matrix.only }}
         timeout-minutes: 80
         run: node "tools/check-try-aamio-$CHECK.mjs" "$PHONE" "$IOS" pictures 2>&1 | tee pictures/log/check.txt
       # What a machine has sent is safe when it is lost later on.
-      - name: Pictures of the screen
-        if: always()
+      - name: Pictures of the camera
+        if: ${{ always() && contains(env.ROUND, 'camera') && !matrix.only }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.check }}, ${{ matrix.phone }}, iOS ${{ matrix.ios }}
@@ -65,14 +101,14 @@ jobs:
           if-no-files-found: ignore
       # Safari 27 shows a video only while it is inside the screen, so there the camera is started outside it as well.
       - name: The camera starts outside the screen
-        if: ${{ !cancelled() && matrix.check == 'page' }}
+        if: ${{ !cancelled() && contains(env.ROUND, 'camera') && matrix.check == 'page' }}
         timeout-minutes: 50
         env:
           ONLY: picture
           ROUNDS: 1
         run: node tools/check-try-aamio-iphone.mjs "$PHONE" "$IOS" outside 2>&1 | tee outside/log/check.txt
       - name: Pictures of that
-        if: ${{ always() && matrix.check == 'page' }}
+        if: ${{ always() && contains(env.ROUND, 'camera') && matrix.check == 'page' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: outside, ${{ matrix.phone }}, iOS ${{ matrix.ios }}
