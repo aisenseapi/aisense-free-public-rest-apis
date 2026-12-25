@@ -66,7 +66,7 @@ const proofVectors = JSON.parse(fs.readFileSync(path.join(__dirname, 'aamio-card
     'aamio-files': version(files, '"./aamio/aamio-files'),
   };
   const start = html.indexOf('<p>The modules come from this site');
-  const about = html.slice(start, html.indexOf('</p>', start)).replace(/<[^>]+>/g, '');
+  const about = html.slice(start, html.indexOf('</p>', start)).replace(/<span class="visually-hidden">[^<]*<\/span>|<[^>]+>/g, '');
   for (const [name, at] of Object.entries(loaded)) {
     assert.ok(at, `the page loads ${name} from a versioned folder`);
     assert.ok(about.includes(`${name} ${at} `), `About this page names ${name} ${at}`);
@@ -800,35 +800,46 @@ async function arrivals(browser) {
   console.log('OK: links into the page keep the tabs or the start in sight at ' + sizes.map((size) => size.join('x')).join(', '));
 }
 
-// An install link opens beside this tab. Followed in it, Firefox comes back with a new key and no inbox when one was open,
-// and the visitor may just have given that key away (measured 25 December 2026).
-async function installLinks(browser) {
+// A link that leads away opens beside this tab. Followed in it, Firefox comes back with a new key and no inbox when one was
+// open, and the visitor may just have given that key away (measured 25 December 2026).
+async function linksOut(browser) {
+  const install = 'https://aamio.at/install';
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
-  await context.route('**/*', (route) => route.request().url().startsWith('https://aamio.at/install')
+  await context.route('**/*', (route) => route.request().url().startsWith(install)
     ? route.fulfill({ contentType: 'text/html', body: '<title>Install aamio</title>' }) : serve(route));
   context.setDefaultTimeout(5000);
   const page = await context.newPage();
   await page.goto(origin + '/try-aamio#files');
   await page.waitForFunction(() => window.__tryAamioLoaded);
+  // Every link in the text, also one a later change adds. The menu and the footer work as on any page of the site.
+  const out = await page.locator('.try-aamio a[href]').evaluateAll((links) => links.filter((a) => a.origin + a.pathname !== location.origin + location.pathname)
+    .map((a) => ({ to: a.getAttribute('href'), beside: a.target === '_blank' && a.relList.contains('noopener'), said: a.textContent.endsWith(' (opens in a new tab)') })));
+  assert.ok(out.length);
+  assert.deepEqual(out.filter((a) => !a.beside || !a.said), [], 'links that leave this tab, or open a new one without saying so');
   const key = await page.textContent('#files-mine');
   assert.equal(key.length, 43);
-  for (const [view, place, to] of [['files', '#files', '#addons'], ['ask-a-model', '#ask-a-model', '#computer'], ['another-device', '#message-examples', ''], ['another-device', '.try-about', '']]) {
+  for (const [view, link, url] of [
+    ['files', `#files a[href="${install}#addons"]`, install + '#addons'],
+    ['ask-a-model', `#ask-a-model a[href="${install}#computer"]`, install + '#computer'],
+    ['another-device', `#message-examples a[href="${install}"]`, install],
+    ['another-device', `.try-about a[href="${install}"]`, install],
+    ['another-device', `#not-a-messaging-app a[href="${article}"]`, origin + article],
+  ]) {
     await page.click('#tab-' + view);
-    const link = page.locator(place + ' a[href="https://aamio.at/install' + to + '"]');
-    if (place === '#message-examples') {
+    if (link.startsWith('#message-examples')) {
       await page.click('#code-tabs [data-code=install]');
-      await inSight(page, '#code-tabs [data-code=install]', place + ' a[href="https://aamio.at/install"]');
+      await inSight(page, '#code-tabs [data-code=install]', link);
     }
-    const [opened] = await Promise.all([context.waitForEvent('page'), link.click()]);
+    const [opened] = await Promise.all([context.waitForEvent('page'), page.click(link)]);
     await opened.waitForLoadState();
-    assert.equal(opened.url(), 'https://aamio.at/install' + to);
+    assert.equal(opened.url(), url);
     assert.equal(await opened.evaluate(() => window.opener), null, 'the opened page cannot reach this one');
     await opened.close();
     assert.equal(page.url(), origin + '/try-aamio#' + view, 'the tab stays where it was');
     assert.equal(await page.textContent('#files-mine'), key, 'the tab keeps its key');
   }
   await context.close();
-  console.log('OK: four install links open beside the tab, which keeps its key');
+  console.log('OK: ' + out.length + ' links out of the page open beside the tab, which keeps its key');
 }
 
 (async () => {
@@ -836,7 +847,7 @@ async function installLinks(browser) {
     args: ['--autoplay-policy=no-user-gesture-required', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
   try {
     const widths = process.argv.slice(2).map(Number);
-    if (!widths.length || widths.includes(390)) await Promise.all([arrivals(browser), installLinks(browser)]);
+    if (!widths.length || widths.includes(390)) await Promise.all([arrivals(browser), linksOut(browser)]);
     for (const width of widths.length ? widths : [1280, 390, 320]) await run(browser, width);
   } finally {
     await browser.close();
