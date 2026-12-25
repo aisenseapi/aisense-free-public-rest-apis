@@ -56,7 +56,19 @@ export function wordsOf(post) {
 const element = (tag, className, props = {}) => Object.assign(document.createElement(tag), { className, ...props });
 const clock = (at) => new Date(at * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 
-export function makeTalk({ id, name, placeholder = "Write a message", onSend, canSendEmpty = () => false, exclusive, setText, setWaiting, describe }) {
+// What can be seen of the page, measured as getBoundingClientRect() measures. With a phone's keyboard up, Safari counts from
+// the top of what is seen, and other browsers from the top of the page behind the keyboard. There the page's own root lies as
+// far from what is seen as the browser says. Safari says so a moment late when a script has moved the page.
+export function seen() {
+  const view = window.visualViewport;
+  if (!view) return { left: 0, top: 0, width: innerWidth, height: innerHeight, bottom: innerHeight };
+  const root = document.documentElement.getBoundingClientRect();
+  const from = (page, start, offset) => (Math.abs(page + start - offset) < 1 ? offset : 0);
+  const top = from(view.pageTop, root.top, view.offsetTop);
+  return { left: from(view.pageLeft, root.left, view.offsetLeft), top, width: view.width, height: view.height, bottom: top + view.height };
+}
+
+export function makeTalk({ id, name, placeholder = "Write a message", onSend, canSendEmpty = () => false, showWhy = () => {}, exclusive, setText, setWaiting, describe }) {
   const box = element("section", "try-talk", { id, hidden: true });
   const head = element("div", "try-talk-head");
   const title = element("span", "try-inbox-label", { id: id + "-name", textContent: name });
@@ -90,6 +102,11 @@ export function makeTalk({ id, name, placeholder = "Write a message", onSend, ca
   box.dataset.empty = "true";
 
   const say = (text, kind = "") => setText(out, text, kind);
+  // Why nothing went out is said under the field.
+  const refuse = (text) => {
+    say(text, "is-bad");
+    showWhy(form, out);
+  };
 
   // The lines follow the newest, also when the box changes size with the screen. Someone who reads older lines keeps
   // their place, and a button says that there is more. A box that was closed opens at its end.
@@ -116,8 +133,7 @@ export function makeTalk({ id, name, placeholder = "Write a message", onSend, ca
   // bottom edge or the keyboard of a phone.
   function holdField() {
     if (document.activeElement !== field) return;
-    const view = window.visualViewport;
-    const over = form.getBoundingClientRect().bottom + 12 - (view ? view.offsetTop + view.height : innerHeight);
+    const over = form.getBoundingClientRect().bottom + 12 - seen().bottom;
     if (over > 0) window.scrollBy({ top: over, behavior: "instant" });
   }
 
@@ -184,8 +200,8 @@ export function makeTalk({ id, name, placeholder = "Write a message", onSend, ca
     const revision = to.revision;
     const typed = field.value;
     if (!typed.trim() && !canSendEmpty()) {
-      say("Write a message first.", "is-bad");
       field.focus();
+      refuse("Write a message first.");
       return;
     }
     await onSend(typed.trim());
@@ -195,7 +211,7 @@ export function makeTalk({ id, name, placeholder = "Write a message", onSend, ca
       const saved = drafts.get(to.id);
       if (saved?.recipient === to && saved.text === typed) drafts.delete(to.id);
     } else if (field.value === typed) field.value = "";
-  }, (error) => say("Stopped. " + describe(error), "is-bad"));
+  }, (error) => refuse("Stopped. " + describe(error)));
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     submit();

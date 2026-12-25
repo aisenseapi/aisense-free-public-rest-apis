@@ -34,14 +34,14 @@ import {
 import * as aamioFiles from "./try-aamio-files.js?v=20261225a";
 import { makeCard, readCard, usableCard, usableKey, decodedBytes, decodedText, makeDevicePacket, readDevicePacket, meterValue, toneState, randomScopeKey, wavFromChunks, checkCard, proofBand, pokeFields,
   firstAnswer, PROOF_PREFIX, CARD_SLACK_SECONDS, CONTACT_TEXT, CONTACT_SECONDS, CONTACT_FRAGMENT, contactFragment, readContactFragment } from "./try-aamio-earshot.js?v=20261225a";
-import { makeTalk, partyOf, sameParty, nextPeer, draftId, wordsOf, HEARD_TITLE } from "./try-aamio-talk.js?v=20261222d";
-import { makePeople } from "./try-aamio-people.js?v=20261223b";
+import { makeTalk, seen, partyOf, sameParty, nextPeer, draftId, wordsOf, HEARD_TITLE } from "./try-aamio-talk.js?v=20261226a";
+import { makePeople } from "./try-aamio-people.js?v=20261226a";
 import { makeAttachments } from "./try-aamio-attachments.js?v=20261225a";
-import { mountEmoji } from "./try-aamio-emoji.js?v=20261222b";
+import { mountEmoji } from "./try-aamio-emoji.js?v=20261226a";
 import { questionOf, mountQuestion } from "./try-aamio-question.js?v=20261225b";
 import { openCamera } from "./try-aamio-camera.js?v=20261223b";
-import { initDesk, draw as drawCode } from "./try-aamio-desk.js?v=20261225a";
-import { mountPoke, parsePartner } from "./try-aamio-poke.js?v=20261225a";
+import { initDesk, draw as drawCode } from "./try-aamio-desk.js?v=20261226a";
+import { mountPoke, parsePartner } from "./try-aamio-poke.js?v=20261226a";
 
 window.__tryAamioLoaded = true;
 
@@ -127,12 +127,10 @@ let unseen = 0;
 
 // The part of the screen that can be read: below what stays at the top, above the bottom edge or a phone's keyboard.
 function readable() {
-  const view = window.visualViewport;
+  const view = seen();
   const views = $("device-switch").getBoundingClientRect();
-  return {
-    top: (header ? header.getBoundingClientRect().bottom : 0) + (getComputedStyle($("device-switch")).position === "sticky" ? views.height : 0),
-    bottom: view ? Math.min(innerHeight, view.offsetTop + view.height) : innerHeight,
-  };
+  const stays = (header ? header.getBoundingClientRect().bottom : 0) + (getComputedStyle($("device-switch")).position === "sticky" ? views.height : 0);
+  return { top: Math.max(view.top, stays), bottom: Math.min(innerHeight, view.bottom) };
 }
 
 const shown = (element) => Boolean(element && element.getClientRects().length);
@@ -177,25 +175,33 @@ function keep(element, close) {
 
 // Safari drops a wish to scroll while it fits the page to its own bars, and says nothing. So the way is measured and
 // asked for again twice a second, for as long as the page is not there and has hardly moved: the bars themselves move it a
-// little. That ends when someone moves the page or presses something, and nobody is moved again while writing.
+// little. That ends when someone moves the page, presses something, writes, or goes to a field.
 let again = 0;
 function seek(way, stood = scrollY, tries = 20) {
   clearTimeout(again);
   const by = way();
   move(by);
   if (Math.abs(by) < 2 || !tries) return;
-  again = setTimeout(() => { if (Math.abs(scrollY - stood) < 120 && !writing()) seek(way, stood, tries - 1); }, 500);
+  again = setTimeout(() => { if (Math.abs(scrollY - stood) < 120) seek(way, stood, tries - 1); }, 500);
 }
-addEventListener("pointerdown", () => clearTimeout(again), { capture: true, passive: true });
+for (const what of ["pointerdown", "input", "focusin"]) {
+  addEventListener(what, () => { if (what !== "focusin" || writing()) clearTimeout(again); }, { capture: true, passive: true });
+}
 
-// Moves the page just far enough for the element to be read, down to the last one when two belong together.
-function bring(element, last = element) {
+// Moves the page just far enough for the element to be read, down to the last one when two belong together. Where there is
+// no room for all of it, as above a phone's keyboard, the parts of it that have to be read are what counts.
+function bring(element, last = element, parts = element) {
   if (shown(element)) seek(() => {
     if (!shown(element)) return 0;
-    const from = element.getBoundingClientRect().top;
-    const to = last.getBoundingClientRect().bottom;
     const { top, bottom } = readable();
     const floor = bottom - 12 - $("try-notices").offsetHeight;
+    let from = element.getBoundingClientRect().top;
+    let to = last.getBoundingClientRect().bottom;
+    if (parts !== element && to - from > floor - top) {
+      const boxes = [parts].flat().map((part) => part.getBoundingClientRect());
+      from = boxes[0].top;
+      to = boxes.at(-1).bottom;
+    }
     if (to > floor || to - from > floor - top) return to - floor;
     return from < top + 8 ? from - top - 8 : 0;
   });
@@ -252,7 +258,7 @@ function arrive(kind, { tab, title, words = "", action = "Show", element, end = 
     const away = places.get(element) === "left" || (byHand && performance.now() - scrolledAt < 800);
     if (shown(element) && !latest && !away && (!field || element.contains(field))) {
       places.set(element, "seen");
-      bring(element);
+      bring(element, element, end);
       return;
     }
   } else {
@@ -303,7 +309,7 @@ function arrive(kind, { tab, title, words = "", action = "Show", element, end = 
       go = showChats;
     }
   }
-  Object.assign(notice, { element, end, go: go || (() => bring(element)) });
+  Object.assign(notice, { element, end, go: go || (() => bring(element, element, end)) });
   notice.count++;
   notice.what.textContent = !notice.mixed && notice.count > 1 ? `${title} (${notice.count})` : title;
   notice.said.textContent = clip(words, 140);
@@ -329,7 +335,7 @@ function catchUp() {
   for (const [kind, notice] of notices) {
     if (!shown(notice.element)) continue;
     dismiss(kind);
-    if (!inSight(notice.end)) bring(notice.element);
+    if (!inSight(notice.end)) bring(notice.element, notice.element, notice.end);
   }
 }
 addEventListener("resize", sweepNotices);
@@ -863,14 +869,8 @@ if (header && window.ResizeObserver) {
 const PLACES = { inbox: "another-device", send: "another-device", "poke-in": "another-device", "poke-out": "another-device",
   play: "earshot", listen: "earshot", start: "start" };
 // Why a message did not go out stands under the field, and both come into sight, also above the keyboard of a phone.
-const talkBox = (options) => {
-  const box = makeTalk({ setText, setWaiting, describe, ...options,
-    exclusive: (run, onError) => exclusive(run, (error) => {
-      onError(error);
-      if (near(box.form)) bring(box.form, box.out);
-    }) });
-  return box;
-};
+const talkBox = (options) => makeTalk({ exclusive, setText, setWaiting, describe, ...options,
+  showWhy: (form, out) => { if (near(form)) bring(form, out); } });
 const talk = talkBox({ id: "talk", name: "Messages", onSend: sendLine, canSendEmpty: () => attachments.hasDraft() });
 let mine = null;
 // The inbox's QR code while it is on its way. It belongs to one inbox and stops when that inbox goes.
