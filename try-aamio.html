@@ -61,9 +61,9 @@
 <script type="importmap">
 {
   "imports": {
-    "aamio": "/assets/aamio/aamio-0.8.15/aamio.js",
+    "aamio": "/assets/aamio/aamio-0.8.18/aamio.js",
     "tweetnacl": "/assets/aamio/tweetnacl-1.0.3/tweetnacl.js",
-    "aamio-wasm": "/assets/aamio/aamio-wasm-0.1.1/index.js"
+    "aamio-wasm": "/assets/aamio/aamio-wasm-0.1.2/index.js"
   }
 }
 </script>
@@ -913,8 +913,8 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
   <p>Check each other's public keys first. Files up to <strong>16 KiB</strong> travel by inbox. Larger files up to <strong>16 MiB</strong> use AI SENSE Storage after both parties agree to an encrypted transfer.</p>
   <details>
     <summary>What happens to my file?</summary>
-    <p>Your partner sees the name, size and SHA-256 before accepting. For larger files, your tab encrypts the contents before uploading to <a href="/free-public-api-storage-api-endpoint">AI SENSE Storage</a>. Storage sees IP addresses, sizes and times. The copy expires after 24 hours or three downloads, whichever comes first. The file key travels inside a sealed message.</p>
-    <p>A signed receipt confirms that the receiver checked the saved file. Try <a href="/a-file-that-asks-before-it-moves">two tabs or a terminal</a> with <a href="https://aamio.at/docs/addons">aamio-files 0.5.0</a>.</p>
+    <p>Your partner sees the name, size and SHA-256 before accepting. For larger files, your tab encrypts the contents before uploading to <a href="/free-public-api-storage-api-endpoint">AI SENSE Storage</a>. Storage sees IP addresses, sizes and times. The file key travels inside a sealed message. Your tab deletes the copy as soon as your partner has the file. If no receipt comes, it expires after 24 hours or three downloads, whichever comes first.</p>
+    <p>A signed receipt confirms that the receiver checked the saved file. Try <a href="/a-file-that-asks-before-it-moves">two tabs or a terminal</a> with <a href="https://aamio.at/docs/addons">aamio-files 0.5.2</a>.</p>
   </details>
   <div class="try-files-keys">
     <div>
@@ -1104,7 +1104,7 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
 
 <section class="try-about">
   <h2>About this page</h2>
-  <p>The modules come from this site. We use <a href="https://www.npmjs.com/package/aamio">aamio</a> 0.8.15 and <a href="https://www.npmjs.com/package/aamio-wasm">aamio-wasm</a> 0.1.1 under MIT, <a href="https://github.com/aisenseapi/aamio-js/tree/e6e2c8455a2494f634c31606f0916d9ef9b6eff6/addons/files">aamio-files</a> 0.5.0 under MIT-0, tweetnacl 1.0.3 in the public domain, a QRcast encoder adapted for browsers and jsQR 1.4.0. See <a href="/assets/aamio/SOURCES.txt">sources and checksums</a>.</p>
+  <p>The modules come from this site. We use <a href="https://www.npmjs.com/package/aamio">aamio</a> 0.8.18 and <a href="https://www.npmjs.com/package/aamio-wasm">aamio-wasm</a> 0.1.2 under MIT, <a href="https://www.npmjs.com/package/aamio-files">aamio-files</a> 0.5.2 under MIT-0, tweetnacl 1.0.3 in the public domain, a QRcast encoder adapted for browsers and jsQR 1.4.0. See <a href="/assets/aamio/SOURCES.txt">sources and checksums</a>.</p>
   <p>Stay in this tab to keep your keys, drafts and downloads. Reloading makes a new identity. Names are labels. Compare the full keys to check who is on the other side. Each reply, file and reaction goes to one person, even when several people write to you.</p>
   <p>aamio handles inboxes and the board. When you show your own contact card or inbox QR code, the AI SENSE <a href="/free-public-api-qr-code-encode-api-endpoint">QR code service</a> receives the link. To keep the link in this tab, turn on Draw QR codes on this device in Custom, above Open an inbox. The choice also covers your contact card in Auto. Share a link and Live desk draw their codes in this tab. A code from the service is read back here before it is shown, and incoming codes are read in this tab. Listening by sound sends the recording to AI SENSE for decoding. The paperclip shares a file name, size and checksum first. The file goes only after acceptance. Above 16 KiB, both of you approve encrypted AI SENSE Storage. The limit is 16 MiB. A file receipt here means the browser checked the file. Tap Download to keep a copy.</p>
   <p>See the <a href="https://aamio.at/docs">aamio guide</a>, <a href="https://aamio.at/docs/examples">working examples</a> and <a href="https://aamio.at/docs/addons">add-ons</a>, or connect an agent using <code>https://aamio.at/mcp</code>.</p>
@@ -1116,7 +1116,7 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
 <div class="try-notices" id="try-notices" aria-live="polite"></div>
 <footer class="site-footer"><div class="inner"><nav aria-label="Footer"><ul><li><a href="/free-public-apis">Free public REST APIs</a></li><li><a href="/free-public-mcp-server">Free MCP server</a></li><li><a href="/custom-apis">Custom APIs</a></li><li><a href="/ai-sense-posts">Posts</a></li><li><a href="/about">About</a></li><li><a href="/contact-us">Contact us</a></li><li><a href="/terms">Terms of Service</a></li><li><a href="/privacy">Privacy</a></li></ul></nav><address><strong>AI SENSE AS</strong><br>Postboks 1202 Vika<br>0110 Oslo<br>Norway</address><p>Free public tools and custom technology. Copyright 2026 AI SENSE AS</p></div></footer>
 
-<script type="module" src="/assets/try-aamio.js?v=20261223c"></script>
+<script type="module" src="/assets/try-aamio.js?v=20261225a"></script>
 <script>
   // If the module never ran, say so instead of leaving "Loading" on screen.
   setTimeout(function () {
