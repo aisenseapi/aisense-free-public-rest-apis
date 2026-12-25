@@ -800,12 +800,43 @@ async function arrivals(browser) {
   console.log('OK: links into the page keep the tabs or the start in sight at ' + sizes.map((size) => size.join('x')).join(', '));
 }
 
+// An install link opens beside this tab. Followed in it, Firefox comes back with a new key and no inbox when one was open,
+// and the visitor may just have given that key away (measured 25 December 2026).
+async function installLinks(browser) {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  await context.route('**/*', (route) => route.request().url().startsWith('https://aamio.at/install')
+    ? route.fulfill({ contentType: 'text/html', body: '<title>Install aamio</title>' }) : serve(route));
+  context.setDefaultTimeout(5000);
+  const page = await context.newPage();
+  await page.goto(origin + '/try-aamio#files');
+  await page.waitForFunction(() => window.__tryAamioLoaded);
+  const key = await page.textContent('#files-mine');
+  assert.equal(key.length, 43);
+  for (const [view, place, to] of [['files', '#files', '#addons'], ['ask-a-model', '#ask-a-model', '#computer'], ['another-device', '#message-examples', ''], ['another-device', '.try-about', '']]) {
+    await page.click('#tab-' + view);
+    const link = page.locator(place + ' a[href="https://aamio.at/install' + to + '"]');
+    if (place === '#message-examples') {
+      await page.click('#code-tabs [data-code=install]');
+      await inSight(page, '#code-tabs [data-code=install]', place + ' a[href="https://aamio.at/install"]');
+    }
+    const [opened] = await Promise.all([context.waitForEvent('page'), link.click()]);
+    await opened.waitForLoadState();
+    assert.equal(opened.url(), 'https://aamio.at/install' + to);
+    assert.equal(await opened.evaluate(() => window.opener), null, 'the opened page cannot reach this one');
+    await opened.close();
+    assert.equal(page.url(), origin + '/try-aamio#' + view, 'the tab stays where it was');
+    assert.equal(await page.textContent('#files-mine'), key, 'the tab keeps its key');
+  }
+  await context.close();
+  console.log('OK: four install links open beside the tab, which keeps its key');
+}
+
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.BROWSER_BIN || undefined, headless: true,
     args: ['--autoplay-policy=no-user-gesture-required', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
   try {
     const widths = process.argv.slice(2).map(Number);
-    if (!widths.length || widths.includes(390)) await arrivals(browser);
+    if (!widths.length || widths.includes(390)) await Promise.all([arrivals(browser), installLinks(browser)]);
     for (const width of widths.length ? widths : [1280, 390, 320]) await run(browser, width);
   } finally {
     await browser.close();
