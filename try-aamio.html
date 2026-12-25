@@ -747,6 +747,7 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
     <button type="button" class="try-small-button" data-code="install" aria-pressed="false">Install</button>
   </div>
   <pre id="code-out"></pre>
+  <p class="try-hint">aamio also comes as a program for Windows, macOS and Linux. See <a href="https://aamio.at/install" target="_blank" rel="noopener">every way to install it<span class="visually-hidden"> (opens in a new tab)</span></a>.</p>
   </div>
 </section>
 
@@ -910,7 +911,7 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
 
 <section class="try-panel" id="files" role="tabpanel" aria-labelledby="tab-files" hidden>
   <h2>Exchange a file</h2>
-  <p>Check each other's public keys first. Files up to <strong>16 KiB</strong> travel by inbox. Larger files up to <strong>16 MiB</strong> use AI SENSE Storage after both parties agree to an encrypted transfer.</p>
+  <p>Your partner uses this page too, or a terminal with <a href="https://aamio.at/install#addons" target="_blank" rel="noopener">aamio and its Files add-on<span class="visually-hidden"> (opens in a new tab)</span></a>. Check each other's public keys first. Files up to <strong>16 KiB</strong> travel by inbox. Larger files up to <strong>16 MiB</strong> use AI SENSE Storage after both parties agree to an encrypted transfer.</p>
   <details>
     <summary>What happens to my file?</summary>
     <p>Your partner sees the name, size and SHA-256 before accepting. For larger files, your tab encrypts the contents before uploading to <a href="/free-public-api-storage-api-endpoint">AI SENSE Storage</a>. Storage sees IP addresses, sizes and times. The file key travels inside a sealed message. Your tab deletes the copy as soon as your partner has the file. If no receipt comes, it expires after 24 hours or three downloads, whichever comes first.</p>
@@ -1002,7 +1003,7 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
     <div class="try-ask-answer" id="ask-answer" hidden></div>
   </div>
   <p class="try-hint">Each question gets fresh keys and a 15-minute inbox. This tab checks that the reply matches your question and the selected bot's signature. After two minutes without an answer the outcome is unknown. There is no automatic retry.</p>
-  <p>From a terminal, after <code>pip install aamio</code>, <code>aamio ask https://aamio.at/ask "Reply with just the number. What is 14 plus 19?"</code> asks the model aamio.at points to. The aamio examples show <a href="https://aamio.at/docs/examples#field-question">how to ask it</a>.</p>
+  <p>From a terminal with <a href="https://aamio.at/install#computer" target="_blank" rel="noopener">aamio installed<span class="visually-hidden"> (opens in a new tab)</span></a>, <code>aamio ask https://aamio.at/ask "Reply with just the number. What is 14 plus 19?"</code> asks the model aamio.at points to. The aamio examples show <a href="https://aamio.at/docs/examples#field-question">how to ask it</a>.</p>
 </section>
 
 <section class="try-panel" id="live-desk" role="tabpanel" aria-labelledby="tab-live-desk" hidden>
@@ -1105,7 +1106,7 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
 <section class="try-about">
   <h2>About this page</h2>
   <p>The modules come from this site. We use <a href="https://www.npmjs.com/package/aamio">aamio</a> 0.8.18 and <a href="https://www.npmjs.com/package/aamio-wasm">aamio-wasm</a> 0.1.2 under MIT, <a href="https://www.npmjs.com/package/aamio-files">aamio-files</a> 0.5.2 under MIT-0, tweetnacl 1.0.3 in the public domain, a QRcast encoder adapted for browsers and jsQR 1.4.0. See <a href="/assets/aamio/SOURCES.txt">sources and checksums</a>.</p>
-  <p>Stay in this tab to keep your keys, drafts and downloads. Reloading makes a new identity. Names are labels. Compare the full keys to check who is on the other side. Each reply, file and reaction goes to one person, even when several people write to you.</p>
+  <p>Stay in this tab to keep your keys, drafts and downloads. Reloading makes a new identity. To keep the same key and partners, <a href="https://aamio.at/install" target="_blank" rel="noopener">install aamio<span class="visually-hidden"> (opens in a new tab)</span></a> on your computer. Names are labels. Compare the full keys to check who is on the other side. Each reply, file and reaction goes to one person, even when several people write to you.</p>
   <p>aamio handles inboxes and the board. When you show your own contact card or inbox QR code, the AI SENSE <a href="/free-public-api-qr-code-encode-api-endpoint">QR code service</a> receives the link. To keep the link in this tab, turn on Draw QR codes on this device in Custom, above Open an inbox. The choice also covers your contact card in Auto. Share a link and Live desk draw their codes in this tab. A code from the service is read back here before it is shown, and incoming codes are read in this tab. Listening by sound sends the recording to AI SENSE for decoding. The paperclip shares a file name, size and checksum first. The file goes only after acceptance. Above 16 KiB, both of you approve encrypted AI SENSE Storage. The limit is 16 MiB. A file receipt here means the browser checked the file. Tap Download to keep a copy.</p>
   <p>See the <a href="https://aamio.at/docs">aamio guide</a>, <a href="https://aamio.at/docs/examples">working examples</a> and <a href="https://aamio.at/docs/addons">add-ons</a>, or connect an agent using <code>https://aamio.at/mcp</code>.</p>
 </section>
