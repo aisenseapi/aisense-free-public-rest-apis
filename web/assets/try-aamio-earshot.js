@@ -148,6 +148,16 @@ function smallOrder(encoded) {
   return SMALL_ORDER.includes(hexOf(masked));
 }
 
+// A key somebody can hold: the one spelling of it, a number below the prime and not of small order. Anybody can sign for
+// a key of small order and read what is sealed to it, so no link, post, card or pasted key is taken with one.
+export function usableKey(key) {
+  if (!canonicalKey(key)) return false;
+  const raw = bytesOf(key);
+  const masked = Uint8Array.from(raw);
+  masked[31] &= 0x7f;
+  return below(masked, P_LE) && !smallOrder(raw);
+}
+
 // The band a signed card's proof plays in, or null for a card in ultrasound.
 export function proofBand(cardBand) {
   return { audible: "high", high: "ultrasound" }[cardBand] || null;
@@ -165,10 +175,7 @@ export function checkCard(text, proof, now, verify) {
   const encoded = proof.slice(PROOF_PREFIX.length);
   const signature = SIGNATURE.test(encoded) ? bytesOf(encoded) : null;
   if (!signature || signature.length !== 64 || textOf(signature) !== encoded) return "invalid_proof";
-  const key = bytesOf(card.key);
-  const masked = Uint8Array.from(key);
-  masked[31] &= 0x7f;
-  if (!below(masked, P_LE) || smallOrder(key) || !below(signature.subarray(32), L_LE) || smallOrder(signature.subarray(0, 32))) return "invalid_proof";
+  if (!usableKey(card.key) || !below(signature.subarray(32), L_LE) || smallOrder(signature.subarray(0, 32))) return "invalid_proof";
   let fits = false;
   try {
     fits = verify(card.key, PROOF_INPUT + text, encoded) === true;
@@ -229,12 +236,9 @@ export function readDevicePacket(data, verify, own, now = Math.floor(Date.now() 
   if (data.length !== 124) throw new Error("Incomplete CZ01 contact. Play it again.");
   const until = new DataView(data.buffer, data.byteOffset, data.byteLength).getUint32(4);
   const address = String.fromCharCode(...data.subarray(8, 28));
-  const rawKey = data.subarray(28, 60);
-  const key = textOf(rawKey);
+  const key = textOf(data.subarray(28, 60));
   const signature = data.subarray(60);
-  const masked = Uint8Array.from(rawKey);
-  masked[31] &= 0x7f;
-  if (!ADDRESS.test(address) || !below(masked, P_LE) || smallOrder(rawKey)
+  if (!ADDRESS.test(address) || !usableKey(key)
     || !below(signature.subarray(32), L_LE) || smallOrder(signature.subarray(0, 32))
     || verify(key, CZ_DOMAIN + textOf(data.subarray(0, 60)), textOf(signature)) !== true) {
     throw new Error("The device contact signature or address is invalid.");

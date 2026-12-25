@@ -39,6 +39,7 @@ try {
     const b = { key: "B".repeat(42) + "A", w: "b".repeat(20), sealed: true };
     let peer = a;
     const out = [];
+    let lost = false;
     let submitted;
     const talk = makeTalk({ id: "talk", name: "Test", exclusive: (fn) => () => { submitted = fn(); },
       canSendEmpty: () => chat.hasDraft(), onSend: () => chat.offer(peer),
@@ -48,7 +49,10 @@ try {
     talk.write(true);
     const chat = makeAttachments({
       talk, current: () => peer, label: () => "Saga B66", add: talk.add,
-      send: async (party, body) => { out.push({ party, data: body.data }); },
+      send: async (party, body) => {
+        if (lost && body.data.files?.kind === "data") throw new Error("offline");
+        out.push({ party, data: body.data });
+      },
     });
     const last = () => out.at(-1);
     function receive(body, from = a, extra = {}) {
@@ -128,12 +132,14 @@ try {
     receive(receipt, a);
     check(status().startsWith("Sent"), "receipt pinned to the recipient");
     receive(receipt, b);
-    check(status() === "Received and checked. Your partner can now download it.", "receipt describes browser verification");
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    check(status() === "Received and checked. Your partner can now save it.", "receipt describes browser verification, and a small file has no copy to speak of");
     const big = new DataTransfer();
     big.items.add(new File([new Uint8Array(files.LIMIT + 1)], "large.jpg"));
     talk.element.dispatchEvent(new DragEvent("drop", { dataTransfer: big }));
     check(draft().includes("large.jpg · 16.001 KiB") && draft().includes("AI SENSE Storage sees IP addresses, sizes and times")
       && draft().includes("encrypted file") && draft().includes("24 hours or 3 downloads")
+      && draft().endsWith("This tab deletes it as soon as your partner has it. I approve AI SENSE Storage for this file.")
       && !document.querySelector("#talk-file-approve").checked, "storage terms visible before sender opts in");
     const count = out.length;
     await chat.offer(b).then(() => { throw new Error("Offered without consent"); }, () => {});
@@ -148,7 +154,7 @@ try {
     const incoming = await files.protocol(2 ** 20).offer("photo.jpg", new Uint8Array(2 ** 20));
     frame(incoming);
     check(talk.tail().textContent.includes("photo.jpg · 1 MiB") && status().includes("AI SENSE Storage")
-      && status().includes("24 hours or 3 downloads") && out.length === previous, "recipient sees storage terms before approval");
+      && status().endsWith("24 hours or 3 downloads.") && out.length === previous, "recipient sees storage terms before approval");
     click("decline");
     talk.element.dispatchEvent(new DragEvent("drop", { dataTransfer: big }));
     check(!document.querySelector("#talk-file-approve").checked, "even the same file needs fresh approval");
@@ -224,6 +230,96 @@ try {
     check(document.querySelectorAll(".try-file-accept").length === 4, "pending offers bounded");
     chat.clear();
     check(!document.querySelector(".try-file-accept") && !chat.hasDraft(), "clear closes old offers and drafts");
+
+    // The encrypted copy of a large file. This stand-in for AI SENSE Storage remembers what was asked of it.
+    const token = "c".repeat(64);
+    const asked = [];
+    let confirms = true;
+    let hold = null;
+    window.fetch = async (url, { method, headers, body, signal }) => {
+      const at = url.replace("https://aisenseapi.com/services/v1/storage/", "");
+      const [id, action] = at.split("/");
+      asked.push(action === "delete" ? action : at);
+      if (hold) await Promise.race([hold, new Promise((_, stop) => signal.addEventListener("abort", () => stop(signal.reason)))]);
+      signal.throwIfAborted();
+      if (at === "max_downloads/3") {
+        const blob = new Uint8Array(await (await new Response(body, { headers }).formData()).get("file").arrayBuffer());
+        return Response.json({ storage_id: crypto.randomUUID(), sha256_hash: await files.digest(blob), bytes: blob.length, delete_token: token });
+      }
+      check(method === "POST" && action === "delete" && headers.Authorization === "Bearer " + token, "the copy is asked for with its token");
+      return confirms ? Response.json({ ok: true, id, deleted: true }) : new Response(null, { status: 503 });
+    };
+    const deletions = () => asked.filter((action) => action === "delete").length;
+    const deleted = " The encrypted copy in Storage is deleted.";
+    const frames = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    async function accepted() {
+      dropped(new File([new Uint8Array(files.LIMIT + 1)], "large.bin"));
+      approve();
+      await chat.offer(b);
+      const made = last().data.files;
+      frame(files.protocol(made.size).control("accept", made), b);
+      return made;
+    }
+    async function uploading() {
+      const before = asked.length;
+      await accepted();
+      await waitFor(() => asked.length === before + 1);
+    }
+    async function sentLarge() {
+      const made = await accepted();
+      await waitFor(() => status().startsWith("Sent."));
+      check(last().data.files.kind === "data" && !JSON.stringify(out).includes(token), "the partner gets the file reference and never the token");
+      return made;
+    }
+    const received = ({ v, id, sha256 }) => ({ data: { file_received: { v, id, sha256 } } });
+    const control = (kind) => (made) => files.message(files.protocol(made.size).control(kind, made));
+    for (const [answer, words] of [[received, "Received and checked. Your partner can now save it."], [control("saved"), "Saved by your partner."],
+      [control("failed"), "Your partner could not receive the file."], [control("cancel"), "Your partner cancelled."]]) {
+      const before = deletions();
+      const made = await sentLarge();
+      receive(answer(made), a);
+      receive(answer(made), b, { checked: false });
+      receive(answer({ ...made, id: files.newId() }), b);
+      await frames();
+      check(deletions() === before && status().startsWith("Sent."), "only this partner's own answer to this transfer deletes the copy");
+      receive(answer(made), b);
+      receive(answer(made), b);
+      await waitFor(() => status() === words + deleted);
+      check(deletions() === before + 1, "the copy is deleted once: " + words);
+    }
+    confirms = false;
+    receive(received(await sentLarge()), b);
+    await waitFor(() => status() === "Received and checked. Your partner can now save it. The encrypted copy may stay in Storage for up to 24 hours.");
+    check(true, "a deletion that is not confirmed is not called one");
+    confirms = true;
+    const left = deletions();
+    const unanswered = await sentLarge();
+    Date.now = () => now() + 600_000;
+    receive(received(unanswered), b);
+    Date.now = now;
+    await frames();
+    check(deletions() === left && status() === "Transfer expired.", "without an answer in time the copy is left, since the partner may be fetching it");
+    lost = true;
+    await accepted();
+    await waitFor(() => status() === "Could not send the file.");
+    await frames();
+    check(deletions() === left && last().data.files.kind === "cancel", "a file reference that may have arrived leaves the copy too");
+    lost = false;
+    hold = new Promise(() => {});
+    await uploading();
+    click("cancel");
+    await frames();
+    check(deletions() === left && status() === "Cancelled." && last().data.files.kind === "cancel", "Cancel stops the upload, and there is no copy to speak of");
+    let release;
+    hold = new Promise((resolve) => { release = resolve; });
+    await uploading();
+    Date.now = () => now() + 600_000;
+    hold = null;
+    release();
+    await waitFor(() => status() === "Transfer expired." + deleted);
+    Date.now = now;
+    check(deletions() === left + 1 && last().data.files.kind === "offer", "a copy nobody was told about is deleted");
+    chat.clear();
     const good = await files.offer("mobile.txt", bytes);
     frame(good);
     click("accept");

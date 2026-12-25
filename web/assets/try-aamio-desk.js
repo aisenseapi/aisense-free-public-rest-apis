@@ -1,8 +1,8 @@
 // A short-lived, unlisted door. No presence, saved identity or automatic answers.
 // The board sees the scope read key in POST /find and the visitor's introduction.
 // Only write addresses and public keys go on cards and in the sealed replies.
-import { hashPrefix, isKey, scopeAddress, verify } from "aamio";
-import { makeCard, readCard, checkCard, PROOF_PREFIX, randomScopeKey } from "./try-aamio-earshot.js?v=20261222f";
+import { hashPrefix, scopeAddress, verify } from "aamio";
+import { makeCard, readCard, checkCard, usableKey, PROOF_PREFIX, randomScopeKey } from "./try-aamio-earshot.js?v=20261225a";
 import { encode } from "./aamio/qrcode-qrcast-0.5.0/symbol.js";
 import { wordsOf } from "./try-aamio-talk.js?v=20261222d";
 import { openCamera } from "./try-aamio-camera.js?v=20261223b";
@@ -36,7 +36,7 @@ export function verifyDeskCard(text, proof, at, ownKey) {
 export function isKnock(post, state, at) {
   return Boolean(post && post.kind === "need" && post.scope === state.address
     && Array.isArray(post.tags) && post.tags.includes("poke." + state.prefix)
-    && validAddress(post.id) && validAddress(post.w) && isKey(post.key) && post.key !== state.own
+    && validAddress(post.id) && validAddress(post.w) && usableKey(post.key) && post.key !== state.own
     && Number.isSafeInteger(post.expire_at) && post.expire_at > at && state.expires > at
     && typeof post.text === "string" && typeof post.title === "string");
 }

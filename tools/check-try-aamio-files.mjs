@@ -1,7 +1,7 @@
 // node tools/check-try-aamio-files.mjs
 //
-// The aamio-files frames on try-aamio. Formats 1 and 3 from upstream aamio-files 0.5.0 in
-// web/assets/aamio/aamio-files-0.5.0. First, that the copies are the files SOURCES.txt names, byte for byte, and the
+// The aamio-files frames on try-aamio. Formats 1 and 3 from upstream aamio-files 0.5.2 in
+// web/assets/aamio/aamio-files-0.5.2. First, that the copies are the files SOURCES.txt names, byte for byte, and the
 // vectors aamio-files ships, run against the page's copy. Then the cases aamio-files tests in its Node and Python
 // editions (aamio-js/addons/files/test, MIT-0): which names a file may have, which offers and data packets are refused
 // and why, the four-key control frames. Last, the page's part: the entry the core's entryOf makes from this page's
@@ -53,13 +53,13 @@ const ADDR = "abcdefghijklmnopqrst";
 const assets = new URL("../web/assets/aamio/", import.meta.url);
 const sourceLines = readFileSync(new URL("SOURCES.txt", assets), "utf8").split("\n").map((line) => line.trim());
 for (const name of ["core.js", "json.js", "accept-rules.js", "storage.js", "storage-http.js", "LICENSE"]) {
-  check(`aamio-files-0.5.0/${name} is the file SOURCES.txt names`, () => {
+  check(`aamio-files-0.5.2/${name} is the file SOURCES.txt names`, () => {
     const path = name === "LICENSE" ? name : "src/" + name;
-    const at = sourceLines.findIndex((line) => line.startsWith(`aamio-files-0.5.0/${name} `) && line.endsWith(`addons/files/${path}`));
+    const at = sourceLines.findIndex((line) => line.startsWith(`aamio-files-0.5.2/${name} `) && line.endsWith(`package/${path}`));
     assert.ok(at >= 0, "not listed");
     const listed = sourceLines[at + 1];
     assert.ok(listed.startsWith("sha256 "), "no checksum under it");
-    assert.equal(digest(readFileSync(new URL(`aamio-files-0.5.0/${name}`, assets))), listed.slice(7));
+    assert.equal(digest(readFileSync(new URL(`aamio-files-0.5.2/${name}`, assets))), listed.slice(7));
   });
 }
 check("the page module hands on the whole core", () => {
@@ -69,10 +69,10 @@ check("the page module hands on the whole core", () => {
   assert.equal(files.LIMIT, 16384);
 });
 
-// The vectors aamio-files 0.4.6 ships (vectors/format1.json, written by the Python edition, copied unchanged into
+// The vectors aamio-files 0.5.2 ships (vectors/format1.json, written by the Python edition, copied unchanged into
 // tools/aamio-files-format1.json), run against the page's copy of the core: every editions' answer, offline.
 const vectorText = readFileSync(new URL("./aamio-files-format1.json", import.meta.url));
-check("the vectors are the ones aamio-files 0.4.6 ships", () => assert.equal(digest(vectorText), "1ab43ddf7b32f7d4d030ec74be6344abfcd2e3363cd00bc72e0c4e510ff534a4"));
+check("the vectors are the ones aamio-files 0.5.2 ships", () => assert.equal(digest(vectorText), "5db03956a68a5d6a7713afbdf922717ea8010d495537707a6478ec11178269f1"));
 const vectors = JSON.parse(vectorText.toString("utf8"));
 check("the vectors are for format 1 and its limit", () => {
   assert.equal(vectors.format, 1);
@@ -366,15 +366,18 @@ const requests = [];
 try {
   const root = "https://aisenseapi.com/services/v1/storage";
   const object = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
-  let blob;
+  let blob, token = "c".repeat(64);
+  const confirmed = () => Response.json({ ok: true, id: object, deleted: true });
+  let deletion = confirmed;
   globalThis.fetch = async (url, init) => {
     requests.push([url, init]);
     init.signal.throwIfAborted();
+    if (url === `${root}/${object}/delete`) return deletion();
     if (init.method === "POST") {
       const form = await new Response(init.body, { headers: init.headers }).formData();
       const file = form.get("file");
       blob = new Uint8Array(await file.arrayBuffer());
-      return Response.json({ storage_id: object, sha256_hash: digest(blob), bytes: blob.length });
+      return Response.json({ storage_id: object, sha256_hash: digest(blob), bytes: blob.length, ...(token ? { delete_token: token } : {}) });
     }
     return new Response(blob);
   };
@@ -431,6 +434,42 @@ try {
     stop.abort();
     await assert.rejects(large.unpack(agreement, ref, receiver));
     assert.equal(requests.at(-1)[1].signal.aborted, true);
+  });
+  check("the token that deletes the copy is not in what the partner gets", () => {
+    assert.deepEqual(Object.keys(ref).sort(), ["blob_sha256", "id", "key", "kind", "object", "sha256", "v"]);
+    assert.ok(!JSON.stringify(files.bodyOf(ref, ADDR)).includes(token));
+  });
+  await checkAsync("a deletion the store does not confirm is no deletion, and may be asked for again", async () => {
+    for (const answer of [() => new Response(null, { status: 503 }), () => new Response(null, { status: 403 }), () => new Response("gone"),
+      () => Response.json({ ok: true, id: object, deleted: false }), () => Response.json({ ok: true, id: ID, deleted: true }), () => { throw new TypeError("offline"); }]) {
+      const before = requests.length;
+      deletion = answer;
+      assert.equal(await files.removeCopy(ref), false);
+      assert.equal(requests.length, before + 1);
+    }
+  });
+  await checkAsync("the copy is deleted once, with its token, also when the transfer itself has stopped", async () => {
+    const before = requests.length;
+    deletion = confirmed;
+    assert.equal(stop.signal.aborted, true);
+    assert.deepEqual(await Promise.all([files.removeCopy(ref), files.removeCopy(ref)]), [true, true]);
+    assert.equal(await files.removeCopy(ref), true);
+    assert.equal(requests.length, before + 1);
+    const [url, init] = requests.at(-1);
+    assert.equal(url, `${root}/${object}/delete`);
+    assert.equal(init.method, "POST");
+    assert.deepEqual(init.headers, { Authorization: "Bearer " + token });
+    assert.deepEqual([init.body.length, init.redirect, init.credentials, init.referrerPolicy, init.cache], [0, "error", "omit", "no-referrer", "no-store"]);
+  });
+  await checkAsync("only what this tab uploaded can be deleted, and only with a token from the store", async () => {
+    const before = requests.length;
+    assert.equal(await files.removeCopy({ ...ref }), false);
+    assert.equal(await files.removeCopy(undefined), false);
+    assert.equal(requests.length, before);
+    token = null;
+    const without = await large.pack(data, agreement, files.approveStorage(agreement, KEY, new AbortController().signal));
+    assert.equal(await files.removeCopy(without), false);
+    assert.equal(requests.length, before + 1, "the upload alone");
   });
 } finally {
   globalThis.fetch = originalFetch;

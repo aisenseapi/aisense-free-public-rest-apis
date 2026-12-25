@@ -17,7 +17,7 @@ const zlib = require('node:zlib');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const web = path.resolve(__dirname, '../web');
 const origin = 'https://two-devices.invalid';
-const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET, PUT, POST, DELETE' };
+const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*, authorization', 'access-control-allow-methods': 'GET, PUT, POST, DELETE' };
 const now = () => Math.floor(Date.now() / 1000);
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const base32 = (bytes) => {
@@ -71,6 +71,7 @@ async function qrPng(text) {
 function world() {
   const inboxes = new Map();
   const storage = new Map();
+  const uploads = [];
   const posts = [];
   const log = [];
   const qr = { calls: 0, fail: false, payloads: [], image: qrPng };
@@ -97,11 +98,18 @@ function world() {
         const form = await new Response(req.postDataBuffer(), { headers }).formData();
         const object = crypto.randomUUID();
         const bytes = Buffer.from(await form.get('file').arrayBuffer());
+        const delete_token = crypto.randomBytes(32).toString('hex');
         storage.set(object, bytes);
-        return json({ storage_id: object, sha256_hash: hash(bytes), bytes: bytes.length });
+        uploads.push({ bytes, delete_token });
+        return json({ storage_id: object, sha256_hash: hash(bytes), bytes: bytes.length, delete_token });
       }
-      const [, , , , object, , digest] = url.pathname.split('/');
+      const [, , , , object, action, digest] = url.pathname.split('/');
       const bytes = storage.get(object);
+      if (req.method() === 'POST' && action === 'delete') {
+        if (!bytes || headers.authorization !== 'Bearer ' + uploads.find(made => made.bytes === bytes).delete_token) return json({ error: 'refused' }, 403);
+        storage.delete(object);
+        return json({ ok: true, id: object, deleted: true });
+      }
       if (!bytes || hash(bytes) !== digest) return route.abort();
       return route.fulfill({ contentType: 'application/octet-stream', headers: cors, body: bytes });
     }
@@ -167,7 +175,7 @@ function world() {
     if (url.pathname.includes('/audio_decode/')) return json({ error: 'No intact data packet found.' }, 422);
     return route.abort();
   }
-  return { route, inboxes, posts, log, put, storage, qr, get card() { return card; } };
+  return { route, inboxes, posts, log, put, storage, uploads, qr, get card() { return card; } };
 }
 
 const SCREENS = { computer: [1280, 800], phone: [390, 660], small: [320, 568], side: [667, 331], long: [776, 356], tall: [1110, 1267] };
@@ -977,8 +985,10 @@ const scenarios = {
     await b.check('#talk-file-approve');
     const pasted = Buffer.alloc(20000, 42);
     await download('pasted.png', pasted);
-    assert.equal(aamio.storage.size, 1);
-    assert.ok(![...aamio.storage.values()][0].includes(pasted.subarray(0, 100)));
+    await b.locator('.is-mine').filter({ hasText: 'pasted.png' }).getByText('The encrypted copy in Storage is deleted.').waitFor();
+    assert.equal(aamio.storage.size, 0, 'the encrypted copy goes when the partner has the file');
+    assert.equal(aamio.uploads.length, 1);
+    assert.ok(!aamio.uploads[0].bytes.includes(pasted.subarray(0, 100)));
     assert.ok(!aamio.log.includes('open text'));
     return [a, b];
   },

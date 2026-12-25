@@ -75,7 +75,7 @@ test("a wrong pair, changed card, missing proof, same tab or expired card cannot
 test("desk accepts only a live visitor request for this scope and exact key tag", () => {
   assert.ok(isKnock(post, state, now));
   for (const change of [{ kind: "offer" }, { scope: "x".repeat(20) }, { scope: undefined }, { key: keys.public },
-    { key: "*" }, { w: "bad" }, { id: "" }, { expire_at: now }, { text: null }, { tags: ["poke." + prefix + ".extra"] }]) {
+    { key: "*" }, { key: "AQ" + "A".repeat(41) }, { w: "bad" }, { id: "" }, { expire_at: now }, { text: null }, { tags: ["poke." + prefix + ".extra"] }]) {
     assert.equal(isKnock({ ...post, ...change }, state, now), false);
   }
   assert.equal(isKnock({ ...post, expire_at: expires + 60 }, state, expires), false);

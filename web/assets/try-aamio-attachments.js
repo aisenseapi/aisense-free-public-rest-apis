@@ -1,11 +1,12 @@
 // Files in an open conversation. The existing sealed inbox carries aamio-files offers and answers.
 // No new presence, folder permission or storage request is needed to see an offer.
-import * as files from "./try-aamio-files.js?v=20261221a";
+import * as files from "./try-aamio-files.js?v=20261225a";
 
 const WAIT = 180_000;
 const MAX_ACTIVE = 4; // per direction, in particular on a phone with several senders
 const CACHE_BYTES = 4 * files.MAX_BYTES;
 const STORAGE = "AI SENSE Storage sees IP addresses, sizes and times. It keeps the encrypted file for up to 24 hours or 3 downloads.";
+const REMOVES = " This tab deletes it as soon as your partner has it.";
 const DIRECT = "Direct by encrypted message.";
 const privateLine = (to) => Boolean(to?.key && to.sealed && files.ADDRESS.test(to.w));
 const item = (tag, className, props = {}) => Object.assign(document.createElement(tag), { className, ...props });
@@ -98,7 +99,7 @@ export function makeAttachments({ talk, current, label, send, add }) {
     }));
     const large = draft.file.size > files.LIMIT;
     const first = `${label(to)} sees the name, size and checksum first. The file waits for acceptance.`;
-    preview.append(row, item("div", "try-file-status", { textContent: first + " " + (large ? STORAGE : DIRECT) }));
+    preview.append(row, item("div", "try-file-status", { textContent: first + " " + (large ? STORAGE + REMOVES : DIRECT) }));
     if (large) {
       const consent = item("label", "try-file-consent");
       const check = item("input", "", { type: "checkbox", checked: draft.approved, id: "talk-file-approve" });
@@ -216,6 +217,17 @@ export function makeAttachments({ talk, current, label, send, add }) {
     job.stop.abort();
     show(job, words, ...actions);
   }
+  // For the sender of a large file, when the partner fetches the encrypted copy no more or was never told where it is.
+  // Without an answer it is left until it expires, since the partner may still be fetching it.
+  async function clearCopy(job) {
+    if (!job.packet || !job.options) return;
+    const gone = await files.removeCopy(job.packet);
+    show(job, `${job.status.textContent} ${files.copyWords(gone)}`);
+  }
+  function answered(job, words) {
+    finish(job, words);
+    clearCopy(job);
+  }
   function step(job, phase, words, ...buttons) {
     job.phase = phase;
     job.until = Date.now() + WAIT;
@@ -286,8 +298,11 @@ export function makeAttachments({ talk, current, label, send, add }) {
     try {
       const bytes = new Uint8Array(await job.file.arrayBuffer());
       if (!live(job)) return;
-      const packet = await job.wire.pack(bytes, job.offer, job.options);
-      if (!live(job)) return;
+      const packet = job.packet = await job.wire.pack(bytes, job.offer, job.options);
+      if (!live(job)) {
+        clearCopy(job);
+        return;
+      }
       // Arm the receipt before sending. A reply can arrive before the original POST returns.
       step(job, "receipt", "Sending file…");
       await send(job.party, files.message(packet));
@@ -349,13 +364,13 @@ export function makeAttachments({ talk, current, label, send, add }) {
     if (receipt) {
       if (job.phase === "receipt" && Object.keys(receipt).length === 3 && receipt.v === job.offer.v && receipt.sha256 === job.offer.sha256) {
         seen.add(message.sha256);
-        finish(job, "Received and checked. Your partner can now download it.");
+        answered(job, "Received and checked. Your partner can now save it.");
       }
       return true;
     }
     const frame = files.matchingFrame(entry, party.key, ["accept", "decline", "cancel", "data", "failed", "saved"], job.offer);
     if (!frame) return true;
-    if (frame.kind === "cancel") finish(job, "Your partner cancelled.");
+    if (frame.kind === "cancel") answered(job, "Your partner cancelled.");
     else if (frame.kind === "decline" && job.phase === "offered") finish(job, "Declined. No file content sent.");
     else if (frame.kind === "accept" && job.phase === "offered") {
       // A partner can answer from a newer inbox. The frame has already matched the original key.
@@ -364,8 +379,8 @@ export function makeAttachments({ talk, current, label, send, add }) {
     } else if (frame.kind === "data" && job.phase === "accepted") {
       job.party = party;
       take(job, frame);
-    } else if (frame.kind === "failed" && job.phase === "receipt") finish(job, "Your partner could not receive the file.");
-    else if (frame.kind === "saved" && job.phase === "receipt") finish(job, "Saved by your partner.");
+    } else if (frame.kind === "failed" && job.phase === "receipt") answered(job, "Your partner could not receive the file.");
+    else if (frame.kind === "saved" && job.phase === "receipt") answered(job, "Saved by your partner.");
     else return true;
     seen.add(message.sha256);
     return true;

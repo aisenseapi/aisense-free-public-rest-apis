@@ -12,7 +12,7 @@ declare( strict_types = 1 );
 $root = dirname( __DIR__ );
 $extensions = [ 'md', 'html', 'json', 'txt' ];
 // Files copied unchanged from a package, whose checksum another check holds them to: their text is the
-// package's, not ours. tools/aamio-files-format1.json is aamio-files 0.4.6's vectors/format1.json
+// package's, not ours. tools/aamio-files-format1.json is aamio-files 0.5.2's vectors/format1.json
 // (tools/check-try-aamio-files.mjs).
 $verbatim = [ 'tools/aamio-files-format1.json' ];
 $patterns = [

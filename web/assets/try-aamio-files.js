@@ -1,8 +1,8 @@
-// Browser adapter for the two aamio-files 0.5.0 protocols. See aamio/SOURCES.txt for the upstream files.
-import * as direct from "./aamio/aamio-files-0.5.0/core.js";
-import * as storage from "./aamio/aamio-files-0.5.0/storage.js";
+// Browser adapter for the two aamio-files 0.5.2 protocols. See aamio/SOURCES.txt for the upstream files.
+import * as direct from "./aamio/aamio-files-0.5.2/core.js";
+import * as storage from "./aamio/aamio-files-0.5.2/storage.js";
 
-export * from "./aamio/aamio-files-0.5.0/core.js";
+export * from "./aamio/aamio-files-0.5.2/core.js";
 export const MAX_BYTES = storage.LIMIT;
 
 export function protocol(size) {
@@ -35,6 +35,22 @@ export function approveStorage(agreement, partnerKey, signal) {
     fetch: (url, init) => fetch(url, { ...init, signal: AbortSignal.any([init.signal, signal]) }),
   };
 }
+
+/**
+ * Deletes the encrypted copy this tab uploaded, once nobody needs it. The token stays beside the packet and goes only to
+ * the service that gave it. True when the service has confirmed the deletion. The transfer's own fetch is not used: it
+ * stops with the transfer, and this comes after.
+ */
+export async function removeCopy(packet) {
+  try {
+    return await storage.remove(packet, { provider: "aisense" });
+  } catch {
+    return false;
+  }
+}
+
+/** What the sender is told about it. */
+export const copyWords = (gone) => gone ? "The encrypted copy in Storage is deleted." : "The encrypted copy may stay in Storage for up to 24 hours.";
 
 /** An aamio write address: 20 characters of base32. */
 export const ADDRESS = /^[a-z2-7]{20}$/;

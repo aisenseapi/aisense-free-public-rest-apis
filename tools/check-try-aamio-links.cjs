@@ -44,9 +44,11 @@ const proofVectors = JSON.parse(fs.readFileSync(path.join(__dirname, 'aamio-card
     assert.equal(actual, expected, name);
     paths.add(name);
   }
-  for (const folderName of ['qrcode-jsqr-1.4.0', 'qrcode-qrcast-0.5.0', 'aamio-files-0.5.0']) {
-    for (const file of fs.readdirSync(path.join(folder, folderName))) {
-      assert.ok(paths.has(folderName + '/' + file), 'missing checksum for ' + file);
+  for (const folderName of ['qrcode-jsqr-1.4.0', 'qrcode-qrcast-0.5.0', 'aamio-0.8.18', 'aamio-files-0.5.2', 'aamio-wasm-0.1.2']) {
+    for (const file of fs.readdirSync(path.join(folder, folderName), { recursive: true, withFileTypes: true })) {
+      if (!file.isFile()) continue;
+      const name = path.relative(folder, path.join(file.parentPath, file.name)).split(path.sep).join('/');
+      assert.ok(paths.has(name), 'missing checksum for ' + name);
     }
   }
   console.log('OK: ' + paths.size + ' local files match SOURCES.txt');
@@ -501,7 +503,7 @@ async function run(browser, width) {
     assert.ok(await page.isHidden('#earshot-again'), 'the card’s controls take one line once someone has answered');
     await page.click('#earshot-player-tools > summary');
     assert.ok(await page.isVisible('#earshot-again'));
-    // aamio 0.8.15 takes a signal for find, so Stop lets the find the board holds go at once.
+    // aamio takes a signal for find since 0.8.15, so Stop lets the find the board holds go at once.
     const abortedFinds = [];
     const onFailed = (request) => { if (request.url() === 'https://board.aamio.at/find') abortedFinds.push(request.failure()?.errorText || ''); };
     page.on('requestfailed', onFailed);

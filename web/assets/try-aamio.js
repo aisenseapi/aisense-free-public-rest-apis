@@ -27,23 +27,20 @@ import {
   threadSigningInput,
   expectedSeconds,
   describeSeconds,
-  isKey,
   hashPrefix,
   verify,
-  b64url,
-  unb64url,
   scopeAddress,
 } from "aamio";
-import * as aamioFiles from "./try-aamio-files.js?v=20261221a";
-import { makeCard, readCard, usableCard, decodedBytes, decodedText, makeDevicePacket, readDevicePacket, meterValue, toneState, randomScopeKey, wavFromChunks, checkCard, proofBand, pokeFields,
-  firstAnswer, PROOF_PREFIX, CARD_SLACK_SECONDS, CONTACT_TEXT, CONTACT_SECONDS, CONTACT_FRAGMENT, contactFragment, readContactFragment } from "./try-aamio-earshot.js?v=20261222f";
+import * as aamioFiles from "./try-aamio-files.js?v=20261225a";
+import { makeCard, readCard, usableCard, usableKey, decodedBytes, decodedText, makeDevicePacket, readDevicePacket, meterValue, toneState, randomScopeKey, wavFromChunks, checkCard, proofBand, pokeFields,
+  firstAnswer, PROOF_PREFIX, CARD_SLACK_SECONDS, CONTACT_TEXT, CONTACT_SECONDS, CONTACT_FRAGMENT, contactFragment, readContactFragment } from "./try-aamio-earshot.js?v=20261225a";
 import { makeTalk, partyOf, sameParty, nextPeer, draftId, wordsOf, HEARD_TITLE } from "./try-aamio-talk.js?v=20261222d";
 import { makePeople } from "./try-aamio-people.js?v=20261223b";
-import { makeAttachments } from "./try-aamio-attachments.js?v=20261223a";
+import { makeAttachments } from "./try-aamio-attachments.js?v=20261225a";
 import { mountEmoji } from "./try-aamio-emoji.js?v=20261222b";
 import { openCamera } from "./try-aamio-camera.js?v=20261223b";
-import { initDesk, draw as drawCode } from "./try-aamio-desk.js?v=20261223c";
-import { mountPoke, parsePartner } from "./try-aamio-poke.js?v=20261222d";
+import { initDesk, draw as drawCode } from "./try-aamio-desk.js?v=20261225a";
+import { mountPoke, parsePartner } from "./try-aamio-poke.js?v=20261225a";
 
 window.__tryAamioLoaded = true;
 
@@ -1467,7 +1464,7 @@ $("send-new").addEventListener("click", () => {
 
 // ------------------------------------------------- 3. another device: a file --
 //
-// aamio-files 0.5.0 formats 1 (direct) and 3 (encrypted Storage). This tab has an inbox only the
+// aamio-files 0.5.2 formats 1 (direct) and 3 (encrypted Storage). This tab has an inbox only the
 // partner's key may write to, and says where it is in presence, as the program does while it waits. Every frame is
 // sealed to the partner, signed, and names that inbox as reply_to, and a frame is taken only when it is verified,
 // sealed, from the partner's key, new, and names where to answer. A file is taken only into a folder the visitor
@@ -1494,7 +1491,7 @@ if (!canTake) {
 
 function partnerKey() {
   const key = $("files-partner").value.trim();
-  if (!isKey(key) || b64url(unb64url(key)) !== key) throw new FileStop("Write your partner's full public key: 43 characters, as aamio whoami prints it.");
+  if (!usableKey(key)) throw new FileStop("Write your partner's full public key: 43 characters, as aamio whoami prints it.");
   if (key === filesClient.keys.public) throw new FileStop("That is this tab's own key. Write your partner's key.");
   return key;
 }
@@ -1640,12 +1637,13 @@ async function sendFile(signal) {
   } catch (error) {
     throw new FileStop(`The file content was sent. Saving is unconfirmed. ${error.message}`);
   }
-  if (result.kind === "failed") {
-    setText(out, "Your partner could not save and check the file.", "is-bad");
-    return;
-  }
-  setText(out, `Saved by your partner: ${offer.name}, SHA-256 ${offer.sha256}`, "is-ok");
-  arrive("receipt", { tab: "files", title: "Your partner saved the file", words: offer.name, element: out, go: lead("files", out) });
+  const saved = result.kind === "saved";
+  const look = saved ? "is-ok" : "is-bad";
+  const words = saved ? `Saved by your partner: ${offer.name}, SHA-256 ${offer.sha256}.` : "Your partner could not save and check the file.";
+  setText(out, words, look);
+  if (saved) arrive("receipt", { tab: "files", title: "Your partner saved the file", words: offer.name, element: out, go: lead("files", out) });
+  // The partner has answered, and fetches the encrypted copy no more.
+  if (options) setText(out, `${words} ${aamioFiles.copyWords(await aamioFiles.removeCopy(packet))}`, look);
 }
 
 function reviewFile(offer, partner, signal, receiving) {
@@ -1659,7 +1657,8 @@ function reviewFile(offer, partner, signal, receiving) {
     (receiving ? "From " : "To ") + partner, `${offer.name} · ${offer.size.toLocaleString("en")} bytes`,
     "SHA-256 " + offer.sha256, "Transfer " + offer.id,
     ...(receiving ? [`Save to ${fileFolder.name}/${offer.name}`] : []),
-    large ? "AI SENSE Storage sees IP addresses, sizes and times. Only encrypted bytes go there, for up to 24 hours or three downloads. Approve this transfer only?"
+    large ? "AI SENSE Storage sees IP addresses, sizes and times. Only encrypted bytes go there, for up to 24 hours or three downloads."
+      + (receiving ? "" : " This tab deletes them as soon as your partner has the file.") + " Approve this transfer only?"
       : "Direct, through the sealed inbox.",
   ].join("\n");
   yes.textContent = large ? (receiving ? "Approve and save" : "Approve and offer")
@@ -1992,7 +1991,7 @@ function showWatching(state) {
 
 function showPost(state, post) {
   if (played !== state || !post || typeof post.text !== "string") return;
-  const key = isKey(post.key) ? post.key : null;
+  const key = usableKey(post.key) ? post.key : null;
   state.seen++;
   playerStep("talking");
   showWatching(state);
@@ -2441,7 +2440,7 @@ $("earshot-listen").addEventListener("click", exclusive(async () => {
   // The field comes with the card. A signed card is knocked on the way the aamio core does it, with an inbox of the
   // contact's own, and only before its end: the two minutes of slack are for hearing it.
   if (!heard.verified) {
-    converse("listen", { key: heard.key && isKey(heard.key) ? heard.key : null, w: null, sealed: false, card: heard }, {
+    converse("listen", { key: usableKey(heard.key) ? heard.key : null, w: null, sealed: false, card: heard }, {
       note: talk.lines().length ? "You heard a card." : "", draft: HEARD_WORDS,
       help: "Your words go through the card to the one who played it, and an inbox opens here for the answers." });
   } else if (!heard.ended) reviewCard(heard, "sound");
@@ -2694,7 +2693,7 @@ async function askTarget(signal) {
     named = null;
   }
   const key = named && typeof named.key === "string" ? named.key : "";
-  if (!isKey(key) || b64url(unb64url(key)) !== key) throw new AskStop("aamio.at did not name a valid key. Nothing was sent.");
+  if (!usableKey(key)) throw new AskStop("aamio.at did not name a valid key. Nothing was sent.");
   const prefix = hashPrefix(key);
   if (named.prefix !== prefix || named.link !== `https://poke.aamio.at/${prefix}#key=${key}`) {
     throw new AskStop("The key aamio.at named does not match its prefix. Nothing was sent.");
