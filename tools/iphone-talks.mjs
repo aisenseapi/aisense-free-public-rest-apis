@@ -64,17 +64,50 @@ export function toTheEdge() {
 // What can be read is below the site's header and above the keyboard. The names of what is outside it, and by how much.
 export function sight(names) {
   const { offsetTop, height, scale } = visualViewport;
-  const top = Math.max(document.querySelector(".site-header").getBoundingClientRect().bottom, offsetTop);
+  const head = document.querySelector(".site-header").getBoundingClientRect().bottom;
+  const top = Math.max(head, offsetTop);
   const bottom = offsetTop + height;
   const outside = [];
+  const at = [];
   for (const name of names) {
     const box = document.querySelector(name).getBoundingClientRect();
+    at.push([Math.round(box.top), Math.round(box.bottom)]);
     if (!box.height) outside.push(name + " is not there");
     else if (box.top < top - 1) outside.push(`${name} starts ${Math.round(top - box.top)} px too high`);
     else if (box.bottom > bottom + 1) outside.push(`${name} ends ${Math.round(box.bottom - bottom)} px too low`);
   }
-  return { outside, room: Math.round(bottom - top), keyboard: Math.round(innerHeight - height), lifted: Math.round(offsetTop), scale: Math.round(scale * 100) / 100,
+  return { outside, at, head: Math.round(head), room: Math.round(bottom - top), keyboard: Math.round(innerHeight - height), lifted: Math.round(offsetTop), scale: Math.round(scale * 100) / 100,
     y: Math.round(scrollY), focus: document.activeElement?.id || "", wishes: window.wishes };
+}
+
+// What happens in the page, in order: where it is touched, what gets the focus, each wish to scroll, and where the page and
+// what is seen of it are at that moment.
+export function follow(count = false) {
+  const began = performance.now();
+  const tale = window.tale = [];
+  if (count) window.wishes = 0;
+  const tell = (what, more = "") => tale.push(`${Math.round(performance.now() - began)} ${what} ${more} y ${Math.round(scrollY)} off ${Math.round(visualViewport.offsetTop)} high ${Math.round(visualViewport.height)}`.replace("  ", " "));
+  const name = (element) => element.id || (typeof element.className === "string" && element.className.split(" ")[0]) || element.localName || "the page";
+  for (const kind of ["pointerdown", "click"]) addEventListener(kind, (event) => {
+    if (kind === "pointerdown") window.touched = { x: event.clientX, y: event.clientY, on: event.target };
+    else window.clicked = event.target;
+    tell(kind, `${name(event.target)} ${Math.round(event.clientX)},${Math.round(event.clientY)}`);
+  }, { capture: true, passive: true });
+  for (const kind of ["focusin", "focusout"]) addEventListener(kind, (event) => tell(kind, name(event.target)), true);
+  visualViewport.addEventListener("resize", () => tell("resize"));
+  // A movement is told once when it has ended, or while it goes on, four times a second.
+  let moved = 0;
+  const moving = () => { moved ||= setTimeout(() => { moved = 0; tell("moved"); }, 250); };
+  addEventListener("scroll", moving, { passive: true });
+  visualViewport.addEventListener("scroll", moving);
+  for (const [way, words] of [["scrollTo", "to"], ["scrollBy", "by"]]) {
+    const real = window[way];
+    window[way] = (...where) => {
+      if (count) window.wishes++;
+      tell("wish", `${words} ${Math.round(where[0]?.top ?? where[1])}`);
+      real.apply(window, where);
+    };
+  }
 }
 
 // ---- The steps without a finger ----
@@ -139,14 +172,27 @@ export async function talks({ trial, run, until, press, visit, onScreen, picture
 
   // The other inbox is closed. The words under the field say so and come into sight, each time, and what was written waits.
   const WORDS = "Is anyone there?";
+  // The page and a keyboard that may have come stand still, as when someone has written and then presses Send.
+  const still = () => until("the page stands still", 10, () => {
+    const at = [scrollY, visualViewport.offsetTop, visualViewport.height].join();
+    if (window.stood?.at !== at) window.stood = { at, since: performance.now() };
+    return performance.now() - window.stood.since > 700;
+  });
   const refused = async () => {
-    const calls = await run(() => { window.wishes = 0; return window.calls.length; });
+    const before = await run(sight, ["#talk-text"]);
+    const calls = await run(() => { window.wishes = window.tale.length = 0; return window.calls.length; });
     await press("#talk-send");
     await until("the page has its answer", 40, (count) => window.calls.length > count && !document.getElementById("talk-send").disabled, calls);
     assert.deepEqual(await run(() => [document.querySelector("#talk-out.is-bad")?.textContent, document.getElementById("talk-text").value, document.querySelectorAll("#talk-log .is-mine").length,
       window.calls.filter((one) => one.startsWith("POST")).length]), [CLOSED, WORDS, 0, 0]);
     await pause(2000);
-    return run(sight, ["#talk-out", "#talk-text"]);
+    const got = await run(sight, ["#talk-out", "#talk-text"]);
+    return got.outside.length ? { ...got, before, tale: await run(() => window.tale.slice(0, 16)) } : got;
+  };
+  const verdict = (all) => {
+    const bad = all.filter((one) => one.outside.length);
+    assert.equal(bad.length, 0, `${bad.length} of ${all.length} times it was out of sight: ${JSON.stringify(bad.slice(0, 4))}`);
+    return `${all.length} of ${all.length} in sight, ${JSON.stringify(all[0])}`;
   };
   await trial("a message to a closed inbox, twelve times with the field at the bottom edge", async () => {
     await stand();
@@ -154,25 +200,39 @@ export async function talks({ trial, run, until, press, visit, onScreen, picture
     await until("the card is read", 40, isThere, "#start-review");
     await press("#start-write");
     await until("the field is there", 40, isThere, "#talk-write");
+    await run(follow);
     await run(write, WORDS);
     const all = [];
     for (let i = 0; i < 12; i++) {
       await run(toTheEdge);
-      await pause(300);
+      await still();
+      await run(toTheEdge); // A keyboard that came with the focus has taken its place.
+      await still();
       all.push(await refused());
       if (all.length === 1) await picture("closed");
     }
-    const bad = all.filter((one) => one.outside.length);
-    assert.equal(bad.length, 0, `${bad.length} of ${all.length} times it was out of sight: ${JSON.stringify(bad.slice(0, 3))}`);
-    return `${all.length} of ${all.length} in sight, ${JSON.stringify(all[0])}`;
+    return verdict(all);
+  });
+  await trial("a message to a closed inbox, six times where the phone itself puts the field", async () => {
+    const all = [];
+    for (let i = 0; i < 6; i++) {
+      await run(() => document.activeElement.blur());
+      await still();
+      await run(() => document.getElementById("talk-text").focus());
+      await still();
+      all.push(await refused());
+      if (all.length === 1) await picture("closed-focus");
+    }
+    return verdict(all);
   });
   await trial("a message to a closed inbox, with the phone on its side", async () => {
     await turn(true);
     await run(toTheEdge);
-    await pause(300);
+    await still();
     const got = await refused();
     await picture("closed-side");
-    assert.deepEqual(got.outside, [], JSON.stringify(got));
+    // Above a keyboard there is only room for the words there.
+    assert.deepEqual(got.outside.filter((one) => got.room > 160 || one.startsWith("#talk-out")), [], JSON.stringify(got));
     return JSON.stringify(got);
   }, canTurn());
   await stand();

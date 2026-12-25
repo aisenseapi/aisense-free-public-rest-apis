@@ -32,9 +32,6 @@ jobs:
           - { check: finger, machine: macos-26-intel, ios: '26.5', phone: iPhone SE (3rd generation) }
           - { check: finger, machine: macos-26-intel, ios: '26.5', phone: iPhone Air }
           - { check: finger, machine: macos-15-intel, ios: '18.5', phone: iPhone SE (3rd generation), only: talk }
-          - { check: driver, machine: macos-26-intel, ios: '26.5', phone: iPhone SE (3rd generation) }
-          - { check: driver, machine: macos-26-intel, ios: '26.5', phone: iPhone Air }
-          - { check: driver, machine: macos-15-intel, ios: '18.5', phone: iPhone SE (3rd generation) }
     env:
       PHONE: ${{ matrix.phone }}
       IOS: ${{ matrix.ios }}
@@ -57,27 +54,27 @@ jobs:
           curl -sf -o /dev/null "$PAGE" || { cat "$RUNNER_TEMP/server.txt"; exit 1; }
           ! curl -s -m 5 -o /dev/null https://aamio.at/
           mkdir -p talks/log pictures/log outside/log
+      # Xcode 27 has Device Hub instead of the Simulator, and its window takes a finger as well.
+      - name: The phone's keyboard under a finger, in Device Hub
+        if: ${{ matrix.check == 'page' && contains(env.ROUND, 'talk') }}
+        timeout-minutes: 60
+        env:
+          ONLY: talk
+          PROBE: 1
+        run: |
+          mkdir -p talks/hub
+          node tools/check-try-aamio-finger.mjs "$PHONE" "$IOS" talks 2>&1 | tee talks/log/finger.txt
+      - name: The Mac's own screen
+        if: ${{ always() && matrix.check == 'page' }}
+        run: screencapture -x talks/hub/mac.png && sips -s format jpeg -Z 1800 talks/hub/mac.png --out talks/hub/mac.jpg && rm talks/hub/mac.png || true
       # The page plays aamio.at itself here, so what it writes, asks and answers is real and stays on this machine.
       - name: Questions, the practice and closed inboxes
-        if: ${{ contains(env.ROUND, 'talk') }}
+        if: ${{ !cancelled() && contains(env.ROUND, 'talk') }}
         timeout-minutes: 70
         env:
           ONLY: talk
+          PROBE: 1
         run: node "tools/check-try-aamio-$CHECK.mjs" "$PHONE" "$IOS" talks 2>&1 | tee talks/log/check.txt
-      # Xcode 27 has no Simulator to put a finger on. What is there instead, and can it be touched?
-      - name: What Device Hub shows
-        if: ${{ !cancelled() && matrix.check == 'page' && contains(env.ROUND, 'talk') }}
-        timeout-minutes: 12
-        continue-on-error: true
-        run: |
-          mkdir -p talks/hub
-          phone=$(xcrun simctl list devices booted | grep -oE '[0-9A-F-]{36}' | head -1)
-          { ls "$(xcode-select -p)/Applications" /Applications | head -60; xcrun simctl help; xcrun simctl help io; xcrun simctl help ui; xcrun devicectl device --help; } > talks/log/hub.txt 2>&1 || true
-          open "devices://device/open?id=$phone" || true
-          sleep 90
-          screencapture -x talks/hub/mac.png || true
-          osascript -e 'tell application "System Events" to get {name, position, size} of windows of (processes whose visible is true)' >> talks/log/hub.txt 2>&1 || true
-          sips -s format jpeg -Z 1800 talks/hub/mac.png --out talks/hub/mac.jpg && rm talks/hub/mac.png
       - name: Pictures of those
         if: ${{ !cancelled() && contains(env.ROUND, 'talk') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

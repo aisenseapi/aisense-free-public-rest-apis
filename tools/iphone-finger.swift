@@ -1,7 +1,7 @@
 // Someone in front of the simulated iPhone: reads the words in a picture of its screen, and presses with the mouse,
 // which the Simulator makes into a finger.
 //
-//   finger window                            the phone's window on the Mac: x y width height
+//   finger window [app]                      the phone's window on the Mac: x y width height
 //   finger see <picture.png>                 the picture's width and height, then every line of words: x y width height words
 //   finger drag <x> <y> <x2> <y2> <seconds>  presses, moves and lets go. The same place twice is a tap.
 //
@@ -20,7 +20,8 @@ switch given.count > 1 ? given[1] : "" {
 case "window":
   let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
   var box = CGRect.zero
-  for one in list where one[kCGWindowOwnerName as String] as? String == "Simulator" {
+  let app = given.count > 2 ? given[2] : "Simulator"
+  for one in list where one[kCGWindowOwnerName as String] as? String == app {
     guard let bounds = one[kCGWindowBounds as String] as? NSDictionary, let here = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { continue }
     if here.width * here.height > box.width * box.height { box = here }
   }
@@ -64,5 +65,5 @@ case "drag":
   mouse(.leftMouseUp, to)
   usleep(100_000)
 default:
-  print("finger window | finger see <picture.png> | finger drag <x> <y> <x2> <y2> <seconds>")
+  print("finger window [app] | finger see <picture.png> | finger drag <x> <y> <x2> <y2> <seconds>")
 }

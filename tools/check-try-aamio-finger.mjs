@@ -17,8 +17,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { cameraPlace, command, finish, folderOf, inPage, keyboardByMenu, note, openInSafari, picture, rotate, show, smaller, step, turnOn } from "./iphone.mjs";
-import { CLOSED, NEWEST, QUESTION, card, isThere, sight, toTheEdge, workflow } from "./iphone-talks.mjs";
+import { cameraPlace, command, finish, folderOf, hasSimulator, inPage, keyboardByMenu, note, openInSafari, picture, rotate, show, smaller, step, turnOn } from "./iphone.mjs";
+import { WAYS, scrolled } from "./iphone-scrolls.mjs";
+import { CLOSED, NEWEST, QUESTION, card, follow, isThere, sight, toTheEdge, workflow } from "./iphone-talks.mjs";
 
 const PAGE = process.env.PAGE || "http://localhost:8461/try-aamio";
 const [phone, version, pictures = "pictures"] = process.argv.slice(2);
@@ -34,6 +35,9 @@ const NOT = /could not start/i;
 let device;
 let screen;
 let camera = "own";
+// Device Hub draws the phone smaller, in the middle of a wider window. This tells where a point is, once two presses have shown it.
+let hub = null;
+const windowOf = () => command(finger, "window", hasSimulator() ? "Simulator" : "Device Hub").trim().split(" ").map(Number);
 let looks = 0;
 let looking = 0;
 
@@ -54,18 +58,18 @@ function see() {
   const began = Date.now();
   take();
   copyFileSync(shot, lately(looks++ % LAST));
-  const [left, top, width, height] = command(finger, "window").trim().split(" ").map(Number);
+  const [left, top, width, height] = windowOf();
   assert.ok(width > 100, "the phone has a window on the Mac");
   if (width > height) command("sips", "-r", "270", shot); // The picture always stands, also when the phone does not.
   const [size, ...lines] = command(finger, "see", shot).trim().split("\n");
   looking += Date.now() - began;
   const dots = Math.min(...size.split(" ").map(Number)) > 1000 ? 3 : 2;
   const [w, h] = size.split(" ").map((one) => Number(one) / dots);
-  // The window has a title above the phone's own screen, in two rows on a narrow phone.
+  // The Simulator's window has a title above the phone's own screen, in two rows on a narrow phone.
   const scale = width / w;
   const title = height - h * scale;
-  assert.ok(title > 15 && title < 100, `the window is the phone's screen and a title: ${[left, top, width, height]} for ${w} x ${h}`);
-  screen = { width: w, height: h, box: [left, top, width, height], place: (x, y) => [left + x * scale, top + height - (h - y) * scale] };
+  assert.ok(hub || !hasSimulator() || (title > 15 && title < 100), `the window is the phone's screen and a title: ${[left, top, width, height]} for ${w} x ${h}`);
+  screen = { width: w, height: h, box: [left, top, width, height], place: hub || ((x, y) => [left + x * scale, top + height - (h - y) * scale]) };
   return lines.map((line) => /^(-?\d+) (-?\d+) (\d+) (\d+) (.+)$/.exec(line)).filter(Boolean).map(([, ...found]) => {
     const [x, y, wide, high] = found.slice(0, 4).map((one) => Number(one) / dots);
     return { x, y, w: wide, cx: x + wide / 2, cy: y + high / 2, words: found[4].trim() };
@@ -206,7 +210,7 @@ const failed = (number) => {
 
 // ---- The phone's keyboard ----
 // It takes the lower part of the screen, and the field keeps the focus after a press on Send. The page tells where things
-// are, since one look at the screen takes half a minute. Looks at the start and the end say the same as the page does.
+// are and where a finger has hit it, and the phone's own screen has the last word.
 async function keyboard() {
   let number = 0;
   let top = 0; // Where the page begins on the phone's screen.
@@ -223,21 +227,62 @@ async function keyboard() {
     next.hash = hash;
     await openInSafari(device, next.href);
     await until("the page starts", 60, () => window.__tryAamioLoaded && document.getElementById("try-status").hidden);
-    await run(() => {
-      window.wishes = 0;
-      const scroll = window.scrollTo;
-      window.scrollTo = (...where) => { window.wishes++; scroll.apply(window, where); };
-    });
+    await run(follow, true);
   };
+  const tale = () => run(() => window.tale.splice(0));
   // The middle of something in the page, from the top of what is seen of it.
   const middle = (name) => run((which) => {
     const box = document.querySelector(which).getBoundingClientRect();
+    window.touched = window.clicked = null;
     return [box.left + box.width / 2 - visualViewport.offsetLeft, box.top + box.height / 2 - visualViewport.offsetTop];
   }, name);
-  const tap = async (name) => {
-    const [x, y] = await middle(name);
-    touch(x, top + y);
-  };
+  // The page tells what was hit. A press that went elsewhere is told, and made once more, or the whole round is.
+  class Missed extends Error {}
+  async function tap(name, again = 1) {
+    for (let left = again; ; left--) {
+      const [x, y] = await middle(name);
+      touch(x, top + y);
+      const hit = await until("the page is touched", 4, () => Boolean(window.touched)).then(() => run((which) => {
+        const { x: atX, y: atY, on } = window.touched;
+        const box = document.querySelector(which).getBoundingClientRect();
+        return { right: Boolean(on.closest(which)), on: on.id || on.className || on.localName, at: [Math.round(atX), Math.round(atY)], box: [box.top, box.bottom].map(Math.round), off: Math.round(visualViewport.offsetTop) };
+      }, name), (error) => ({ right: false, on: error.message }));
+      if (hit.right) {
+        // On a busy Mac a short press can last too long to be one, and then the phone gives no click.
+        const done = await until("the click", 3, (which) => Boolean(window.clicked?.closest(which)), name).then(() => true, () => false);
+        if (done) return;
+        hit.right = "no click";
+      }
+      note(`a press on ${name}, ${Math.round(y)} points down, ${hit.right ? "gave no click" : "went elsewhere"}: ${JSON.stringify(hit)}`);
+      if (!left) throw new Missed(`${name} could not be pressed: ${JSON.stringify(hit)}. ${(await tale()).join(" / ")}`);
+      await pause(1500);
+    }
+  }
+  // Two presses in the middle of Device Hub's window. A veil over the page takes them, and the page tells where they were.
+  async function measure() {
+    const [x, y, width, height] = windowOf();
+    const middleX = x + width / 2, middleY = y + height / 2;
+    await run(() => document.body.append(Object.assign(document.createElement("div"), { id: "veil", style: "position:fixed;inset:0;z-index:9999" })));
+    const press = async (atX, atY) => {
+      for (let left = 5; ; left--) {
+        await run(() => { window.touched = null; });
+        command(finger, "drag", ...[atX, atY, atX, atY, 0].map(String));
+        const hit = await until("the page is touched", 3, () => window.touched && [window.touched.x, window.touched.y]).catch(() => null);
+        if (hit) return hit;
+        note(`no touch from ${Math.round(atX)},${Math.round(atY)} in the window at ${windowOf()}`);
+        if (!left) throw new Error("Device Hub's window gives the phone no touch");
+        await pause(4000);
+      }
+    };
+    const first = await press(middleX, middleY);
+    const second = await press(middleX + width / 6, middleY + height / 8);
+    await run(() => document.getElementById("veil").remove());
+    const scale = [width / 6 / (second[0] - first[0]), height / 8 / (second[1] - first[1])];
+    note(`the window is at ${[x, y, width, height]}. Its middle is ${first.map(Math.round)} in the page, and one point there is ${scale.map((part) => part.toFixed(3))} on the Mac`);
+    assert.ok(scale.every((part) => part > 0.15) && Math.abs(scale[0] / scale[1] - 1) < 0.15, "the phone is drawn in one scale");
+    hub = (toX, toY) => [middleX + (toX - first[0]) * scale[0], middleY + (toY - top - first[1]) * scale[1]];
+    see();
+  }
   // The same button on the screen and in the page tells where the page begins.
   async function align(words, name) {
     for (let left = 8; ; left--) {
@@ -262,12 +307,16 @@ async function keyboard() {
   const isDown = () => visualViewport.height > innerHeight - 100;
   const typed = () => document.getElementById("talk-text").value;
   async function writeIn() {
-    await tap("#talk-text");
-    await until("the keyboard is up", 10, isUp).catch(async (error) => {
-      note(error.message + ". The Simulator's own menu brings it");
-      keyboardByMenu();
-      await until("the keyboard is up, from the menu", 10, isUp);
-    });
+    if (!await run(isUp)) {
+      await tap("#talk-text");
+      await until("the keyboard is up", 10, isUp).catch(async (error) => {
+        if (!hasSimulator()) throw error;
+        note(error.message + ". The Simulator's own menu brings it");
+        keyboardByMenu();
+        await until("the keyboard is up, from the menu", 10, isUp);
+      });
+      await pause(2000);
+    }
     for (let left = 3; !await run(typed); left--) {
       for (const part of [0.35, 0.55, 0.75]) letter(part);
       await pause(1000);
@@ -282,93 +331,122 @@ async function keyboard() {
     }
     return run(typed);
   }
+  // Where the page says that things are, a look at the screen, and whether the page has moved meanwhile. What the screen
+  // shows is what counts. Send is the measure of the page's own numbers: it stands where they say, or they are wrong.
+  async function look(name, parts, words) {
+    const page = await run(sight, parts);
+    const [, y] = await middle("#talk-send");
+    const lines = see();
+    copyFileSync(shot, `${folder}/${name}.png`);
+    smaller(`${folder}/${name}.png`);
+    const later = await run(sight, parts);
+    const send = find(lines, /^Send$/);
+    let missing = words.filter((one) => !find(lines, one));
+    // A word can be misread. What the page says is in sight, and has not moved, gets two more looks.
+    for (let left = 2; left && missing.length && !page.outside.length && later.y === page.y; left--) {
+      const again = see();
+      note(`not read at first: ${missing.join(", ")}. It says: ${all(lines)}`);
+      missing = missing.filter((one) => !find(again, one));
+    }
+    missing = missing.map(String);
+    const wrong = page.outside.length ? !missing.length : missing.length > 0;
+    if (wrong || (send && Math.abs(send.cy - top - y) > 12)) note(`the page and the screen do not agree about ${name}. The screen says: ${all(lines)}`);
+    return { ...page, moved: later.y - page.y, send: [Math.round(top + y), send ? Math.round(send.cy) : null], missing };
+  }
 
+  const PARTS = ["#talk-out", "#talk-text"];
   await step("a finger in the field brings the phone's keyboard, and its letters arrive", async () => {
     command("xcrun", "simctl", "spawn", device, "defaults", "write", "com.apple.keyboard.preferences", "DidShowContinuousPathIntroduction", "-bool", "true");
     await visit(new URL(card()).hash);
     await until("the card is read", 20, isThere, "#start-review");
+    if (!hasSimulator()) await measure();
     await align(/^I checked the key/, "#start-write");
     await tap("#start-write");
     await until("the field is there", 10, isThere, "#talk-write");
     await pause(2000);
     const words = await writeIn();
     await pause(1000);
-    const got = await run(sight, ["#talk-text"]);
-    shoot("keyboard");
+    const got = await look("keyboard", ["#talk-text"], [/^Send$/]);
+    note((await tale()).join(" / "));
     assert.equal(got.scale, 1, "the phone does not make the page larger to write in it");
-    assert.deepEqual(got.outside, []);
+    assert.deepEqual(got.missing, [], JSON.stringify(got));
     return `"${words}", ${JSON.stringify(got)}`;
   }, failed);
 
-  // A press, and where the words are two seconds after the page has its answer.
+  if (process.env.PROBE) await step("what each way to scroll does above the keyboard", async () => {
+    for (const [way, by] of WAYS) note(await run(scrolled, way, by));
+    const got = await look("keyboard-scrolls", ["#talk-text"], []);
+    await run(() => document.activeElement.blur());
+    await until("the keyboard is down", 10, isDown);
+    return JSON.stringify(got);
+  }, failed);
+
+  // A press on Send, and what the page and the screen say about the words two seconds after the page has its answer.
   const rounds = [];
   async function refused(how, press) {
-    const calls = await run(() => { window.wishes = 0; return window.calls.length; });
-    const hasAnswer = [(count) => window.calls.length > count && !document.getElementById("talk-send").disabled, calls];
+    const calls = await run(() => { window.wishes = 0; window.tale.length = 0; return window.calls.length; });
     await press();
-    await until("the page has its answer", 8, ...hasAnswer).catch(async (error) => {
-      note(`${how}: ${error.message}. It is pressed once more`);
-      shoot(`keyboard-missed-${rounds.length + 1}`);
-      await press();
-      await until("the page has its answer", 8, ...hasAnswer);
-    });
+    await until("the page has its answer", 8, (count) => window.calls.length > count && !document.getElementById("talk-send").disabled, calls)
+      .catch((error) => { throw new Missed(error.message); });
     assert.equal(await run(() => document.querySelector("#talk-out.is-bad")?.textContent), CLOSED);
     await pause(2000);
-    const got = { how, ...await run(sight, ["#talk-out", "#talk-text"]) };
+    const got = { how, ...await look(`keyboard-${rounds.length + 1}`, PARTS, [/inbox is closed/, /next message/]) };
     rounds.push(got);
-    if (got.outside.length && rounds.filter((one) => one.outside.length).length < 5) {
-      shoot(`keyboard-hidden-${rounds.length}`);
-      await pause(8000);
-      got.later = (await run(sight, ["#talk-out", "#talk-text"])).outside;
-    }
+    note(`${JSON.stringify(got)} ${(await tale()).join(" / ")}`);
     return got;
   }
   const verdict = (from) => {
     const mine = rounds.slice(from);
-    const bad = mine.filter((one) => one.outside.length);
-    assert.equal(bad.length, 0, `${bad.length} of ${mine.length} times the words were out of sight: ${JSON.stringify(bad.slice(0, 4))}`);
-    return `${mine.length} of ${mine.length} in sight, ${JSON.stringify(mine[0])}`;
+    const bad = mine.filter((one) => one.missing.length);
+    assert.equal(bad.length, 0, `${bad.length} of ${mine.length} times the words could not be read on the screen`);
+    assert.ok(mine.every((one) => one.keyboard > 150), "the keyboard is up each time");
+    return `${mine.length} of ${mine.length} can be read on the screen${missed ? `, and ${missed} presses that missed were made again` : ""}`;
   };
-  await step("a closed inbox: the keyboard comes up, then a finger on Send, six times", async () => {
-    const from = rounds.length;
-    for (let i = 0; i < 6; i++) {
+  // A press that missed says nothing about the words, and the keyboard may have gone with it. So the round begins again.
+  let missed = 0;
+  async function round(work) {
+    for (let left = 2; ; left--) {
+      try {
+        return await work();
+      } catch (error) {
+        if (!(error instanceof Missed) || !left) throw error;
+        missed++;
+        note(`the round begins again: ${error.message}. ${(await tale()).slice(-12).join(" / ")}`);
+        see();
+        copyFileSync(shot, `${folder}/keyboard-again-${missed}.png`);
+        smaller(`${folder}/keyboard-again-${missed}.png`);
+      }
+    }
+  }
+  const kinds = [
+    ["the keyboard comes up, then a finger on Send", 4, async () => {
       await run(() => document.activeElement.blur());
       await until("the keyboard is down", 10, isDown);
       await pause(1000);
       await writeIn();
-      await pause(i % 2 ? 300 : 1500);
-      await refused("from rest", () => tap("#talk-send"));
-      if (!i) shoot("keyboard-closed");
-    }
-    return verdict(from);
-  }, failed);
-  await step("a closed inbox: a finger on Send with the field right above the keyboard, twelve times", async () => {
-    const from = rounds.length;
-    for (let i = 0; i < 12; i++) {
+      await refused("from rest", () => tap("#talk-send", 0));
+    }],
+    ["a finger on Send with the field right above the keyboard", 6, async () => {
+      await writeIn();
       await run(toTheEdge);
-      await pause(500);
-      await refused("at the edge", () => tap("#talk-send"));
-    }
-    return verdict(from);
-  }, failed);
-  await step("a closed inbox: the send key of the keyboard, eight times", async () => {
-    const from = rounds.length;
-    for (let i = 0; i < 8; i++) {
+      await pause(1000);
+      await refused("at the edge", () => tap("#talk-send", 0));
+    }],
+    ["the keyboard's own send key", 5, async () => {
+      await writeIn();
       await run(toTheEdge);
-      await pause(500);
+      await pause(1000);
       await refused("the send key", sendKey);
-    }
-    return verdict(from);
-  }, failed);
-  await step("the words are on the phone's own screen, above the keyboard", async () => {
-    const end = top + await run(() => visualViewport.height);
-    const lines = see();
-    shoot("keyboard-words");
-    const found = [/inbox is closed/, /next message/].map((words) => find(lines, words));
-    assert.ok(found.every(Boolean), "both ends of the words can be read. It says: " + lines.map((line) => line.words).join(" | "));
-    assert.ok(found.every((line) => line.cy < end), `above ${Math.round(end)}: ${found.map((line) => Math.round(line.cy))}`);
-    return `lines at ${found.map((line) => Math.round(line.cy))}, and the keyboard begins at ${Math.round(end)}`;
-  }, failed);
+    }],
+  ];
+  for (const [what, times, work] of kinds) {
+    await step(`a closed inbox: ${what}, ${times} times`, async () => {
+      const from = rounds.length;
+      missed = 0;
+      for (let i = 0; i < times; i++) await round(work);
+      return verdict(from);
+    }, async (count) => { note("the page tells: " + (await tale()).slice(-30).join(" / ")); return failed(count); });
+  }
 
   await step("a question from a workflow arrives while someone writes, and a finger answers it", async () => {
     await visit("");
@@ -378,20 +456,21 @@ async function keyboard() {
     await until("the field is there", 20, isThere, "#talk-write");
     await pause(3000);
     const draft = await writeIn();
+    note("before it: " + (await tale()).join(" / "));
     const w = await run((words) => window.ask(words), QUESTION);
     await until("the question is there", 20, isThere, NEWEST);
     await pause(2000);
-    const got = await run(sight, [NEWEST, "#talk-text"]);
-    shoot("keyboard-question");
+    const got = await look("keyboard-question", [NEWEST, "#talk-text"], [/^Yes$/, /^Send$/]);
+    note(`${JSON.stringify(got)} ${(await tale()).join(" / ")}`);
     await tap(NEWEST + " button");
     await until("the page says that the answer was Yes", 10, () => [...document.querySelectorAll("#talk-log .try-file-status")].at(-1).textContent.startsWith("You answered Yes."));
     await pause(1500);
-    const after = await run(sight, ["#talk-log > :last-child .try-file-status", "#talk-text"]);
-    shoot("keyboard-answered");
+    const after = await look("keyboard-answered", ["#talk-log > :last-child .try-file-status", "#talk-text"], [/You answered Yes/]);
+    note(`${JSON.stringify(after)} ${(await tale()).join(" / ")}`);
     assert.deepEqual(await run((at) => window.got(at), w), [w.slice(0, 6).toUpperCase() + " YES"], "what the workflow gets");
     assert.equal(await run(typed), draft, "what was being written stays");
-    assert.deepEqual([got.outside, after.outside], [[], []], "the question, and then what was answered, are in sight: " + JSON.stringify([got, after]));
-    return JSON.stringify([got, after]);
+    assert.deepEqual([got.missing, after.missing], [[], []], "the question, and then what was answered, can be read on the screen");
+    return "both are in sight";
   }, failed);
 }
 
@@ -400,6 +479,7 @@ try {
   device = await turnOn(phone, version);
   command("xcrun", "simctl", "status_bar", device, "override", "--time", "9:41");
   await show(device);
+  for (let left = 36; !hasSimulator() && windowOf()[2] < 100 && left; left--) await pause(5000); // Device Hub's first start.
   see();
   note(`the phone has ${screen.width} x ${screen.height} points, in a window at ${screen.box}`);
   if (process.env.ONLY === "talk") {

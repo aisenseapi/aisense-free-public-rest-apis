@@ -83,8 +83,9 @@ export async function openInSafari(device, where) {
   }
 }
 
-// The phone's window on the Mac, without a frame around it.
+// The phone's window on the Mac, without a frame around it. Xcode 27 has Device Hub instead of the Simulator.
 export async function show(device) {
+  if (!hasSimulator()) return command("open", `devices://device/open?id=${device}`);
   try {
     command("pgrep", "-x", "Simulator");
   } catch {
