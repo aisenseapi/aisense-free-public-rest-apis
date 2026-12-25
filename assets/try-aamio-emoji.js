@@ -1,3 +1,5 @@
+import { seen } from "./try-aamio-talk.js?v=20261226a";
+
 // Emoji in a draft are ordinary text. A reaction is a separate sealed message to the other person
 // on that particular line, even when the field now writes to someone else.
 const EMOJI = [
@@ -28,11 +30,11 @@ function makePicker() {
     if (!anchor) return;
     if (!anchor.getClientRects().length) return close();
     const box = anchor.getBoundingClientRect();
-    const view = window.visualViewport;
-    const left = (view?.offsetLeft ?? 0) + 8;
-    const top = (view?.offsetTop ?? 0) + 8;
-    const width = (view?.width ?? innerWidth) - 16;
-    const height = (view?.height ?? innerHeight) - 16;
+    const view = seen();
+    const left = view.left + 8;
+    const top = view.top + 8;
+    const width = view.width - 16;
+    const height = view.height - 16;
     // On a long message the visitor can hold the text even when the button itself has scrolled away.
     const line = anchor.closest(".can-react");
     const target = line?.getBoundingClientRect() || box;
@@ -41,11 +43,14 @@ function makePicker() {
     if (target.bottom < first || target.top > Math.min(top + height, log?.bottom ?? Infinity)) return close();
     panel.style.maxWidth = width + "px";
     panel.style.maxHeight = height + "px";
+    // What stays put on the screen can be counted from another top than what is measured, so the picker shows its own start.
+    panel.style.left = panel.style.top = "0px";
+    const start = panel.getBoundingClientRect();
     const x = box.right - panel.offsetWidth;
     const above = Math.max(first, box.top) - panel.offsetHeight - 6;
     const y = above >= top ? above : Math.max(first, box.bottom) + 6;
-    panel.style.left = Math.max(left, Math.min(x, left + width - panel.offsetWidth)) + "px";
-    panel.style.top = Math.max(top, Math.min(y, top + height - panel.offsetHeight)) + "px";
+    panel.style.left = Math.max(left, Math.min(x, left + width - panel.offsetWidth)) - start.left + "px";
+    panel.style.top = Math.max(top, Math.min(y, top + height - panel.offsetHeight)) - start.top + "px";
   }
   function outside(event) {
     if (anchor && !anchor.contains(event.target) && !panel.contains(event.target)) close();
