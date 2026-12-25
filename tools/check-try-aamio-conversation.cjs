@@ -70,6 +70,10 @@ async function qrPng(text) {
 // A small aamio: inboxes, the board with its scopes, and a decoder that hears the card played last.
 function world() {
   const inboxes = new Map();
+  // Addresses where aamio.at still knows of an inbox: one that is open, or one a test took from the map, which has just
+  // expired and refuses with 410. A while later nothing is left there, and at once when the owner closes it. A message to
+  // such an address opens a new inbox that nobody reads, and is answered like any other. Only the gate tells.
+  const kept = new Set();
   const storage = new Map();
   const uploads = [];
   const posts = [];
@@ -118,13 +122,25 @@ function world() {
       if (req.method() === 'PUT') {
         const allow = headers['x-allow']?.split(',') || [];
         inboxes.set(w, { allow, messages: [], ttl: Number(headers['x-ttl']) });
+        kept.add(w);
         log.push('open');
         return json({ allow, expire_at: now() + Number(headers['x-ttl']) }, 201);
       }
-      if (req.method() === 'DELETE') { inboxes.delete(w); return json({}); }
-      if (action === 'gate') return json({});
+      if (req.method() === 'DELETE') {
+        inboxes.delete(w);
+        kept.delete(w);
+        return json({ deleted: true });
+      }
+      if (!kept.has(w)) {
+        if (action === 'gate') return json({ error: 'No thread' }, 404);
+        if (req.method() === 'POST') {
+          inboxes.set(w, { allow: [], messages: [], ttl: 600 });
+          kept.add(w);
+        }
+      }
       const inbox = inboxes.get(w);
-      if (!inbox) return json({ error: 'No such inbox' }, 410);
+      if (!inbox) return json({ error: 'Thread has expired' }, 410);
+      if (action === 'gate') return json({});
       if (action === 'after') {
         for (const end = Date.now() + 1200; Date.now() < end && inboxes.has(w) && inbox.messages.length <= Number(after);) await pause(30);
         return json({ exists: true, messages: inbox.messages.slice(Number(after)), next: inbox.messages.length });
@@ -175,7 +191,7 @@ function world() {
     if (url.pathname.includes('/audio_decode/')) return json({ error: 'No intact data packet found.' }, 422);
     return route.abort();
   }
-  return { route, inboxes, posts, log, put, storage, uploads, qr, get card() { return card; } };
+  return { route, inboxes, posts, log, put, storage, uploads, qr, sweep: (w) => kept.delete(w), get card() { return card; } };
 }
 
 const SCREENS = { computer: [1280, 800], phone: [390, 660], small: [320, 568], side: [667, 331], long: [776, 356], tall: [1110, 1267] };
@@ -233,6 +249,33 @@ async function says(page, words, { box = '#talk', key = false } = {}) {
   else await page.click(box + '-send');
   await page.waitForFunction(([text, id]) => [...document.querySelectorAll(id + ' .is-mine .try-talk-words')].some((line) => line.textContent === text), [words, box]);
   assert.equal(await page.inputValue(box + '-text'), '', 'the field is ready for the next line');
+}
+
+// The other inbox is closed. The page says so beside the field, the words wait there, and nothing is sent or looks sent.
+// A keyboard takes the lower part of a phone's screen without changing the page's own height, and the phone lifts the field
+// above it.
+async function refused(page, aamio, words, keyboard = 0) {
+  if (keyboard) await page.evaluate((taken) => {
+    const height = innerHeight - taken;
+    Object.defineProperty(window, 'visualViewport', { value: { offsetTop: 0, height } });
+    const field = document.querySelector('#talk-text');
+    field.focus();
+    scrollBy({ top: field.getBoundingClientRect().bottom + 12 - height, behavior: 'instant' });
+  }, keyboard);
+  const lines = await page.locator('#talk-log .is-mine').count();
+  const sent = () => aamio.log.filter((entry) => entry !== 'open').length;
+  const before = sent();
+  if (words !== await page.inputValue('#talk-text')) await page.fill('#talk-text', words);
+  await page.click('#talk-send');
+  // The button is back when the attempt is over. Until then the text can be the one from the attempt before.
+  await page.waitForFunction(() => !document.querySelector('#talk-send').disabled);
+  assert.equal(await page.textContent('#talk-out.is-bad'),
+    'Stopped. Their inbox is closed, so nothing was sent. Ask for a new contact card, or wait for their next message.');
+  assert.equal(await page.inputValue('#talk-text'), words, 'the words wait in the field');
+  assert.equal(await page.locator('#talk-log .is-mine').count(), lines, 'no line looks sent');
+  assert.equal(sent(), before, 'nothing is sent');
+  await inView(page, ['#talk-text', '#talk-out']);
+  if (keyboard) await page.waitForFunction((taken) => document.querySelector('#talk-out').getBoundingClientRect().bottom <= innerHeight - taken, keyboard, { timeout: 2500 });
 }
 
 const played = async (page) => {
@@ -436,6 +479,13 @@ async function workflow(browser, aamio, link) {
         reply_to: inbox.w, reply_to_expires_at: until, from: hashPrefix(client.keys.public) }, { encryptTo: sealed ? key : null });
       return { w: inbox.w, code };
     };
+    // An agent that writes on its own: with an inbox it has opened, or at an address where it only waits.
+    window.tell = async (text, at) => {
+      const inbox = at ? { w: at } : await client.open({ ttl: 600 });
+      asked.set(inbox.w, { inbox });
+      await client.send(address, { text, reply_to: inbox.w, from: hashPrefix(client.keys.public) }, { encryptTo: key });
+      return inbox.w;
+    };
     window.answers = async (w) => {
       const { inbox, code } = asked.get(w);
       const { messages } = await client.read(inbox, { wait: 1 });
@@ -443,9 +493,12 @@ async function workflow(browser, aamio, link) {
         json.text.trim().toUpperCase().startsWith(code + ' ')).map(({ json }) => json.text.trim().slice(code.length + 1)).filter((value) => /^(yes|no)$/i.test(value));
       return [valid[0] ?? null, messages.length];
     };
+    // With its answer, or when it no longer waits, the workflow closes the inbox.
+    window.finish = (w) => client.close(asked.get(w).inbox);
   }, new URL(link).hash);
   return { page, ask: (words, sealed = true) => page.evaluate(([text, on]) => window.ask(text, on), [words, sealed]),
-    answers: (w) => page.evaluate((at) => window.answers(at), w) };
+    tell: (text, w) => page.evaluate(([words, at]) => window.tell(words, at), [text, w]),
+    answers: (w) => page.evaluate((at) => window.answers(at), w), finish: (w) => page.evaluate((at) => window.finish(at), w) };
 }
 const answerButtons = (page) => page.locator('#talk-log .try-question button:visible');
 // The newest line has its buttons inside the box and on the screen. A line taller than the box shows its end.
@@ -478,7 +531,7 @@ const scenarios = {
     assert.equal(await b.textContent('#talk-with'), 'with ' + await myLabel(a));
     assert.equal(await b.textContent('#talk-out'), 'Delivered to inbox');
     await b.click('#talk-keys summary');
-    assert.match(await b.innerText('#talk-receipt'), /Delivered as message.*does not confirm that it was read/);
+    assert.match(await b.innerText('#talk-receipt'), /Delivered as message.*It asks for no work\..*does not confirm that it was read/);
     await b.click('#talk-keys summary');
     assert.ok(await a.isHidden('#talk-recipients'));
     await a.fill('#talk-text', 'For the first scanner');
@@ -1130,10 +1183,23 @@ const scenarios = {
     assert.deepEqual(await answerButtons(a).allTextContents(), ['Send No again']);
     assert.deepEqual(await flow.answers(w), ['NO', 1]);
     await a.unroute('https://aamio.at/' + w);
-    aamio.inboxes.delete(w);
+    await flow.finish(w);
     await answerButtons(a).click();
     await questionSays(a, 'This question is closed. Your answer was not confirmed.');
     assert.equal(await answerButtons(a).count(), 0);
+    // A workflow that is stopped takes no answer, and none is left in an inbox nobody reads. The last one stops before
+    // this tab has seen its inbox.
+    for (const [words, unseen, closed] of [['And the third one?', false, 2], ['And the fourth one?', true, 3]]) {
+      if (unseen) await a.route('https://aamio.at/*/gate', (route) => route.abort());
+      const stopped = await flow.ask(words);
+      await reads(a, words);
+      if (unseen) await a.unroute('https://aamio.at/*/gate');
+      await flow.finish(stopped.w);
+      await readQuestion();
+      await answerButtons(a).first().click();
+      await a.waitForFunction((count) => [...document.querySelectorAll('#talk-log .try-file-status')].filter((status) => status.textContent.startsWith('This question is closed.')).length === count, closed);
+      assert.ok(!aamio.inboxes.has(w) && !aamio.inboxes.has(stopped.w), 'nothing is sent to a closed inbox');
+    }
     assert.equal(await a.inputValue('#talk-text'), 'A draft for the shop');
     assert.ok((await a.getAttribute('#talk-send', 'aria-label')).startsWith('Send to ' + await myLabel(b)), 'the field still writes to the shop');
     assert.equal(await b.locator('#talk-log .is-theirs').count(), 0, 'nobody else gets the answer');
@@ -1703,6 +1769,129 @@ const scenarios = {
     await a.press('#talk-text', 'Enter');
     await reads(b, 'Only for the phone');
     return [a, b];
+  },
+
+  // Someone opens a new inbox while others still have the address of the old one. aamio.at answers a message there like
+  // any other, so the page has to say that nobody would read it. With a new card the same words go out.
+  async closedInbox(browser) {
+    const aamio = world();
+    const { a, link } = await cardShown(browser, aamio, 'computer');
+    const b = await device(browser, aamio, 'small', new URL(link).hash);
+    const late = await device(browser, aamio, 'phone', new URL(link).hash);
+    await b.click('#start-write');
+    await late.click('#start-write');
+    await says(b, 'First');
+    await reads(a, 'First');
+    await says(a, 'Hello');
+    await reads(b, 'Hello');
+    const old = await a.textContent('#recv-w');
+    await a.click('#mode-custom');
+    await a.click('#recv-open');
+    await a.click('#recv-confirm-yes');
+    await a.waitForFunction((w) => document.querySelector('#recv-w').textContent !== w, old);
+    await refused(b, aamio, 'Second', 250);
+    await b.locator('.is-theirs .try-react').click();
+    await b.locator('#talk-emojis button', { hasText: '👍' }).click();
+    await b.waitForSelector('#talk-out.is-bad:has-text("Could not send your reaction. Their inbox is closed")');
+    // The first words to a card whose inbox closed while the card was on the screen.
+    await refused(late, aamio, 'Am I too late?');
+    // A file waits beside the words.
+    await attach(late, { name: 'late.txt', mimeType: 'text/plain', buffer: Buffer.from('Too late') });
+    await late.click('#talk-send');
+    await late.waitForSelector('#talk-log .is-mine:has-text("Could not offer the file.")');
+    await late.waitForFunction(() => !document.querySelector('#talk-send').disabled);
+    assert.deepEqual([await late.isVisible('#talk-file-draft'), await late.inputValue('#talk-text')], [true, 'Am I too late?']);
+    assert.ok(!aamio.inboxes.has(old), 'no message opened the old address again');
+    await a.click('#mode-auto');
+    await a.click('#start-back');
+    await a.click('#start-show');
+    await a.waitForSelector('#start-card:visible');
+    const next = await a.textContent('#start-url');
+    assert.notEqual(next, link);
+    await b.evaluate((hash) => { location.hash = hash; }, new URL(next).hash);
+    await b.waitForSelector('#start-review:visible');
+    await b.click('#start-write');
+    assert.deepEqual([await b.inputValue('#talk-text'), await b.textContent('#talk-out')], ['Second', '']);
+    await b.click('#talk-send');
+    await reads(a, 'Second');
+    return [a, b, late];
+  },
+
+  // A phone was asleep, so the message is read after the writer's inbox has run out, and the page has never seen it open.
+  // The next message from there brings a new address, and the words that waited go to it.
+  async expiredInbox(browser) {
+    const aamio = world();
+    const { a: b, link } = await cardShown(browser, aamio, 'phone');
+    const a = await device(browser, aamio, 'computer', new URL(link).hash);
+    let wake;
+    const awake = new Promise((resolve) => { wake = resolve; });
+    await b.route('https://aamio.at/*/after/**', async (route) => { await awake; return route.fallback(); });
+    await pause(1300);
+    await a.click('#start-write');
+    await says(a, 'Are you there?');
+    const old = await a.textContent('#recv-w');
+    await expireInbox(a, aamio);
+    wake();
+    await reads(b, 'Are you there?');
+    await refused(b, aamio, 'Yes, I am');
+    aamio.sweep(old);
+    await refused(b, aamio, 'Yes, I am');
+    // Someone who has gone on to read elsewhere is left there.
+    const away = () => b.evaluate(() => document.querySelector('#talk-write').getBoundingClientRect().bottom < 0);
+    await b.route('https://aamio.at/*/gate', async (route) => {
+      await b.evaluate(() => scrollTo({ top: document.body.scrollHeight, behavior: 'instant' }));
+      assert.ok(await away());
+      return route.fallback();
+    }, { times: 1 });
+    await b.click('#talk-send');
+    await b.waitForFunction(() => !document.querySelector('#talk-send').disabled);
+    await pause(700);
+    assert.ok(await away(), 'the page stays where the visitor went');
+    await b.locator('#talk-text').scrollIntoViewIfNeeded();
+    await says(a, 'Still there?');
+    await reads(b, 'Still there?');
+    assert.deepEqual([await b.inputValue('#talk-text'), await b.textContent('#talk-out')], ['Yes, I am', '']);
+    await b.click('#talk-send');
+    await reads(a, 'Yes, I am');
+    return [a, b];
+  },
+
+  // An agent can wait at an address for the first message to open its inbox. Nothing is held back from it, also when that
+  // inbox has run out. An address pasted too late looks the same from here, so the page says what it saw.
+  async unopenedInbox(browser) {
+    const aamio = world();
+    const opened = 'No inbox was open there, so this message opened one. If no one answers, ask for a new address.';
+    const a = await device(browser, aamio, 'computer', '#another-device');
+    await a.click('#recv-open');
+    await a.waitForSelector('#recv-w:visible');
+    const agent = 'c'.repeat(20);
+    aamio.put(await a.textContent('#recv-w'), JSON.stringify({ text: 'Write to me here', reply_to: agent }));
+    await reads(a, 'Write to me here');
+    await says(a, 'Here I am');
+    assert.ok((await a.textContent('#talk-out')).endsWith(' in all. ' + opened));
+    await says(a, 'More to say');
+    assert.match(await a.textContent('#talk-out'), /It asks for no work\.$/);
+    aamio.inboxes.delete(agent);
+    aamio.sweep(agent);
+    await says(a, 'Are you still there?');
+    assert.ok((await a.textContent('#talk-out')).endsWith(opened));
+    assert.equal(aamio.inboxes.get(agent).messages.length, 1);
+    // In Auto an agent has read the contact card. It says no more than that.
+    const second = world();
+    const { a: b, link } = await cardShown(browser, second, 'small');
+    const flow = await workflow(browser, second, link);
+    await flow.tell('I have read your card', 'd'.repeat(20));
+    await reads(b, 'I have read your card');
+    await says(b, 'Good');
+    assert.equal(await b.textContent('#talk-out'), opened);
+    // An inbox that was there when its owner wrote, and is gone before the first answer.
+    const looked = b.waitForResponse((response) => response.url().endsWith('/gate') && response.status() === 200);
+    const w = await flow.tell('Answer me here');
+    await reads(b, 'Answer me here');
+    await looked;
+    await flow.finish(w);
+    await refused(b, second, 'Here it is');
+    return [a, b, flow.page];
   },
 
   // The inbox ends in the middle of a conversation. What was said stays, and the next line goes on.

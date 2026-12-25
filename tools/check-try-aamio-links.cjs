@@ -245,7 +245,8 @@ async function run(browser, width) {
       },
     } });
   });
-  page.setDefaultTimeout(5000);
+  // A browser can stand still for some seconds on a busy machine: one press has taken five. Speed is not what this checks.
+  page.setDefaultTimeout(20000);
   await page.route('**/*', serve);
   // With no fragment the page starts in Auto, and the views wait behind Custom. #proof-of-work still
   // opens Inside aamio.
