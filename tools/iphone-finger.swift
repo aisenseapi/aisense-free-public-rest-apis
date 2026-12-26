@@ -2,11 +2,13 @@
 // which the Simulator makes into a finger.
 //
 //   finger window [app]                      the phone's window on the Mac: x y width height
-//   finger see <picture.png>                 the picture's width and height, then every line of words: x y width height words
+//   finger see <picture.png> [way]           the picture's width and height, the way that read it and why another did not,
+//                                            then every line of words: x y width height words
 //   finger drag <x> <y> <x2> <y2> <seconds>  presses, moves and lets go. The same place twice is a tap.
 //
 // The window and the finger are measured in points on the Mac's screen, and a picture in its own pixels.
 import AppKit
+import CoreML
 import ImageIO
 import Vision
 
@@ -14,6 +16,24 @@ let given = CommandLine.arguments
 
 func mouse(_ type: CGEventType, _ at: CGPoint) {
   CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: at, mouseButton: .left)?.post(tap: .cghidEventTap)
+}
+
+// Words are read as usual, by the processor alone, or in the fast way. A Mac may lack the hardware for the first, and a new
+// one may not be ready yet.
+func words(_ image: CGImage, _ way: String) throws -> [VNRecognizedTextObservation] {
+  let request = VNRecognizeTextRequest()
+  request.recognitionLevel = way == "fast" ? .fast : .accurate
+  request.usesLanguageCorrection = false
+  if way != "usual" {
+    let stages = (try? request.supportedComputeStageDevices) ?? [:]
+    for (stage, devices) in stages {
+      for device in devices {
+        if case .cpu(_) = device { request.setComputeDevice(device, for: stage) }
+      }
+    }
+  }
+  try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+  return request.results ?? []
 }
 
 switch given.count > 1 ? given[1] : "" {
@@ -29,20 +49,26 @@ case "window":
 case "see":
   guard let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: given[2]) as CFURL, nil),
     let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { fatalError("no picture") }
-  let request = VNRecognizeTextRequest()
-  request.recognitionLevel = .accurate
-  request.usesLanguageCorrection = false
-  let reader = VNImageRequestHandler(cgImage: image, options: [:])
-  do {
-    try reader.perform([request])
-  } catch {
-    // A Mac without the hardware for it.
-    request.usesCPUOnly = true
-    try reader.perform([request])
+  let asked = given.count > 3 ? given[3] : "usual"
+  var lines: [VNRecognizedTextObservation] = []
+  var way = "none"
+  var why: [String] = []
+  if asked != "none" {
+    let ways = [asked] + ["usual", "processor", "fast"].filter { $0 != asked }
+    look: for left in [2, 1, 0] {
+      for one in ways {
+        do {
+          lines = try words(image, one)
+          way = one
+          break look
+        } catch { why.append("\(one): \(error)".replacingOccurrences(of: "\n", with: " ")) }
+      }
+      if left > 0 { sleep(5) }
+    }
   }
   let width = Double(image.width), height = Double(image.height)
-  print(image.width, image.height)
-  for line in request.results ?? [] {
+  print(image.width, image.height, way, why.joined(separator: "; "))
+  for line in lines {
     guard let best = line.topCandidates(1).first else { continue }
     let box = line.boundingBox
     print(Int(box.minX * width), Int((1 - box.maxY) * height), Int(box.width * width), Int(box.height * height), best.string)

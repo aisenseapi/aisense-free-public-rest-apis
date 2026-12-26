@@ -254,19 +254,33 @@ async function says(page, words, { box = '#talk', key = false } = {}) {
 // A keyboard takes the lower part of a phone's screen without changing the page's own height, and the field stands right
 // above it. The phone may have lifted what is seen, so the top of the page behind the keyboard lies above the screen.
 // Safari measures from what is seen, and the others from that top. window.above is what can be seen then. Safari also tells
-// where it is a moment after a script has moved the page. The field can stand half above what is seen.
-const keyboardUp = (page, taken, { lifted = 0, safari = true, half = false } = {}) => page.evaluate(([high, up, own, over]) => {
+// where it is a moment after a script has moved the page, and Safari 18 keeps only the last of two distances that are asked
+// for right after each other. Once the page has been scrolled, Safari 27 leaves out the bar above the keys, so less can be
+// seen than it says. The field can stand half above what is seen.
+const keyboardUp = (page, taken, { lifted = 0, safari = true, half = false, bar = 0 } = {}) => page.evaluate(([high, up, own, over, left]) => {
   const height = innerHeight - high;
-  const above = window.above = { top: own ? 0 : up, bottom: height + (own ? 0 : up) };
+  const above = window.above = { top: own ? 0 : up, bottom: height + (own ? 0 : up) - left, says: height + (own ? 0 : up) };
+  const supports = window.supports ||= CSS.supports.bind(CSS);
+  CSS.supports = (...what) => (what[0] === '-webkit-touch-callout' ? own : supports(...what));
   let told = scrollY;
   addEventListener('scroll', () => setTimeout(() => { told = scrollY; }, 100), { passive: true });
   Object.defineProperty(window, 'visualViewport', { configurable: true, value: { offsetLeft: 0, offsetTop: up, width: innerWidth, height,
     get pageLeft() { return scrollX; }, get pageTop() { return own ? told : scrollY + up; } } });
+  const by = window.by ||= window.scrollBy;
+  let from = 0;
+  let asked = 0;
+  window.scrollBy = !own ? by : (where) => {
+    const now = performance.now();
+    if (now - asked > 50) from = scrollY;
+    else setTimeout(() => scrollTo({ top: from + where.top, behavior: 'instant' }), 100);
+    asked = now;
+    by.call(window, where);
+  };
   const field = document.querySelector('#talk-text');
   field.focus({ preventScroll: true });
   const box = field.getBoundingClientRect();
-  scrollBy({ top: over ? box.top + box.height / 2 - above.top : box.bottom + 12 - above.bottom, behavior: 'instant' });
-}, [taken, lifted, safari, half]);
+  by.call(window, { top: over ? box.top + box.height / 2 - above.top : box.bottom + 12 - above.bottom, behavior: 'instant' });
+}, [taken, lifted, safari, half, bar]);
 const aboveKeyboard = (page, selectors, what) => page.waitForFunction((ids) => ids.every((id) => {
   const box = [...document.querySelectorAll(id)].at(-1)?.getBoundingClientRect();
   return box?.height && box.top >= above.top - 1 && box.bottom <= above.bottom + 1;
@@ -1149,15 +1163,33 @@ const scenarios = {
     await reads(a, `Reply ${code} YES or ${code} NO within 120 seconds.`);
     assert.equal(await answerButtons(a).count(), 0);
     // Above a keyboard there is no room for all of the box. The buttons and the field are what has to be seen.
-    for (const [taken, how] of [[275, {}], [315, { lifted: 40, safari: false }]]) {
-      await keyboardUp(a, taken, how);
+    // The last two have four pixels to spare, and in the last one nobody writes and the field stands too low. The page goes
+    // there once and stands still, and has not gone further than it stays.
+    let both = 0; // The question and the field.
+    const tight = () => a.evaluate((high) => Math.round(innerHeight - document.querySelector('.site-header').getBoundingClientRect().bottom - high - 12 - 4), both);
+    for (const [taken, how, low] of [[275, {}], [315, { lifted: 40, safari: false }], [0, {}], [0, {}, true]]) {
+      await keyboardUp(a, taken || await tight(), how);
+      await a.evaluate(() => {
+        const real = window.really ||= window.scrollTo;
+        window.went = [];
+        window.scrollTo = (where) => { went.push(Math.round(where.top)); real.call(window, where); };
+      });
+      if (low) await a.evaluate(() => { document.activeElement.blur(); scrollBy({ top: -30, behavior: 'instant' }); });
       await flow.ask('Above the keyboard?');
       await a.waitForFunction(() => document.querySelector('#talk-log > :last-child .try-talk-words').textContent === 'Above the keyboard?');
       await pause(700);
       await aboveKeyboard(a, ['#talk-log > :last-child .try-question', '#talk-text'], `a question, ${JSON.stringify(how)}`);
+      if (!taken) await pause(1200);
+      const went = await a.evaluate(() => went.concat(Math.round(scrollY)));
+      assert.ok(went.length < 3 && Math.max(...went) - went.at(-1) < 2, `a question, ${JSON.stringify(how)}: the page goes there once: ${went}`);
       const [row, head] = await a.evaluate(() => [document.querySelector('#talk-log > :last-child .try-question').getBoundingClientRect().top, document.querySelector('.site-header').getBoundingClientRect().bottom]);
       assert.ok(row >= head, `a question, ${JSON.stringify(how)}: its buttons at ${row} are behind the header, ${head}`);
-      await a.evaluate(() => document.querySelector('#talk-log > :last-child').remove());
+      both = await a.evaluate(() => {
+        const line = document.querySelector('#talk-log > :last-child');
+        const high = document.querySelector('#talk-write').getBoundingClientRect().bottom - line.getBoundingClientRect().top;
+        line.remove();
+        return high;
+      });
     }
     await keyboardUp(a, 0);
     // A long question is all there, with the buttons in sight below it. Then the time to answer ends, for this one while
@@ -1810,7 +1842,8 @@ const scenarios = {
     await reads(a, 'First');
     await says(a, 'Hello');
     await reads(b, 'Hello');
-    const lifts = [{ lifted: 150 }, {}, { lifted: 150, safari: false }, { lifted: 250 }]; // The first line makes the box taller.
+    // The first line makes the box taller.
+    const lifts = [{ lifted: 150 }, {}, { lifted: 150, safari: false }, { lifted: 250 }, { lifted: 150, bar: 57 }];
     // What comes while someone writes leaves the field where it can be seen, from the first moment. Safari before 27 does not
     // hold the page in place by itself.
     await b.emulateMedia({ reducedMotion: 'no-preference' });
@@ -1832,8 +1865,8 @@ const scenarios = {
       await aboveKeyboard(b, ['#talk-text', '#talk-log > *'], `a new line, ${JSON.stringify(how)}`);
       assert.ok(await b.evaluate(() => window.lowest) <= 0, `a new line, ${JSON.stringify(how)}: the field was never behind the keyboard`);
       await pause(700);
-      assert.equal(await b.evaluate(() => Math.round(above.bottom - document.querySelector('#talk-write').getBoundingClientRect().bottom)), 12,
-        `a new line, ${JSON.stringify(how)}: the field stands right above the keyboard`);
+      assert.equal(await b.evaluate(() => Math.round(above.says - document.querySelector('#talk-write').getBoundingClientRect().bottom)), 12 + (how.safari === false ? 0 : how.bar || 52),
+        `a new line, ${JSON.stringify(how)}: the field stands right above the keyboard, and on an iPhone above its bar as well`);
     }
     await b.emulateMedia({ reducedMotion: 'reduce' });
     const old = await a.textContent('#recv-w');

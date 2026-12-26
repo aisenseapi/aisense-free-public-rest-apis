@@ -54,20 +54,23 @@ export function write(words) {
   field.dispatchEvent(new Event("input", { bubbles: true }));
 }
 // The field has the focus and stands right above the bottom edge or the keyboard, as it does when a line has just come. The
-// words under it are out of sight until the page brings them.
+// words under it are out of sight until the page brings them. Once the page has been scrolled, Safari 27 leaves the bar above
+// the keys out of what it says is covered, and nobody can press what lies behind that.
 export function toTheEdge() {
   const field = document.getElementById("talk-text");
   if (document.activeElement !== field) field.focus({ preventScroll: true });
-  scrollBy({ top: document.getElementById("talk-write").getBoundingClientRect().bottom + 12 - visualViewport.height, behavior: "instant" });
+  const bar = visualViewport.height < innerHeight - 150 && /Version\/2[7-9]/.test(navigator.userAgent) ? 57 : 0;
+  scrollBy({ top: document.getElementById("talk-write").getBoundingClientRect().bottom + 12 + bar - visualViewport.height, behavior: "instant" });
 }
 // What can be read is below the site's header and above the keyboard. The names of what is outside it, and by how much.
 // Safari measures from the top of what is seen, also when the keyboard has lifted it. The phone's own screen has the last
-// word: where the page says that Send is, the letters must be.
+// word: where the page says that Send is, the letters must be. In Safari 27 the bar above the keys counts as covered, except on
+// a phone on its side, where there is hardly room for more than the words.
 export function sight(names) {
   const { offsetTop, height, scale } = visualViewport;
   const head = document.querySelector(".site-header").getBoundingClientRect().bottom;
   const top = Math.max(head, 0);
-  const bottom = height;
+  const bottom = height - (height < innerHeight - 150 && height > 200 && /Version\/2[7-9]/.test(navigator.userAgent) ? 57 : 0);
   const outside = [];
   const at = [];
   for (const name of names) {
@@ -80,7 +83,7 @@ export function sight(names) {
     else if (box.top < first - 1) outside.push(`${name} starts ${Math.round(first - box.top)} px too high`);
     else if (box.bottom > bottom + 1) outside.push(`${name} ends ${Math.round(box.bottom - bottom)} px too low`);
   }
-  return { outside, at, head: Math.round(head), room: Math.round(bottom - top), keyboard: Math.round(innerHeight - height), lifted: Math.round(offsetTop), scale: Math.round(scale * 100) / 100,
+  return { outside, at, head: Math.round(head), room: Math.round(height - top), keyboard: Math.round(innerHeight - height), lifted: Math.round(offsetTop), scale: Math.round(scale * 100) / 100,
     y: Math.round(scrollY), focus: document.activeElement?.id || "", wishes: window.wishes };
 }
 
@@ -177,11 +180,20 @@ export async function talks({ trial, run, until, press, visit, onScreen, picture
   // The other inbox is closed. The words under the field say so and come into sight, each time, and what was written waits.
   const WORDS = "Is anyone there?";
   // The page and a keyboard that may have come stand still, as when someone has written and then presses Send.
-  const still = () => until("the page stands still", 10, () => {
-    const at = [scrollY, visualViewport.offsetTop, visualViewport.height].join();
-    if (window.stood?.at !== at) window.stood = { at, since: performance.now() };
-    return performance.now() - window.stood.since > 700;
-  });
+  const still = async () => {
+    await run(() => { window.stood = null; });
+    return until("the page stands still", 10, () => {
+      const at = [scrollY, visualViewport.offsetTop, visualViewport.height].join();
+      if (window.stood?.at !== at) window.stood = { at, since: performance.now() };
+      return performance.now() - window.stood.since > 700;
+    });
+  };
+  // A keyboard that the focus brings takes a while to come.
+  const focus = async () => {
+    await run(() => document.getElementById("talk-text").focus());
+    await pause(1500);
+    await still();
+  };
   const refused = async () => {
     const before = await run(sight, ["#talk-text"]);
     const calls = await run(() => { window.wishes = window.tale.length = 0; return window.calls.length; });
@@ -196,8 +208,10 @@ export async function talks({ trial, run, until, press, visit, onScreen, picture
   const verdict = (all) => {
     const bad = all.filter((one) => one.outside.length);
     assert.equal(bad.length, 0, `${bad.length} of ${all.length} times it was out of sight: ${JSON.stringify(bad.slice(0, 4))}`);
-    return `${all.length} of ${all.length} in sight, ${JSON.stringify(all[0])}`;
+    return `${all.length} of ${all.length} in sight, ${JSON.stringify(all[0])}. Room and end, each time: ${all.map((one) => `${one.room}/${one.at[0][1]}`).join(" ")}`;
   };
+  // With a keyboard up, someone looks at each of them.
+  const shot = (all, name) => (all.at(-1).keyboard > 150 ? picture(`${name}-${all.length}`) : all.length === 1 && picture(name));
   await trial("a message to a closed inbox, twelve times with the field at the bottom edge", async () => {
     await stand();
     await visit(new URL(card()).hash, HERE);
@@ -213,7 +227,7 @@ export async function talks({ trial, run, until, press, visit, onScreen, picture
       await run(toTheEdge); // A keyboard that came with the focus has taken its place.
       await still();
       all.push(await refused());
-      if (all.length === 1) await picture("closed");
+      await shot(all, "closed");
     }
     return verdict(all);
   });
@@ -222,10 +236,9 @@ export async function talks({ trial, run, until, press, visit, onScreen, picture
     for (let i = 0; i < 6; i++) {
       await run(() => document.activeElement.blur());
       await still();
-      await run(() => document.getElementById("talk-text").focus());
-      await still();
+      await focus();
       all.push(await refused());
-      if (all.length === 1) await picture("closed-focus");
+      await shot(all, "closed-focus");
     }
     return verdict(all);
   });
@@ -239,5 +252,25 @@ export async function talks({ trial, run, until, press, visit, onScreen, picture
     assert.deepEqual(got.outside.filter((one) => got.room > 160 || one.startsWith("#talk-out")), [], JSON.stringify(got));
     return JSON.stringify(got);
   }, canTurn());
+
+  // The newest line and the field are in sight each time, whether or not there is a keyboard.
+  await trial("lines come while someone writes, eight times", async () => {
+    await stand();
+    await visit("", HERE);
+    await press("#start-show");
+    await run(workflow, await until("the contact card is there", 40, () => document.getElementById("start-url").textContent));
+    await run(() => window.tell("Are you at the shop today?"));
+    await until("the field is there", 40, isThere, "#talk-write");
+    await focus();
+    const all = [];
+    for (let i = 1; i <= 8; i++) {
+      await run((n) => window.tell(`The van leaves in ${n * 5} minutes, and there is room for ${n} more boxes in the back.`), i);
+      await until("the line is there", 20, (count) => document.querySelectorAll("#talk-log > .is-theirs").length > count, i);
+      await pause(1500);
+      all.push(await run(sight, ["#talk-write", "#talk-log > :last-child"]));
+      await shot(all, "line");
+    }
+    return verdict(all);
+  });
   await stand();
 }

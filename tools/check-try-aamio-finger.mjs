@@ -18,7 +18,6 @@ import { join } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { cameraPlace, command, finish, folderOf, hasSimulator, inPage, keyboardByMenu, note, openInSafari, picture, rotate, send, show, smaller, step, turnOn } from "./iphone.mjs";
-import { holds } from "./iphone-holds.mjs";
 import { write, CLOSED, NEWEST, QUESTION, card, follow, isThere, sight, toTheEdge, workflow } from "./iphone-talks.mjs";
 
 const PAGE = process.env.PAGE || "http://localhost:8461/try-aamio";
@@ -37,6 +36,10 @@ let screen;
 let camera = "own";
 // Device Hub draws the phone smaller, in the middle of a wider window. This tells where a point is, once two presses have shown it.
 let hub = null;
+// How this Mac reads words. When it cannot, the page's own numbers count, and the pictures are for someone to look at.
+let way = "usual";
+const blind = () => way === "none";
+const readable = () => (blind() ? "are in sight by the page's own numbers, and the pictures are to be looked at" : "can be read on the screen");
 const windowOf = () => command(finger, "window", hasSimulator() ? "Simulator" : "Device Hub").trim().split(" ").map(Number);
 let looks = 0;
 let looking = 0;
@@ -61,10 +64,13 @@ function see() {
   const [left, top, width, height] = windowOf();
   assert.ok(width > 100, "the phone has a window on the Mac");
   if (width > height) command("sips", "-r", "270", shot); // The picture always stands, also when the phone does not.
-  const [size, ...lines] = command(finger, "see", shot).trim().split("\n");
+  const [size, ...lines] = command(finger, "see", shot, way).trim().split("\n");
   looking += Date.now() - began;
-  const dots = Math.min(...size.split(" ").map(Number)) > 1000 ? 3 : 2;
-  const [w, h] = size.split(" ").map((one) => Number(one) / dots);
+  const [wide, high, how = "usual", ...why] = size.split(" ");
+  if (how !== way) note(`this Mac reads words this way: ${how}. ${why.join(" ").slice(0, 900)}`);
+  way = how;
+  const dots = Math.min(wide, high) > 1000 ? 3 : 2;
+  const [w, h] = [wide, high].map((one) => Number(one) / dots);
   // The Simulator's window has a title above the phone's own screen, in two rows on a narrow phone.
   const scale = width / w;
   const title = height - h * scale;
@@ -284,8 +290,14 @@ async function keyboard() {
     hub = (toX, toY) => [middleX + (toX - first[0]) * scale[0], middleY + (toY - top - first[1]) * scale[1]];
     see();
   }
+  // The rows of a keyboard are 54 points high, and a phone without a round button has 75 points below them.
+  const below = () => (screen.height > 800 ? 75 : 0);
   // The same button on the screen and in the page tells where the page begins.
   async function align(words, name) {
+    if (blind()) {
+      top = below() ? 68 : 20; // An iPhone Air, and one with a round button.
+      return note(`the page should begin ${top} points down the screen`);
+    }
     for (let left = 8; ; left--) {
       const [, before] = await middle(name);
       const lines = see();
@@ -300,8 +312,6 @@ async function keyboard() {
       await pause(1500);
     }
   }
-  // The rows of a keyboard are 54 points high, and a phone without a round button has 75 points below them.
-  const below = () => (screen.height > 800 ? 75 : 0);
   const letter = (part) => touch(screen.width * part, screen.height - below() - 135);
   const sendKey = () => touch(screen.width - 46, screen.height - below() - 27);
   const isUp = () => visualViewport.height < innerHeight - 150;
@@ -345,9 +355,9 @@ async function keyboard() {
     const later = await run(sight, parts);
     const send = find(lines, /^Send$/);
     const says = (seen, one) => one.test(seen.map((line) => line.words).join(" ")) || find(seen, one);
-    let missing = words.filter((one) => !says(lines, one));
+    let missing = blind() ? page.outside : words.filter((one) => !says(lines, one));
     // A word can be misread. What the page says is in sight, and has not moved, gets two more looks.
-    for (let left = 2; left && missing.length && !page.outside.length && later.y === page.y; left--) {
+    for (let left = 2; left && !blind() && missing.length && !page.outside.length && later.y === page.y; left--) {
       const again = see();
       note(`not read at first: ${missing.join(", ")}. It says: ${all(lines)}`);
       missing = missing.filter((one) => !says(again, one));
@@ -411,7 +421,7 @@ async function keyboard() {
     const bad = mine.filter((one) => one.missing.length);
     assert.equal(bad.length, 0, `${bad.length} of ${mine.length} times the words could not be read on the screen`);
     assert.ok(mine.every((one) => one.keyboard > 150), "the keyboard is up each time");
-    return `${mine.length} of ${mine.length} can be read on the screen${missed ? `, and ${missed} presses that missed were made again` : ""}`;
+    return `${mine.length} of ${mine.length} ${readable()}${missed ? `, and ${missed} presses that missed were made again` : ""}`;
   };
   // A press that missed says nothing about the words, and the keyboard may have gone with it. So the round begins again.
   let missed = 0;
@@ -472,7 +482,7 @@ async function keyboard() {
     });
     note(`${JSON.stringify(got)} ${(await tale()).join(" / ")}`);
     assert.deepEqual([got.missing, got.keyboard > 150], [[], true], "the words can be read on the screen, and the keyboard is up");
-    return "they can be read on the screen";
+    return "they " + readable();
   }, failed);
 
   await step("the emoji open beside their button above the keyboard, and a finger picks one", async () => {
@@ -517,13 +527,8 @@ async function keyboard() {
     assert.deepEqual(await run((at) => window.got(at), w), [w.slice(0, 6).toUpperCase() + " YES"], "what the workflow gets");
     assert.equal(await run(typed), draft, "what was being written stays");
     assert.deepEqual([got.missing, after.missing], [[], []], "the question, and then what was answered, can be read on the screen");
+    assert.deepEqual(got.outside, [], "the question and the whole field stand above the keyboard");
     return "both are in sight";
-  }, failed);
-
-  if (process.env.PROBE) await step("what holds the field above the keyboard", async () => {
-    await writeIn();
-    for (const up of [0, 120]) for (const line of await run(holds, up)) note(line);
-    return "measured";
   }, failed);
 }
 

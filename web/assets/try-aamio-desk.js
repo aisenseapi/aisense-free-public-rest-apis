@@ -4,7 +4,7 @@
 import { hashPrefix, scopeAddress, verify } from "aamio";
 import { makeCard, readCard, checkCard, usableKey, PROOF_PREFIX, randomScopeKey } from "./try-aamio-earshot.js?v=20261225a";
 import { encode } from "./aamio/qrcode-qrcast-0.5.0/symbol.js";
-import { wordsOf } from "./try-aamio-talk.js?v=20261226a";
+import { wordsOf } from "./try-aamio-talk.js?v=20261226b";
 import { openCamera } from "./try-aamio-camera.js?v=20261223b";
 
 const ADDRESS = /^[a-z2-7]{20}$/;
