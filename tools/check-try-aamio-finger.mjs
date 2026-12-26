@@ -599,14 +599,15 @@ async function keyboard() {
   }, failed);
 
   // The keyboard stays up while the phone is turned, and so does whoever writes. The page has a few seconds to bring the field
-  // back above the keys, with the words above it where there is room, and nothing here helps it.
-  await step("the phone is turned while someone writes, twice each way, and the field stands above the keyboard", async () => {
+  // back above the keys, with the words above it where there is room, and nothing here helps it. TURNS is how many times.
+  const turns = Array.from({ length: Number(process.env.TURNS || 4) }, (_, i) => i % 2 === 0);
+  await step(`the phone is turned while someone writes, ${turns.length} times, and the field stands above the keyboard`, async () => {
     await stillConnected();
     const draft = await writeIn();
     await run(toTheEdge);
     await pause(1000);
     const all = [];
-    for (const side of [true, false, true, false]) {
+    for (const side of turns) {
       await run(() => { window.wishes = window.tale.length = 0; });
       turn(side);
       await until(side ? "the phone lies on its side" : "the phone stands", 30, (wide) => (innerWidth > innerHeight) === wide, side);

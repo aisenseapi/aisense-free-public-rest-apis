@@ -1663,9 +1663,9 @@ export class AISenseAPI {
   }
 
   /**
-   * Start a dar run, the team test over Aamio, with the coordinator's Ed25519
+   * Start a dar run, the team test over aamio, with the coordinator's Ed25519
    * public key, 43 base64url characters. Every action of the test goes over
-   * Aamio; the start answers `run_id`, `run_token`, `controller_key`, the
+   * aamio; the start answers `run_id`, `run_token`, `controller_key`, the
    * `roles`, `observer` and the `rules`, and aiqBegin starts the setup, after
    * which a read of the run names the controller inboxes.
    */

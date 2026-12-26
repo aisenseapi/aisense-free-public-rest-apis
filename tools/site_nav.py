@@ -67,7 +67,7 @@ API_GROUPS = [
         ('/aisense-aiq-versions#ard', 'ard, 100 tasks'),
         ('/aisense-aiq-versions#bri', 'bri, 100 scenarios'),
         ('/aisense-aiq-versions#cen', 'cen, twenty criteria'),
-        ('/aisense-aiq-versions#dar', 'dar, team work over Aamio'),
+        ('/aisense-aiq-versions#dar', 'dar, team work over aamio'),
         ('/aisense-aiq-versions#emi', 'emi, a factory and its panel'),
         ('/aisense-aiq-versions#fup', 'fup, judgment under pressure'),
         ('/aisense-aiq-versions#gol', 'gol, its own language'),

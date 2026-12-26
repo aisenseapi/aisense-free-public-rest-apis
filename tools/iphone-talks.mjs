@@ -101,13 +101,18 @@ export function sight(names) {
 }
 
 // What happens in the page, in order: where it is touched, what gets the focus, each wish to scroll, and where the page and
-// what is seen of it are at that moment.
+// what is seen of it are at that moment. The size of the page itself is told when it is another than the last time.
 export function follow(count = false) {
   const began = performance.now();
   const tale = window.tale = [];
   window.submits = 0;
   if (count) window.wishes = 0;
-  const tell = (what, more = "") => tale.push(`${Math.round(performance.now() - began)} ${what} ${more} y ${Math.round(scrollY)} off ${Math.round(visualViewport.offsetTop)} high ${Math.round(visualViewport.height)}`.replace("  ", " "));
+  let size = "";
+  const tell = (what, more = "") => {
+    const now = `${innerWidth} x ${innerHeight}`;
+    tale.push(`${Math.round(performance.now() - began)} ${what} ${more} y ${Math.round(scrollY)} off ${Math.round(visualViewport.offsetTop)} high ${Math.round(visualViewport.height)}${now === size ? "" : ` in ${now}`}`.replace("  ", " "));
+    size = now;
+  };
   const name = (element) => element.id || (typeof element.className === "string" && element.className.split(" ")[0]) || element.localName || "the page";
   for (const kind of ["pointerdown", "click"]) addEventListener(kind, (event) => {
     if (kind === "pointerdown") window.touched = { x: event.clientX, y: event.clientY, on: event.target };
@@ -117,6 +122,7 @@ export function follow(count = false) {
   for (const kind of ["focusin", "focusout"]) addEventListener(kind, (event) => tell(kind, name(event.target)), true);
   addEventListener("submit", (event) => { window.submits++; tell("submit", name(event.target)); }, true);
   visualViewport.addEventListener("resize", () => tell("resize"));
+  addEventListener("resize", () => tell("page resize"));
   // A movement is told once when it has ended, or while it goes on, four times a second.
   let moved = 0;
   const moving = () => { moved ||= setTimeout(() => { moved = 0; tell("moved"); }, 250); };

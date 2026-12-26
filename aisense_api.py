@@ -1690,10 +1690,10 @@ class AISenseAPI:
         return self._get(f"/aiq/start/{version}/{profile}" if profile is not None else f"/aiq/start/{version}")
 
     def aiq_start_dar(self, coordinator_key: str) -> dict:
-        """Start a dar run, the team test over Aamio.
+        """Start a dar run, the team test over aamio.
 
         ``coordinator_key`` is the coordinator's Ed25519 public key, 43
-        base64url characters. Every action of the test goes over Aamio; the
+        base64url characters. Every action of the test goes over aamio; the
         start answers ``run_id``, ``run_token``, ``controller_key``, the
         ``roles``, ``observer`` and the ``rules``, and ``aiq_begin`` starts the
         setup, after which a read of the run names the controller inboxes.
