@@ -1,6 +1,7 @@
 // A simulated iPhone on a Mac with Xcode, for the checks that need a real Safari.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { request } from "node:http";
 import { cpus } from "node:os";
 import { setTimeout as pause } from "node:timers/promises";
 import { inflateSync } from "node:zlib";
@@ -8,6 +9,20 @@ import { inflateSync } from "node:zlib";
 export const command = (name, ...args) => execFileSync(name, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 600_000 });
 const began = Date.now();
 export const note = (words) => console.log(`${String(Math.round((Date.now() - began) / 1000)).padStart(4)} s  ${words}`);
+
+// Each call has a connection of its own: one that has been idle may be closed at the other end. A busy Mac needs time.
+export const send = (url, method, body) => new Promise((resolve, reject) => {
+  const asked = request(url, { method, agent: false, headers: { "content-type": "application/json" }, timeout: 240_000 }, (answer) => {
+    let text = "";
+    answer.setEncoding("utf8");
+    answer.on("data", (more) => { text += more; });
+    answer.on("end", () => resolve({ ok: answer.statusCode < 300, text }));
+    answer.on("error", reject);
+  });
+  asked.on("timeout", () => asked.destroy(new Error("nothing in four minutes")));
+  asked.on("error", reject);
+  asked.end(body && JSON.stringify(body));
+});
 
 const busy = () => {
   try {

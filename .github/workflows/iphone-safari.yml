@@ -15,7 +15,7 @@ concurrency:
 # What this round tries. talk: a question from a workflow, the practice, a closed inbox and the phone's own keyboard.
 # camera: both views with a camera.
 env:
-  ROUND: talk
+  ROUND: talk camera
   PROBE: 1
 
 jobs:
@@ -27,8 +27,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Only the two whose check has changed. The others are in round 51867125703, with the same page.
-          - { check: finger, machine: macos-15-intel, ios: '18.5', phone: iPhone SE (3rd generation), only: talk }
+          # Only the one that got no machine in round 51867125703, and one whose check lost its connection there. The page
+          # is the same.
+          - { check: page, machine: xcode-27, ios: '27.2', phone: iPhone Air }
           - { check: finger, machine: macos-26-intel, ios: '26.5', phone: iPhone SE (3rd generation), only: talk }
     env:
       PHONE: ${{ matrix.phone }}

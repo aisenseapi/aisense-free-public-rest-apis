@@ -20,9 +20,8 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { writeFileSync } from "node:fs";
-import { request } from "node:http";
 import { setTimeout as pause } from "node:timers/promises";
-import { finish, folderOf, hasSimulator, inPage as workIn, light, note, openInSafari, picture as photograph, rotate, rotateByCommand, rotateByKey, show, step, turnOn } from "./iphone.mjs";
+import { finish, folderOf, hasSimulator, inPage as workIn, light, note, openInSafari, picture as photograph, rotate, rotateByCommand, rotateByKey, send, show, step, turnOn } from "./iphone.mjs";
 import { card, keys, talks } from "./iphone-talks.mjs";
 
 const PAGE = process.env.PAGE || "https://aisense.no/try-aamio";
@@ -37,21 +36,8 @@ let silent = false;
 let byPage = false; // The page does the work, without a driver.
 let turns = true; // The phone can be turned here.
 
-// Each command has a connection of its own: one that has been idle may be closed at the other end.
-const send = (method, path, body) => new Promise((resolve, reject) => {
-  const asked = request(driver + path, { method, agent: false, headers: { "content-type": "application/json" }, timeout: 240_000 }, (answer) => {
-    let text = "";
-    answer.setEncoding("utf8");
-    answer.on("data", (more) => { text += more; });
-    answer.on("end", () => resolve({ ok: answer.statusCode < 300, text }));
-    answer.on("error", reject);
-  });
-  asked.on("timeout", () => asked.destroy(new Error("nothing in four minutes")));
-  asked.on("error", reject);
-  asked.end(body && JSON.stringify(body));
-});
 async function ask(method, path, body) {
-  const answer = await send(method, path, body)
+  const answer = await send(driver + path, method, body)
     .catch((error) => { silent = true; throw new Error(`the driver gave no answer to ${method} ${path}: ${error.code || error.message}`); });
   const { value } = JSON.parse(answer.text);
   if (!answer.ok) throw new Error(`${value?.error}: ${value?.message}`.slice(0, 300));
@@ -388,7 +374,7 @@ async function startDriver() {
   own.on("error", (error) => note("the driver: " + error.message));
   driver = "http://127.0.0.1:" + port++;
   for (const end = Date.now() + 120_000; ;) {
-    const why = await send("GET", "/status").then((answer) => (answer.ok ? "" : answer.text), (error) => error.code || error.message);
+    const why = await send(driver + "/status", "GET").then((answer) => (answer.ok ? "" : answer.text), (error) => error.code || error.message);
     if (!why) break;
     if (Date.now() > end) throw new Error("Safari's driver is not up: " + why);
     await pause(250);

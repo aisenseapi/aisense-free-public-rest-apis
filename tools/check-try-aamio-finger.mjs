@@ -17,7 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { cameraPlace, command, finish, folderOf, hasSimulator, inPage, keyboardByMenu, note, openInSafari, picture, rotate, show, smaller, step, turnOn } from "./iphone.mjs";
+import { cameraPlace, command, finish, folderOf, hasSimulator, inPage, keyboardByMenu, note, openInSafari, picture, rotate, send, show, smaller, step, turnOn } from "./iphone.mjs";
 import { holds } from "./iphone-holds.mjs";
 import { write, CLOSED, NEWEST, QUESTION, card, follow, isThere, sight, toTheEdge, workflow } from "./iphone-talks.mjs";
 
@@ -215,10 +215,9 @@ async function keyboard() {
   let number = 0;
   let top = 0; // Where the page begins on the phone's screen.
   const { run, until } = inPage(async (script, args) => {
-    // A look at the screen can last longer than the server keeps a connection, so each call has its own.
-    const answer = await fetch(new URL(`/drive/do?page=${number}&seconds=120`, PAGE), { method: "POST", headers: { connection: "close" }, body: JSON.stringify({ script, args }) });
-    const { value } = await answer.json();
-    if (!answer.ok) throw new Error(value.message);
+    const { ok, text } = await send(new URL(`/drive/do?page=${number}&seconds=120`, PAGE), "POST", { script, args });
+    const { value } = JSON.parse(text);
+    if (!ok) throw new Error(value.message);
     return value;
   });
   const visit = async (hash) => {
@@ -313,6 +312,8 @@ async function keyboard() {
       await tap("#talk-text");
       await until("the keyboard is up", 10, isUp).catch(async (error) => {
         if (!hasSimulator()) throw error;
+        // The menu takes away a keyboard that has only been late.
+        if (await run(isUp)) return;
         note(error.message + ". The Simulator's own menu brings it");
         keyboardByMenu();
         await until("the keyboard is up, from the menu", 10, isUp);
