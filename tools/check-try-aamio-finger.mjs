@@ -18,6 +18,7 @@ import { join } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { cameraPlace, command, finish, folderOf, hasSimulator, inPage, keyboardByMenu, note, openInSafari, picture, rotate, show, smaller, step, turnOn } from "./iphone.mjs";
+import { holds } from "./iphone-holds.mjs";
 import { write, CLOSED, NEWEST, QUESTION, card, follow, isThere, sight, toTheEdge, workflow } from "./iphone-talks.mjs";
 
 const PAGE = process.env.PAGE || "http://localhost:8461/try-aamio";
@@ -487,8 +488,9 @@ async function keyboard() {
     });
     note(`${JSON.stringify(got)} ${gap} px from the button. ${(await tale()).join(" / ")}`);
     assert.deepEqual(got.outside, [], "all of them are in sight");
-    await tap("#talk-emojis button:nth-child(9)");
-    await until("the emoji is in the field", 5, () => document.getElementById("talk-text").value.includes("\u{1F44D}"));
+    // One in the first row, which is where something could lie over them.
+    await tap("#talk-emojis button:nth-child(3)");
+    await until("the emoji is in the field", 5, () => document.getElementById("talk-text").value.includes("\u{1F60A}"));
     return `${gap} px from the button`;
   }, failed);
 
@@ -515,6 +517,12 @@ async function keyboard() {
     assert.equal(await run(typed), draft, "what was being written stays");
     assert.deepEqual([got.missing, after.missing], [[], []], "the question, and then what was answered, can be read on the screen");
     return "both are in sight";
+  }, failed);
+
+  if (process.env.PROBE) await step("what holds the field above the keyboard", async () => {
+    await writeIn();
+    for (const up of [0, 120]) for (const line of await run(holds, up)) note(line);
+    return "measured";
   }, failed);
 }
 
