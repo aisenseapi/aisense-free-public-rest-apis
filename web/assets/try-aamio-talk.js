@@ -68,7 +68,7 @@ export function seen() {
   return { left: from(view.pageLeft, root.left, view.offsetLeft), top, width: view.width, height: view.height, bottom: top + view.height };
 }
 
-export function makeTalk({ id, name, placeholder = "Write a message", onSend, canSendEmpty = () => false, showWhy = () => {}, readable = seen, exclusive, setText, setWaiting, describe }) {
+export function makeTalk({ id, name, placeholder = "Write a message", onSend, canSendEmpty = () => false, showWhy = () => {}, readable = seen, strayed = () => false, exclusive, setText, setWaiting, describe }) {
   const box = element("section", "try-talk", { id, hidden: true });
   const head = element("div", "try-talk-head");
   const title = element("span", "try-inbox-label", { id: id + "-name", textContent: name });
@@ -133,8 +133,9 @@ export function makeTalk({ id, name, placeholder = "Write a message", onSend, ca
   // bottom edge or the keyboard of a phone. It goes to a place, and not by a distance: of two distances that are asked
   // for right after each other, Safari 18 keeps only the last. The field stands above the bar of an iPhone's keyboard as
   // well, as far as the newest line has room. That is measured when the line has its buttons, and before it is shown.
+  // Someone who has moved the page away from the field reads something else, and keeps their place.
   function holdField(complete = false) {
-    if (document.activeElement !== field) return;
+    if (document.activeElement !== field || strayed()) return;
     const { top, bottom, bar = 0 } = readable();
     let by = form.getBoundingClientRect().bottom + 12 - bottom;
     if (complete) {

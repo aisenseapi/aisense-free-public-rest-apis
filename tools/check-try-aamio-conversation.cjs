@@ -259,12 +259,12 @@ async function says(page, words, { box = '#talk', key = false } = {}) {
 // seen than it says. The field can stand half above what is seen.
 const keyboardUp = (page, taken, { lifted = 0, safari = true, half = false, bar = 0 } = {}) => page.evaluate(([high, up, own, over, left]) => {
   const height = innerHeight - high;
-  const above = window.above = { top: own ? 0 : up, bottom: height + (own ? 0 : up) - left, says: height + (own ? 0 : up) };
+  const above = window.above = { top: own ? 0 : up, bottom: height + (own ? 0 : up) - left, says: height + (own ? 0 : up), fixed: own ? up : 0 };
   const supports = window.supports ||= CSS.supports.bind(CSS);
   CSS.supports = (...what) => (what[0] === '-webkit-touch-callout' ? own : supports(...what));
   let told = scrollY;
   addEventListener('scroll', () => setTimeout(() => { told = scrollY; }, 100), { passive: true });
-  Object.defineProperty(window, 'visualViewport', { configurable: true, value: { offsetLeft: 0, offsetTop: up, width: innerWidth, height,
+  Object.defineProperty(window, 'visualViewport', { configurable: true, value: { offsetLeft: 0, offsetTop: up, width: innerWidth, height, scale: 1,
     get pageLeft() { return scrollX; }, get pageTop() { return own ? told : scrollY + up; } } });
   const by = window.by ||= window.scrollBy;
   let from = 0;
@@ -318,6 +318,30 @@ const heard = async (page) => {
   await page.waitForSelector('#talk-write:visible');
 };
 const notice = (page, kind = 'talk') => page.locator(`.try-notice[data-kind=${kind}]`);
+// The page has come to rest. After the wheel or a key the browser goes on moving it for a while, also past a place that the page
+// has gone to meanwhile.
+const atRest = (page) => page.evaluate(() => new Promise((done) => {
+  let last = NaN;
+  let same = 0;
+  const look = () => {
+    same = scrollY === last ? same + 1 : 0;
+    last = scrollY;
+    if (same > 12) done();
+    else requestAnimationFrame(look);
+  };
+  look();
+}));
+
+// The notice can be read above the keyboard and beside what must not be covered. A fixed box is placed on the page behind the
+// keyboard, and Safari counts from what is seen. There it stands as much higher as the page is lifted.
+const noticeAbove = (page, kind, clear = []) => page.waitForFunction(([one, others]) => {
+  const box = document.querySelector(`.try-notice[data-kind=${one}]`)?.getBoundingClientRect();
+  if (!box?.height || box.top - above.fixed < above.top - 1 || box.bottom - above.fixed > above.bottom + 1) return false;
+  return others.every((id) => {
+    const other = [...document.querySelectorAll(id)].at(-1).getBoundingClientRect();
+    return other.top >= box.bottom - above.fixed || other.bottom <= box.top - above.fixed;
+  });
+}, [kind, clear], { timeout: 2500 });
 
 // What the page shows is whole on the screen: below the site header, inside the window, and wide enough.
 async function inView(page, selectors) {
@@ -1829,6 +1853,100 @@ const scenarios = {
     return [a, b];
   },
 
+  // Someone has scrolled away from the field to read, and the field is still in focus. A new line leaves them there, with a
+  // notice where they can see it, also above a phone's keyboard. Whoever still sees the field goes on writing above it.
+  async readerStays(browser) {
+    const one = async (screen, keys, pages = 0) => {
+      const aamio = world();
+      const { a, link } = await cardShown(browser, aamio, 'computer');
+      const b = await device(browser, aamio, screen, new URL(link).hash);
+      const what = `${screen}, ${JSON.stringify(keys)}`;
+      await b.click('#start-write');
+      await says(b, 'First');
+      await reads(a, 'First');
+      await says(a, 'Hello');
+      await reads(b, 'Hello');
+      await b.click('#talk-text');
+      await b.fill('#talk-text', 'Keep this draft');
+      if (keys) await keyboardUp(b, 250, keys);
+      const byHand = async (by) => {
+        if (keys) await b.evaluate((far) => { dispatchEvent(new Event('touchmove')); scrollTo({ top: scrollY + far, behavior: 'instant' }); }, by);
+        else if (pages && by < -100) for (let left = pages; left; left--) await b.keyboard.press('PageUp', { delay: 200 });
+        else {
+          // Beside the lines, which would take the wheel for themselves.
+          await b.mouse.move(4, 400);
+          await b.mouse.wheel(0, by);
+        }
+        await pause(150);
+      };
+      // A little nudge by hand leaves the field in sight. It is where they write, so the page follows the next line there,
+      // also a long one that pushes the field out of sight at once. That is while the box still grows with its lines.
+      const both = ['#talk-log > :last-child', '#talk-write'];
+      const formAt = () => b.evaluate(() => document.querySelector('#talk-write').getBoundingClientRect().top + scrollY);
+      await byHand(-20);
+      await pause(900);
+      const from = await formAt();
+      for (const words of ['This one is long. The van leaves in five minutes, there is room for one more box in the back, and the keys lie by the door.', 'Short']) {
+        await says(a, words);
+        await b.waitForFunction((text) => document.querySelector('#talk-log').textContent.includes(text), words);
+        await pause(300);
+        await (keys ? aboveKeyboard(b, both, `${what}, ${words}`) : inView(b, both));
+        assert.equal(await notice(b).count(), 0, `${what}: no notice beside the line itself`);
+      }
+      assert.ok(await formAt() - from > 60, `${what}: the lines pushed the field down`);
+      const stays = async (words) => {
+        const before = await b.evaluate(() => scrollY);
+        await says(a, words);
+        await b.waitForFunction((text) => document.querySelector('#talk-log').textContent.includes(text), words);
+        await pause(700);
+        const after = await b.evaluate(() => [scrollY, document.activeElement.id]);
+        assert.ok(Math.abs(after[0] - before) < 3, `${what}: the reader stays, ${before} -> ${after[0]}`);
+        assert.equal(after[1], 'talk-text', `${what}: the field is in focus`);
+        await (keys ? noticeAbove(b, 'talk') : notice(b).waitFor());
+      };
+      const goAway = async (by) => {
+        await byHand(by);
+        await b.waitForFunction(() => {
+          const box = document.querySelector('#talk-write').getBoundingClientRect();
+          return box.top > (window.above?.says ?? innerHeight) || box.bottom < (window.above?.top ?? 0);
+        }, null, { timeout: 2500 });
+        await atRest(b);
+      };
+      const [up, down] = keys ? [-500, 900] : [-3000, 1200];
+      await goAway(up);
+      await pause(1000);
+      await stays('An update');
+      // While the page is on its way under a finger as well.
+      await byHand(-20);
+      await stays('One more');
+      assert.match(await notice(b).innerText(), /\(2\)/);
+      await notice(b).locator('.try-notice-go').click();
+      await (keys ? aboveKeyboard(b, both, what) : inView(b, both));
+      assert.equal(await notice(b).count(), 0);
+      assert.equal(await b.inputValue('#talk-text'), 'Keep this draft');
+      // Whoever sends from further up or down with the keyboard's own key is back at the field, and sees the line that went out,
+      // or the words about what stopped it.
+      const sends = async (words, by, last) => {
+        await b.fill('#talk-text', words);
+        if (keys) await keyboardUp(b, 250, keys);
+        await goAway(by);
+        await b.keyboard.press('Enter');
+        await b.waitForFunction(() => !document.querySelector('#talk-send').disabled);
+        assert.match(await b.locator(last).last().textContent(), last === '#talk-out' ? /^Stopped\. Their inbox is closed/ : new RegExp(words));
+        await (keys ? aboveKeyboard(b, [last, '#talk-write'], `${what}, ${words}`) : inView(b, [last, '#talk-write']));
+      };
+      await sends('Sent from further up', up, '#talk-log > :last-child');
+      await sends('Sent from further down', down, '#talk-log > :last-child');
+      const w = await a.textContent('#recv-w');
+      aamio.inboxes.delete(w);
+      aamio.sweep(w);
+      await sends('Stopped from further up', up, '#talk-out');
+      await sends('Stopped from further down', down, '#talk-out');
+      return [a, b];
+    };
+    return (await Promise.all([one('small', { lifted: 150 }), one('small', { lifted: 0 }), one('phone', { lifted: 150, safari: false }), one('computer', null), one('computer', null, 3)])).flat();
+  },
+
   // Someone opens a new inbox while others still have the address of the old one. aamio.at answers a message there like
   // any other, so the page has to say that nobody would read it. With a new card the same words go out.
   async closedInbox(browser) {
@@ -1906,8 +2024,9 @@ const scenarios = {
     await b.locator('.is-theirs .try-react').last().click();
     await b.locator('#talk-emojis button', { hasText: '👍' }).click();
     await b.waitForSelector('#talk-out.is-bad:has-text("Could not send your reaction. Their inbox is closed")');
-    // The first words to a card whose inbox closed while the card was on the screen.
-    await refused(late, aamio, 'Am I too late?');
+    // The first words to a card whose inbox closed while the card was on the screen. An inbox opens for the answer, and its box
+    // pushes the field down behind the keyboard. That is the page's own doing, so the page follows.
+    await refused(late, aamio, 'Am I too late?', [250, { lifted: 150 }]);
     // A file waits beside the words.
     await attach(late, { name: 'late.txt', mimeType: 'text/plain', buffer: Buffer.from('Too late') });
     await late.click('#talk-send');
