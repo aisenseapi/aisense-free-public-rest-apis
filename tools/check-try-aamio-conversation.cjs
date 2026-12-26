@@ -1929,12 +1929,20 @@ const scenarios = {
       await stays('An update');
       // While the page is on its way under a finger as well.
       await byHand(-20);
-      await stays('One more, and it is long. The van has room for two boxes in the back, the keys lie by the door, and it leaves in five minutes.');
+      await stays('One more');
       assert.match(await notice(b).innerText(), /\(2\)/);
-      await notice(b).locator('.try-notice-go').click();
-      await (keys ? aboveKeyboard(b, both, what) : inView(b, both));
+      const opens = async () => {
+        await notice(b).locator('.try-notice-go').click();
+        await (keys ? aboveKeyboard(b, both, `${what}, Open`) : inView(b, both));
+      };
+      await opens();
       if (keys) {
-        // There is room for all of it without the keyboard, and the site's header is back over the top.
+        // A long line has no room beside the field above the keyboard. The press takes the keyboard away a moment later, with
+        // the site's header back over the top, and then there is room for all of it.
+        await keyboardUp(b, keys.high || 250, keys);
+        await goAway(up);
+        await stays('One more, and it is long. The van has room for two boxes in the back, the keys lie by the door, and it leaves in five minutes.');
+        await opens();
         await keyboardGone(b);
         await aboveKeyboard(b, both, `${what}, the keyboard is gone`);
       }
