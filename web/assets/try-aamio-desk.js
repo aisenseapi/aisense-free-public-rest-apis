@@ -404,5 +404,5 @@ export function initDesk({ client, exclusive, describe, setText, talkBox, arrive
   }
   document.addEventListener("visibilitychange", () => { if (document.hidden) stopCamera(); });
   window.addEventListener("pagehide", () => { stopCamera(); closeDesk(); });
-  return { stopCamera, closeDesk };
+  return { stopCamera, closeDesk, isOpen: () => Boolean(desk) };
 }

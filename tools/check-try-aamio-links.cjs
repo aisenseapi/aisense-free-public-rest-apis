@@ -777,6 +777,9 @@ async function run(browser, width) {
     assert.ok((await page.innerText('#ask-out')).includes('Opening an inbox for its answer'));
     assert.equal(await page.locator('#ask-out .try-dots i').count(), 3);
     assert.equal(await page.getAttribute('#ask-clock', 'aria-hidden'), 'true');
+    // Whether the browser would ask before this tab is closed.
+    const asks = () => page.evaluate(() => !dispatchEvent(new Event('beforeunload', { cancelable: true })));
+    assert.ok(await asks(), 'an answer is on its way');
     assert.equal(await page.locator('#ask-out #ask-clock').count(), 0, 'the clock is outside the status region');
     const status = await page.locator('#ask-out').boundingBox();
     const clock = await page.locator('#ask-clock').boundingBox();
@@ -786,6 +789,7 @@ async function run(browser, width) {
     // The whole tab is hidden now, so wait for the outcome itself, not for the clock to look hidden.
     await page.waitForFunction(() => document.getElementById('ask-out').classList.contains('is-bad'));
     assert.ok(await page.locator('#ask-clock').evaluate(el => el.hidden), 'the clock stops with the outcome');
+    assert.ok(!await asks());
     assert.equal(await page.locator('#ask-out .try-dots').count(), 0);
     const askNotice = page.locator('.try-notice[data-kind=ask]');
     await askNotice.waitFor({ state: 'visible' });

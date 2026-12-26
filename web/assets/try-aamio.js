@@ -2992,7 +2992,7 @@ function reviewPoke(link) {
   showPokeForm();
 }
 
-initDesk({ reviewPoke, scannedCode, client: tabClient, exclusive, describe, setText, talkBox, arrive, bring, bringTalk, near, keep, reviewCard, closeReview, go, nameOf: short });
+const desk = initDesk({ reviewPoke, scannedCode, client: tabClient, exclusive, describe, setText, talkBox, arrive, bring, bringTalk, near, keep, reviewCard, closeReview, go, nameOf: short });
 
 // ------------------------------------------------------------------ the start --
 //
@@ -3437,6 +3437,13 @@ document.addEventListener("visibilitychange", () => {
     stopStartAudio();
     setText(startOut, "Listening stopped when you left the page.");
   }
+});
+// A tab that is closed or loaded anew loses its messages and drafts, and nobody can answer it any more. So the browser asks
+// first, in its own words, for as long as anything is open here. Safari on an iPhone has no such question.
+window.addEventListener("beforeunload", (event) => {
+  if (!(listening() || contact || desk.isOpen() || fileRun || askRun)) return;
+  event.preventDefault();
+  event.returnValue = true;
 });
 window.addEventListener("pagehide", () => {
   cancelCard();

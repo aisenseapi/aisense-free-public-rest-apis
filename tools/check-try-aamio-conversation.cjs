@@ -1963,6 +1963,56 @@ const scenarios = {
     return (await Promise.all([one('small', { lifted: 150 }), one('small', { lifted: 0, high: 281 }), one('phone', { lifted: 150, safari: false }), one('computer', null), one('computer', null, 3)])).flat();
   },
 
+  // The browser asks before a tab with an open inbox is loaded anew, or before a link leads away in it, and the same when it
+  // is closed, which Playwright does without asking. It asks about nothing else, and whoever stays has lost nothing, not even
+  // what came while the question stood there.
+  async leaving(browser) {
+    const aamio = world();
+    const asks = async (page, leave, { meanwhile = async () => {}, stay = true } = {}) => {
+      const asked = [];
+      const answer = async (dialog) => {
+        asked.push(dialog.type());
+        await meanwhile();
+        await (stay ? dialog.dismiss() : dialog.accept());
+      };
+      page.on('dialog', answer);
+      await page.evaluate(() => { window.mark = 7; });
+      await leave();
+      await pause(800);
+      page.off('dialog', answer);
+      return [asked.join(), await page.evaluate(() => window.mark === 7)];
+    };
+    const anew = (page) => () => page.evaluate(() => { setTimeout(() => location.reload()); });
+    const [asked, quiet, gone] = [['beforeunload', true], ['', true], ['', false]];
+    // Someone who has pressed around, and has nothing open.
+    const c = await device(browser, aamio, 'phone', '');
+    await c.click('#start-scan');
+    assert.deepEqual(await asks(c, anew(c)), gone, 'nothing is open, and nothing is asked');
+    const { a, link } = await cardShown(browser, aamio, 'computer');
+    assert.deepEqual(await asks(a, anew(a)), asked, 'a card is shown');
+    const b = await device(browser, aamio, 'small', new URL(link).hash);
+    await b.click('#start-write');
+    await says(b, 'First');
+    await reads(a, 'First');
+    await b.fill('#talk-text', 'Half written');
+    assert.deepEqual(await asks(b, anew(b), { meanwhile: () => says(a, 'Written meanwhile') }), asked, 'loaded anew');
+    await reads(b, 'Written meanwhile');
+    assert.deepEqual(await asks(b, () => b.evaluate(() => { document.querySelector('.site-header a[href="/"]').click(); })), asked, 'a link of the site');
+    assert.equal(await b.inputValue('#talk-text'), 'Half written');
+    // Another view, a new tab and a download leave the tab where it is.
+    await b.context().route('**/*', (route) => route.abort());
+    for (const step of [() => { location.hash = '#messages'; }, () => { document.querySelector('a[target=_blank]').click(); },
+      () => Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob(['words'])), download: 'words.txt' }).click()]) {
+      assert.deepEqual(await asks(b, () => b.evaluate(step)), quiet, String(step));
+    }
+    await says(b, 'Still here');
+    await reads(a, 'Still here');
+    await expireInbox(b, aamio);
+    assert.deepEqual(await asks(b, anew(b)), gone, 'the inbox has expired');
+    assert.deepEqual(await asks(a, anew(a), { stay: false }), ['beforeunload', false], 'whoever leaves, leaves');
+    return [a, b, c];
+  },
+
   // Someone opens a new inbox while others still have the address of the old one. aamio.at answers a message there like
   // any other, so the page has to say that nobody would read it. With a new card the same words go out.
   async closedInbox(browser) {
