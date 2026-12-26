@@ -853,6 +853,15 @@ async function linksOut(browser) {
   assert.deepEqual(out.filter((a) => !a.beside || !a.said), [], 'links that leave this tab, or open a new one without saying so');
   const key = await page.textContent('#files-mine');
   assert.equal(key.length, 43);
+  const opensBeside = async (link, url, view) => {
+    const [opened] = await Promise.all([context.waitForEvent('page'), page.click(link)]);
+    await opened.waitForLoadState();
+    assert.equal(opened.url(), url);
+    assert.equal(await opened.evaluate(() => window.opener), null, 'the opened page cannot reach this one');
+    await opened.close();
+    assert.equal(page.url(), origin + '/try-aamio#' + view, 'the tab stays where it was');
+    assert.equal(await page.textContent('#files-mine'), key, 'the tab keeps its key');
+  };
   for (const [view, link, url] of [
     ['files', `#files a[href="${install}#addons"]`, install + '#addons'],
     ['ask-a-model', `#ask-a-model a[href="${install}#computer"]`, install + '#computer'],
@@ -865,14 +874,17 @@ async function linksOut(browser) {
       await page.click('#code-tabs [data-code=install]');
       await inSight(page, '#code-tabs [data-code=install]', link);
     }
-    const [opened] = await Promise.all([context.waitForEvent('page'), page.click(link)]);
-    await opened.waitForLoadState();
-    assert.equal(opened.url(), url);
-    assert.equal(await opened.evaluate(() => window.opener), null, 'the opened page cannot reach this one');
-    await opened.close();
-    assert.equal(page.url(), origin + '/try-aamio#' + view, 'the tab stays where it was');
-    assert.equal(await page.textContent('#files-mine'), key, 'the tab keeps its key');
+    await opensBeside(link, url, view);
   }
+  // The practice ends with the way to one's own workflows, in sight with what the workflow got.
+  await page.click('#mode-auto');
+  await page.click('#start-solo summary');
+  await page.click('#start-answer');
+  await page.waitForTimeout(900); // The buttons take no press in their first half second.
+  await page.click('#practice .try-question button');
+  const ownWorkflows = `#practice-result a[href="${install}"]`;
+  await inSight(page, '#practice-got', ownWorkflows);
+  await opensBeside(ownWorkflows, install, 'start');
   await context.close();
   console.log('OK: ' + out.length + ' links out of the page open beside the tab, which keeps its key');
 }
