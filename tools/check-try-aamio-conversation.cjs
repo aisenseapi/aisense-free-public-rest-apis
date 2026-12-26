@@ -256,8 +256,8 @@ async function says(page, words, { box = '#talk', key = false } = {}) {
 // Safari measures from what is seen, and the others from that top. window.above is what can be seen then. Safari also tells
 // where it is a moment after a script has moved the page, and Safari 18 keeps only the last of two distances that are asked
 // for right after each other. Once the page has been scrolled, Safari 27 leaves out the bar above the keys, so less can be
-// seen than it says. The field can stand half above what is seen.
-const keyboardUp = (page, taken, { lifted = 0, safari = true, half = false, bar = 0 } = {}) => page.evaluate(([high, up, own, over, left]) => {
+// seen than it says. The field can stand half above what is seen. behind is how far under the edge it is left.
+const keyboard = ([high, up, own, over, left, name = '#talk-text', behind = -12, out = false]) => {
   const height = innerHeight - high;
   const above = window.above = { top: own ? 0 : up, bottom: height + (own ? 0 : up) - left, says: height + (own ? 0 : up), fixed: own ? up : 0 };
   const supports = window.supports ||= CSS.supports.bind(CSS);
@@ -277,24 +277,38 @@ const keyboardUp = (page, taken, { lifted = 0, safari = true, half = false, bar 
     asked = now;
     by.call(window, where);
   };
-  const field = document.querySelector('#talk-text');
+  // Safari lifts the site's header out of what is seen, together with the top of the page.
+  document.querySelector('.site-header').style.transform = out && own && up ? `translateY(${-up}px)` : '';
+  const field = document.querySelector(name);
   field.focus({ preventScroll: true });
   const box = field.getBoundingClientRect();
-  by.call(window, { top: over ? box.top + box.height / 2 - above.top : box.bottom + 12 - above.bottom, behavior: 'instant' });
-}, [taken, lifted, safari, half, bar]);
+  by.call(window, { top: over ? box.top + box.height / 2 - above.top : box.bottom - behind - above.bottom, behavior: 'instant' });
+};
+const keyboardUp = (page, taken, { lifted = 0, safari = true, half = false, bar = 0, name } = {}) => page.evaluate(keyboard, [taken, lifted, safari, half, bar, name]);
 // Safari drops wishes to scroll while it fits the page to its own bars or to the keyboard, and says nothing.
 const lose = (page, time) => page.evaluate((ms) => {
-  const real = window.scrollTo;
+  const real = window.to ||= window.scrollTo;
   window.lost = 0;
   window.scrollTo = () => { window.lost++; };
-  setTimeout(() => { window.scrollTo = real; }, ms);
+  clearTimeout(window.busy);
+  window.busy = setTimeout(() => { window.scrollTo = real; }, ms);
 }, time);
 const wasLost = async (page, what) => assert.ok(await page.evaluate(() => window.lost) > 0, `${what}: a wish was dropped`);
+// The phone is turned while someone writes. Safari lays the page out anew, leaves the field behind the keyboard, and drops
+// wishes to scroll until it is done. All of that is there when the page hears of it. It has heard of what came before.
+async function turnPhone(page, screen, taken, { lifted = 150, safari = true, name = '#talk-text', behind = 218, busy = 700 } = {}) {
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await lose(page, busy);
+  await page.evaluate(`window.lies = false; addEventListener('resize', () => { (${keyboard})(${JSON.stringify([taken, lifted, safari, false, 0, name, behind, true])}); lies = true; }, { once: true, capture: true })`);
+  await page.setViewportSize({ width: SCREENS[screen][0], height: SCREENS[screen][1] });
+  await page.waitForFunction(() => window.lies);
+}
 
 // A press on a button takes it away a moment later.
 const keyboardGone = (page) => page.evaluate(() => {
   Object.defineProperty(window, 'visualViewport', { configurable: true, value: whole });
   Object.assign(above, { top: 0, bottom: innerHeight, says: innerHeight, fixed: 0 });
+  document.querySelector('.site-header').style.transform = '';
   visualViewport.dispatchEvent(new Event('resize'));
 });
 // The site's header covers the top of what is seen there. Words with no room below it show their end.
@@ -1991,6 +2005,100 @@ const scenarios = {
       return [a, b];
     };
     return (await Promise.all([one('small', { lifted: 150 }), one('small', { lifted: 0, high: 281 }), one('phone', { lifted: 150, safari: false }), one('computer', null), one('computer', null, 3)])).flat();
+  },
+
+  // Whoever writes while the phone is turned sees the field afterwards as well, on its side and back, and the page goes on
+  // following it. Whoever had moved away from it, or moves the page right after, keeps their place.
+  async turnedWriting(browser) {
+    const one = async (keys) => {
+      const aamio = world();
+      const { a, link } = await cardShown(browser, aamio, 'computer');
+      const b = await device(browser, aamio, 'phone', new URL(link).hash);
+      const what = JSON.stringify(keys);
+      const turn = (side, how) => turnPhone(b, side ? 'long' : 'phone', side ? 260 : 250, { ...keys, ...how });
+      const both = ['#talk-log > :last-child', '#talk-write'];
+      const place = () => b.evaluate(() => scrollY);
+      await b.click('#start-write');
+      await says(b, 'First');
+      await reads(a, 'First');
+      await says(a, 'Hello');
+      await reads(b, 'Hello');
+      await b.fill('#talk-text', 'Keep this draft');
+      await keyboardUp(b, 250, keys);
+      // Too low or too high, and Safari may be busy for longer than a moment.
+      for (const [side, how] of [[true, {}], [false, {}], [true, { behind: 40 }], [false, { behind: -400 }], [true, { behind: 290, busy: 1300 }], [false, { busy: 1300 }]]) {
+        await turn(side, how);
+        await aboveKeyboard(b, side ? ['#talk-write'] : both, `${what}, turned ${JSON.stringify([side, how])}`);
+        await wasLost(b, `${what}, turned`);
+        assert.deepEqual(await b.evaluate(() => [document.activeElement.id, document.activeElement.value]), ['talk-text', 'Keep this draft']);
+        // A line that comes right after is where they write, with no notice beside it.
+        const words = `A line ${side ? 'on the side' : 'upright'} ${JSON.stringify(how)}`;
+        await says(a, words);
+        await b.waitForFunction((text) => document.querySelector('#talk-log').textContent.includes(text), words);
+        await pause(300);
+        await aboveKeyboard(b, side ? ['#talk-write'] : both, `${what}, ${words}`);
+        assert.equal(await notice(b).count(), 0, `${what}: no notice after ${words}`);
+      }
+      // Safari can move the page once more when the field was already there, and the first letters come while it is busy.
+      await turn(true, { behind: -12, busy: 0 });
+      await pause(2200);
+      await b.evaluate(() => scrollBy({ top: -160, behavior: 'instant' }));
+      await aboveKeyboard(b, ['#talk-write'], `${what}, moved once more`);
+      await turn(false);
+      await b.evaluate(() => document.activeElement.dispatchEvent(new Event('input', { bubbles: true })));
+      await aboveKeyboard(b, both, `${what}, the first letters`);
+      // A thumb that slips while the phone is turned changes nothing.
+      await turn(true);
+      await b.evaluate(() => { for (const hand of ['pointerdown', 'touchmove']) dispatchEvent(new Event(hand)); });
+      await aboveKeyboard(b, ['#talk-write'], `${what}, a thumb that slips`);
+      await turn(false);
+      await aboveKeyboard(b, both, `${what}, upright again`);
+      // A finger that moves the page after the turn decides.
+      await turn(true, { busy: 0 });
+      await pause(700);
+      await aboveKeyboard(b, ['#talk-write'], `${what}, before the finger`);
+      await b.evaluate(() => { dispatchEvent(new Event('touchmove')); scrollBy({ top: -400, behavior: 'instant' }); });
+      const left = await place();
+      await pause(1300);
+      assert.equal(await place(), left, `${what}: the page stays where the finger left it`);
+      // They read something else now. The phone is turned back, and the page is left alone.
+      await turn(false, { behind: 700, busy: 1200 });
+      await pause(1500);
+      assert.equal(await b.evaluate(() => window.lost), 0, `${what}: nobody asked for the field`);
+      await b.evaluate(() => { dispatchEvent(new Event('touchmove')); document.querySelector('#talk-write').scrollIntoView({ block: 'center', behavior: 'instant' }); });
+      await pause(400);
+      // What stopped a message is said in sight, also when the keyboard's own key is pressed while Safari is busy.
+      const w = await a.textContent('#recv-w');
+      aamio.inboxes.delete(w);
+      aamio.sweep(w);
+      await b.fill('#talk-text', 'Is anyone there?');
+      await keyboardUp(b, 250, keys);
+      await turn(true, { busy: 900 });
+      await turn(false, { busy: 900 });
+      // Safari tells of its own movement all the while, also between the key and the answer.
+      await b.evaluate(() => addEventListener('submit', () => setTimeout(() => whole.dispatchEvent(new Event('scroll'))), { once: true }));
+      await b.keyboard.press('Enter');
+      await b.waitForFunction(() => !document.querySelector('#talk-send').disabled);
+      assert.match(await b.locator('#talk-out').textContent(), /^Stopped\. Their inbox is closed/);
+      await aboveKeyboard(b, ['#talk-write', '#talk-out'], `${what}, stopped right after the turn`);
+      // The fields of Custom, one line and several.
+      await b.evaluate(() => document.activeElement.blur());
+      await keyboardGone(b);
+      await b.click('#mode-custom');
+      for (const [tab, name] of [['#tab-ask-a-model', '#ask-question'], ['#tab-files', '#files-partner']]) {
+        await b.click(tab);
+        await b.fill(name, 'Some words');
+        await keyboardUp(b, 250, { ...keys, name });
+        for (const side of [true, false]) {
+          await turn(side, { name });
+          await aboveKeyboard(b, [name], `${what}, ${name}, ${side}`);
+        }
+        await b.evaluate(() => document.activeElement.blur());
+        await keyboardGone(b);
+      }
+      return [a, b];
+    };
+    return (await Promise.all([one({ lifted: 150 }), one({ lifted: 150, safari: false })])).flat();
   },
 
   // The browser asks before a tab with an open inbox is loaded anew, or before a link leads away in it, and the same when it
