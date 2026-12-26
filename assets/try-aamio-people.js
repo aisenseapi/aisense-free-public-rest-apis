@@ -1,6 +1,6 @@
 // A label travels with a key. Only the full key or address ever selects a draft or a destination.
 import { sha256hex } from "aamio";
-import { draftId } from "./try-aamio-talk.js?v=20261226a";
+import { draftId } from "./try-aamio-talk.js?v=20261226b";
 
 const names = ["Hugin", "Munin", "Mimir", "Heimdall", "Bifrost", "Vala", "Norn", "Tyr", "Brage", "Balder", "Idun", "Skadi", "Saga", "Freya"];
 

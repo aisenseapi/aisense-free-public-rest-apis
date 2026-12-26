@@ -68,7 +68,7 @@ export function seen() {
   return { left: from(view.pageLeft, root.left, view.offsetLeft), top, width: view.width, height: view.height, bottom: top + view.height };
 }
 
-export function makeTalk({ id, name, placeholder = "Write a message", onSend, canSendEmpty = () => false, showWhy = () => {}, exclusive, setText, setWaiting, describe }) {
+export function makeTalk({ id, name, placeholder = "Write a message", onSend, canSendEmpty = () => false, showWhy = () => {}, readable = seen, exclusive, setText, setWaiting, describe }) {
   const box = element("section", "try-talk", { id, hidden: true });
   const head = element("div", "try-talk-head");
   const title = element("span", "try-inbox-label", { id: id + "-name", textContent: name });
@@ -130,11 +130,18 @@ export function makeTalk({ id, name, placeholder = "Write a message", onSend, ca
   if (window.ResizeObserver) new ResizeObserver(() => { if (log.clientHeight) settle(); else jump(); }).observe(log);
 
   // The lines above the field push it down. While someone writes, the page follows, so the field stays above the
-  // bottom edge or the keyboard of a phone.
-  function holdField() {
+  // bottom edge or the keyboard of a phone. It goes to a place, and not by a distance: of two distances that are asked
+  // for right after each other, Safari 18 keeps only the last. The field stands above the bar of an iPhone's keyboard as
+  // well, as far as the newest line has room. That is measured when the line has its buttons, and before it is shown.
+  function holdField(complete = false) {
     if (document.activeElement !== field) return;
-    const over = form.getBoundingClientRect().bottom + 12 - seen().bottom;
-    if (over > 0) window.scrollBy({ top: over, behavior: "instant" });
+    const { top, bottom, bar = 0 } = readable();
+    let by = form.getBoundingClientRect().bottom + 12 - bottom;
+    if (complete) {
+      const newest = [...log.children].filter((line) => !line.hidden).at(-1);
+      by += Math.max(0, Math.min(bar, newest ? newest.getBoundingClientRect().top - by - top - 8 : bar));
+    } else if (bar) queueMicrotask(() => holdField(true));
+    if (by > 1) window.scrollTo({ top: scrollY + by, behavior: "instant" });
   }
 
   function append(line, mine = false) {
