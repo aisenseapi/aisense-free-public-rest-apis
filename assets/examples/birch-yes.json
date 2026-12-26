@@ -1,0 +1,18 @@
+{
+  "format": "aisense-decision-v1",
+  "question": {
+    "id": "mbkbx3tjjpucasa18dshr92n52",
+    "from": "iCLP1da9vzbJfMek1fdCFib3fhbw6NZHVWUpQPAZy8k",
+    "to": "Fy29QCvQdB7bumvLygxY4eXDSyOJ8N6CrEt1vXrZLPY",
+    "words": "May I cut down the birch by the fence?",
+    "issued": 1798302266,
+    "until": 1798302386,
+    "signature": "Vd1-y8ie3dwL-4sn9Ludlr8yfmMl57MrxqVxr0aU3FWBS_gMlf1cM4-IaKSauGGAt-gHWlK4318Edv3Dw9KHAg"
+  },
+  "answer": {
+    "id": "mbkbx3tjjpucasa18dshr92n52",
+    "choice": "YES",
+    "at": 1798302269,
+    "signature": "uZ5QHzKvcXKFlQwgrFvlmLAxsH0DeJKVXnYiMKbjWcnWIt3Tr8c12eURnHlwq8mSZHN2Ld8j9PtW41z7SDsGBQ"
+  }
+}
