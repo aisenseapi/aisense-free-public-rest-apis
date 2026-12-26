@@ -8,6 +8,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const root = path.resolve(__dirname, '../web');
 const origin = 'https://preview.invalid';
 const article = '/a-file-that-asks-before-it-moves';
+const stockPost = '/four-tripods-short';
 const crypto = require('node:crypto');
 // A model door for the Ask a model check: a fresh key with its prefix and link, as aamio.at names them.
 const doorBytes = crypto.randomBytes(32);
@@ -182,7 +183,7 @@ async function serve(route) {
     await new Promise((resolve) => setTimeout(resolve, 2500));
     return route.abort().catch(() => {});
   }
-  const page = [article, '/try-aamio'].includes(url.pathname);
+  const page = [article, stockPost, '/try-aamio'].includes(url.pathname);
   if (url.origin !== origin || (!page && !url.pathname.startsWith('/assets/'))) return route.abort();
   const file = path.resolve(root, '.' + url.pathname + (page ? '.html' : ''));
   if (!file.startsWith(root + path.sep) || !fs.existsSync(file)) return route.abort();
@@ -885,6 +886,9 @@ async function linksOut(browser) {
   const ownWorkflows = `#practice-result a[href="${install}"]`;
   await inSight(page, '#practice-got', ownWorkflows);
   await opensBeside(ownWorkflows, install, 'start');
+  const stockLink = `#practice-result a[href="${stockPost}"]`;
+  await inSight(page, '#practice-got', stockLink);
+  await opensBeside(stockLink, origin + stockPost, 'start');
   await context.close();
   console.log('OK: ' + out.length + ' links out of the page open beside the tab, which keeps its key');
 }
