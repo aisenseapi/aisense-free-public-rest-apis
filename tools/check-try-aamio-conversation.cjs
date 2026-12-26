@@ -323,8 +323,19 @@ const lose = (page, time) => page.evaluate((ms) => {
 const wasLost = async (page, what) => assert.ok(await page.evaluate(() => window.lost) > 0, `${what}: a wish was dropped`);
 // The phone is turned while someone writes. Safari lays the page out anew, leaves the field behind the keyboard, and drops
 // wishes to scroll until it is done. All of that is there when the page hears of it. It has heard of what came before.
-async function turnPhone(page, screen, taken, { lifted = 150, safari = true, name = '#talk-text', behind = 218, busy = 700 } = {}) {
+// early is what Safari can say half a second before that: how little there is left to see, while the page is still as it was.
+// A finger on the page ends what the turn before began, as time does.
+async function turnPhone(page, screen, taken, { lifted = 150, safari = true, name = '#talk-text', behind = 218, busy = 700, early = 0 } = {}) {
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  if (early) {
+    await pause(600);
+    await page.evaluate((height) => {
+      dispatchEvent(new Event('pointerdown'));
+      Object.defineProperty(window, 'visualViewport', { configurable: true, value: { ...visualViewport, height } });
+      whole.dispatchEvent(new Event('resize'));
+    }, early);
+    await pause(500);
+  }
   await lose(page, busy);
   await page.evaluate(`window.lies = false; addEventListener('resize', () => { (${keyboard})(${JSON.stringify([taken, lifted, safari, false, 0, name, behind, true])}); lies = true; }, { once: true, capture: true })`);
   await page.setViewportSize({ width: SCREENS[screen][0], height: SCREENS[screen][1] });
@@ -2506,9 +2517,10 @@ const scenarios = {
       await b.fill('#talk-text', 'Keep this draft');
       await keyboardUp(b, 250, keys);
       // Too low or too high, and Safari may be busy for longer than a moment. An iPhone Air left the field with its upper 10
-      // pixels out of sight, and upright again at the top, without the words above it.
+      // pixels out of sight, and upright again at the top, without the words above it. Once it also said, before the page had
+      // been turned, that 28 pixels were left to see.
       for (const [side, how] of [[true, {}], [false, {}], [true, { behind: 40 }], [false, { behind: -400 }], [true, { behind: 290, busy: 1300 }], [false, { busy: 1300 }],
-        [true, { behind: -58 }], [false, { behind: -338 }]]) {
+        [true, { behind: -58 }], [false, { behind: -338 }], [true, { behind: -58, early: 28 }], [false, { behind: -338, early: 28 }]]) {
         await turn(side, how);
         await aboveKeyboard(b, side ? ['#talk-write'] : both, `${what}, turned ${JSON.stringify([side, how])}`);
         await wasLost(b, `${what}, turned`);

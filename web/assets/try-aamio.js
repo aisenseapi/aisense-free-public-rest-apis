@@ -306,10 +306,12 @@ const toField = (place) => () => {
 // It is measured when the page has moved, and not when something above the field has grown and pushed it down, or while the
 // page itself is on its way. A turned phone lays the page out anew, and Safari can leave the field behind the keyboard.
 // Nobody has moved away from it then, so whoever saw it sees it again. The sides are measured: when Safari tells of the new
-// size, its matchMedia() still says what was true before the turn.
+// size, its matchMedia() still says what was true before the turn. It can also say how little is left to see a moment before
+// the page has that size, and so the field has to have been out of sight for a while, or a hand has to have moved the page.
 const isUpright = () => innerHeight >= innerWidth;
 let wasUpright = isUpright();
-let strayed = false;
+// Since when the field has been out of sight, or 0.
+let strayed = 0;
 function stray() {
   const upright = isUpright();
   if ($("decision-dialog").open) {
@@ -320,18 +322,21 @@ function stray() {
   const place = field?.form || field;
   if (upright !== wasUpright) {
     wasUpright = upright;
-    if (place && !strayed) {
+    if (place && !(strayed && performance.now() - strayed > 2000)) {
+      strayed = 0;
       turning = performance.now() + 4000;
       seek(toField(place), true);
     }
   }
-  if (!again) strayed = Boolean(place) && !near(place);
+  if (again) return;
+  if (!place || near(place)) strayed = 0;
+  else strayed ||= byHand && performance.now() - scrolledAt < 300 ? 1 : performance.now();
 }
 addEventListener("focusin", stray);
 // Whoever sends with the keyboard's own key from further up or down is back at the field, and sees what went out or why not.
 addEventListener("submit", ({ target: form }) => {
   if (writing()?.form !== form || near(form)) return;
-  strayed = false;
+  strayed = 0;
   seek(toField(form), true);
 }, true);
 
