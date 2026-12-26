@@ -292,9 +292,10 @@ function writing() {
 }
 
 // The field someone writes in stands right above the bottom edge or a phone's keyboard, and above the bar of an iPhone's
-// keyboard as far as there is room.
+// keyboard as far as there is room. After a turn it goes back there with a keyboard up, also when it is in sight: Safari can
+// leave it at the top, and then the words above it are not.
 const toField = (place) => () => {
-  if (inSight(place)) return 0;
+  if (inSight(place) && !(keyboard() && performance.now() < turning)) return 0;
   const { top, bottom, bar } = readable();
   const box = place.getBoundingClientRect();
   const by = box.bottom + 12 - bottom;
@@ -304,19 +305,21 @@ const toField = (place) => () => {
 // Whoever writes sees the field, and the page follows it. That ends when the page is moved so that the field is out of sight.
 // It is measured when the page has moved, and not when something above the field has grown and pushed it down, or while the
 // page itself is on its way. A turned phone lays the page out anew, and Safari can leave the field behind the keyboard.
-// Nobody has moved away from it then, so whoever saw it sees it again.
-const upright = matchMedia("(orientation: portrait)");
-let wasUpright = upright.matches;
+// Nobody has moved away from it then, so whoever saw it sees it again. The sides are measured: when Safari tells of the new
+// size, its matchMedia() still says what was true before the turn.
+const isUpright = () => innerHeight >= innerWidth;
+let wasUpright = isUpright();
 let strayed = false;
 function stray() {
+  const upright = isUpright();
   if ($("decision-dialog").open) {
-    wasUpright = upright.matches;
+    wasUpright = upright;
     return settled();
   }
   const field = writing();
   const place = field?.form || field;
-  if (upright.matches !== wasUpright) {
-    wasUpright = upright.matches;
+  if (upright !== wasUpright) {
+    wasUpright = upright;
     if (place && !strayed) {
       turning = performance.now() + 4000;
       seek(toField(place), true);
