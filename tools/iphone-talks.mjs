@@ -59,7 +59,7 @@ export function write(words) {
 export function toTheEdge() {
   const field = document.getElementById("talk-text");
   if (document.activeElement !== field) field.focus({ preventScroll: true });
-  const bar = visualViewport.height < innerHeight - 150 && /Version\/2[7-9]/.test(navigator.userAgent) ? 57 : 0;
+  const bar = visualViewport.height < innerHeight - 150 && visualViewport.height > 200 && /Version\/2[7-9]/.test(navigator.userAgent) ? 57 : 0;
   scrollBy({ top: document.getElementById("talk-write").getBoundingClientRect().bottom + 12 + bar - visualViewport.height, behavior: "instant" });
 }
 // What can be read is below the site's header and above the keyboard. The names of what is outside it, and by how much.
@@ -247,8 +247,16 @@ export async function talks({ trial, run, until, press, visit, onScreen, picture
   });
   await trial("a message to a closed inbox, with the phone on its side", async () => {
     await turn(true);
-    await run(toTheEdge);
-    await still();
+    // Safari lays the page out anew, and a wish to scroll in the middle of that is lost. Then the field stays behind the
+    // keyboard, as it can for someone who turns the phone, and nobody has pressed anything yet.
+    let ready;
+    for (let i = 0; i < 4 && !ready; i++) {
+      await still();
+      await run(toTheEdge);
+      await still();
+      ready = !(await run(sight, ["#talk-text"])).outside.length;
+    }
+    assert.ok(ready, `the field could not be brought above the keyboard before the press: ${JSON.stringify(await run(sight, ["#talk-text"]))}`);
     const got = await refused();
     await picture("closed-side");
     // Above a keyboard there is only room for the words there.
