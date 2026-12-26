@@ -34,14 +34,14 @@ import {
 import * as aamioFiles from "./try-aamio-files.js?v=20261225a";
 import { makeCard, readCard, usableCard, usableKey, decodedBytes, decodedText, makeDevicePacket, readDevicePacket, meterValue, toneState, randomScopeKey, wavFromChunks, checkCard, proofBand, pokeFields,
   firstAnswer, PROOF_PREFIX, CARD_SLACK_SECONDS, CONTACT_TEXT, CONTACT_SECONDS, CONTACT_FRAGMENT, contactFragment, readContactFragment } from "./try-aamio-earshot.js?v=20261225a";
-import { makeTalk, seen, partyOf, sameParty, nextPeer, draftId, wordsOf, HEARD_TITLE } from "./try-aamio-talk.js?v=20261226a";
-import { makePeople } from "./try-aamio-people.js?v=20261226a";
+import { makeTalk, seen, partyOf, sameParty, nextPeer, draftId, wordsOf, HEARD_TITLE } from "./try-aamio-talk.js?v=20261226b";
+import { makePeople } from "./try-aamio-people.js?v=20261226b";
 import { makeAttachments } from "./try-aamio-attachments.js?v=20261225a";
-import { mountEmoji } from "./try-aamio-emoji.js?v=20261226a";
+import { mountEmoji } from "./try-aamio-emoji.js?v=20261226b";
 import { questionOf, mountQuestion } from "./try-aamio-question.js?v=20261225b";
 import { openCamera } from "./try-aamio-camera.js?v=20261223b";
-import { initDesk, draw as drawCode } from "./try-aamio-desk.js?v=20261226a";
-import { mountPoke, parsePartner } from "./try-aamio-poke.js?v=20261226a";
+import { initDesk, draw as drawCode } from "./try-aamio-desk.js?v=20261226b";
+import { mountPoke, parsePartner } from "./try-aamio-poke.js?v=20261226b";
 
 window.__tryAamioLoaded = true;
 
@@ -125,12 +125,14 @@ const header = document.querySelector(".site-header");
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 let unseen = 0;
 
-// The part of the screen that can be read: below what stays at the top, above the bottom edge or a phone's keyboard.
+// The part of the screen that can be read: below what stays at the top, above the bottom edge or a phone's keyboard. An
+// iPhone has a bar above the keys. Once the page has been scrolled, Safari 27 leaves it out and says that more can be seen.
 function readable() {
   const view = seen();
   const views = $("device-switch").getBoundingClientRect();
   const stays = (header ? header.getBoundingClientRect().bottom : 0) + (getComputedStyle($("device-switch")).position === "sticky" ? views.height : 0);
-  return { top: Math.max(view.top, stays), bottom: Math.min(innerHeight, view.bottom) };
+  const bar = innerHeight - view.height > 150 && CSS.supports("-webkit-touch-callout", "none") ? 52 : 0;
+  return { top: Math.max(view.top, stays), bottom: Math.min(innerHeight, view.bottom), bar };
 }
 
 const shown = (element) => Boolean(element && element.getClientRects().length);
@@ -189,12 +191,13 @@ for (const what of ["pointerdown", "input", "focusin"]) {
 }
 
 // Moves the page just far enough for the element to be read, down to the last one when two belong together. Where there is
-// no room for all of it, as above a phone's keyboard, the parts of it that have to be read are what counts.
+// no room for all of it, as above a phone's keyboard, the parts of it that have to be read are what counts. It stands above
+// the bar of an iPhone's keyboard as well, as far as there is room.
 function bring(element, last = element, parts = element) {
   if (shown(element)) seek(() => {
     if (!shown(element)) return 0;
-    const { top, bottom } = readable();
-    const floor = bottom - 12 - $("try-notices").offsetHeight;
+    const { top, bottom, bar } = readable();
+    let floor = bottom - 12 - $("try-notices").offsetHeight;
     let from = element.getBoundingClientRect().top;
     let to = last.getBoundingClientRect().bottom;
     if (parts !== element && to - from > floor - top) {
@@ -202,8 +205,9 @@ function bring(element, last = element, parts = element) {
       from = boxes[0].top;
       to = boxes.at(-1).bottom;
     }
+    floor -= Math.max(0, Math.min(bar, floor - top - 8 - (to - from)));
     if (to > floor || to - from > floor - top) return to - floor;
-    return from < top + 8 ? from - top - 8 : 0;
+    return from < top + 8 ? Math.max(from - top - 8, to - floor) : 0;
   });
 }
 
@@ -869,7 +873,7 @@ if (header && window.ResizeObserver) {
 const PLACES = { inbox: "another-device", send: "another-device", "poke-in": "another-device", "poke-out": "another-device",
   play: "earshot", listen: "earshot", start: "start" };
 // Why a message did not go out stands under the field, and both come into sight, also above the keyboard of a phone.
-const talkBox = (options) => makeTalk({ exclusive, setText, setWaiting, describe, ...options,
+const talkBox = (options) => makeTalk({ exclusive, setText, setWaiting, describe, readable, ...options,
   showWhy: (form, out) => { if (near(form)) bring(form, out); } });
 const talk = talkBox({ id: "talk", name: "Messages", onSend: sendLine, canSendEmpty: () => attachments.hasDraft() });
 let mine = null;
