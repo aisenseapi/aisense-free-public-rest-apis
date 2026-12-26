@@ -25,7 +25,7 @@ export function questionOf(message, party, now = Date.now() / 1000) {
 
 // line is the question's line in the box. answer(text) sends one answer and resolves once it is delivered. ended is told
 // the choice, or nothing when the time ran out.
-export function mountQuestion({ line, words, code = "", until, answer, settle, setWaiting, describe, ended = () => {} }) {
+export function mountQuestion({ line, words, code = "", until, answer, settle, setWaiting, describe, closed = () => false, ended = () => {} }) {
   const came = performance.now();
   const text = line.querySelector(".try-talk-words");
   const status = item("div", "try-file-status", { tabIndex: -1 });
@@ -62,6 +62,7 @@ export function mountQuestion({ line, words, code = "", until, answer, settle, s
   function tick() {
     const seconds = Math.ceil(until - Date.now() / 1000);
     if (!line.isConnected) clearInterval(clock);
+    else if (open && seconds > 0 && closed()) end(undefined, "This question is closed.");
     else if (seconds > 0) left.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")} left`;
     else if (open) end(undefined, tried ? OVER : "The time to answer is over.");
   }

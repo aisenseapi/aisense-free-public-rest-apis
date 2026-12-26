@@ -79,13 +79,25 @@ export async function turnOn(phone, version) {
 }
 
 // Work in the page. give hands it a script, and patience says how many times longer than usual to wait. run runs a function
-// there and has its answer, and until asks again until the answer is yes.
+// there and has its answer, and until asks again until the answer is yes. Every question has a number, and the answer has to
+// have the same: on an iPhone SE each answer once began to come where the next was asked for. Then the question is put again.
+// The page keeps what it has answered, so it does nothing twice.
+let questions = 0;
 export function inPage(give, patience = () => 3) {
   const run = async (fn, ...args) => {
-    const got = await give(`const done = arguments[arguments.length - 1];
-    (async () => (${fn})(...[...arguments].slice(0, -1)))().then((value) => done({ value }), (error) => done({ error: String(error) }));`, args);
-    if (got.error) throw new Error(got.error);
-    return got.value;
+    const number = ++questions;
+    for (let left = 5; ; left--) {
+      const got = await give(`const done = arguments[arguments.length - 1];
+      const all = window.answered ||= {};
+      (all[${number}] ||= (async () => (${fn})(...[...arguments].slice(0, -1)))().then((value) => ({ value }), (error) => ({ error: String(error) })))
+        .then((answer) => done({ ...answer, number: ${number} }));`, args);
+      if (got.number === number) {
+        if (got.error) throw new Error(got.error);
+        return got.value;
+      }
+      if (left === 5) note(`the answer to question ${got.number} came where ${number} was asked, so it is asked again`);
+      if (!left) throw new Error(`no answer to question ${number}, only to ${got.number}`);
+    }
   };
   const until = async (what, seconds, fn, ...args) => {
     const most = seconds * patience();
@@ -195,8 +207,11 @@ export function picture(device, file) {
 }
 
 // ---- The steps of a check ----
+// STEPS is for a round that looks at a part of it: only the steps with names that match.
+const wanted = new RegExp(process.env.STEPS || "");
 const results = [];
 export async function step(name, work, failed = () => {}) {
+  if (!wanted.test(name)) return;
   const from = Date.now();
   try {
     const said = await work();

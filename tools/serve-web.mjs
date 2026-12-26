@@ -94,7 +94,7 @@ function here() {
     if (method === "PUT") {
       const allow = said("x-allow")?.split(",") || [];
       inboxes.set(w, []);
-      return json({ allow, expire_at: now() + Number(said("x-ttl")) }, 201);
+      return json({ allow, created_at: now(), expire_at: now() + Number(said("x-ttl")) }, 201);
     }
     if (method === "DELETE") {
       inboxes.delete(w);

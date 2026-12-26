@@ -8,6 +8,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const root = path.resolve(__dirname, '../web');
 const origin = 'https://preview.invalid';
 const article = '/a-file-that-asks-before-it-moves';
+const stockPost = '/four-tripods-short';
 const crypto = require('node:crypto');
 // A model door for the Ask a model check: a fresh key with its prefix and link, as aamio.at names them.
 const doorBytes = crypto.randomBytes(32);
@@ -182,7 +183,7 @@ async function serve(route) {
     await new Promise((resolve) => setTimeout(resolve, 2500));
     return route.abort().catch(() => {});
   }
-  const page = [article, '/try-aamio'].includes(url.pathname);
+  const page = [article, stockPost, '/try-aamio'].includes(url.pathname);
   if (url.origin !== origin || (!page && !url.pathname.startsWith('/assets/'))) return route.abort();
   const file = path.resolve(root, '.' + url.pathname + (page ? '.html' : ''));
   if (!file.startsWith(root + path.sep) || !fs.existsSync(file)) return route.abort();
@@ -777,6 +778,9 @@ async function run(browser, width) {
     assert.ok((await page.innerText('#ask-out')).includes('Opening an inbox for its answer'));
     assert.equal(await page.locator('#ask-out .try-dots i').count(), 3);
     assert.equal(await page.getAttribute('#ask-clock', 'aria-hidden'), 'true');
+    // Whether the browser would ask before this tab is closed.
+    const asks = () => page.evaluate(() => !dispatchEvent(new Event('beforeunload', { cancelable: true })));
+    assert.ok(await asks(), 'an answer is on its way');
     assert.equal(await page.locator('#ask-out #ask-clock').count(), 0, 'the clock is outside the status region');
     const status = await page.locator('#ask-out').boundingBox();
     const clock = await page.locator('#ask-clock').boundingBox();
@@ -786,6 +790,7 @@ async function run(browser, width) {
     // The whole tab is hidden now, so wait for the outcome itself, not for the clock to look hidden.
     await page.waitForFunction(() => document.getElementById('ask-out').classList.contains('is-bad'));
     assert.ok(await page.locator('#ask-clock').evaluate(el => el.hidden), 'the clock stops with the outcome');
+    assert.ok(!await asks());
     assert.equal(await page.locator('#ask-out .try-dots').count(), 0);
     const askNotice = page.locator('.try-notice[data-kind=ask]');
     await askNotice.waitFor({ state: 'visible' });
@@ -849,6 +854,15 @@ async function linksOut(browser) {
   assert.deepEqual(out.filter((a) => !a.beside || !a.said), [], 'links that leave this tab, or open a new one without saying so');
   const key = await page.textContent('#files-mine');
   assert.equal(key.length, 43);
+  const opensBeside = async (link, url, view) => {
+    const [opened] = await Promise.all([context.waitForEvent('page'), page.click(link)]);
+    await opened.waitForLoadState();
+    assert.equal(opened.url(), url);
+    assert.equal(await opened.evaluate(() => window.opener), null, 'the opened page cannot reach this one');
+    await opened.close();
+    assert.equal(page.url(), origin + '/try-aamio#' + view, 'the tab stays where it was');
+    assert.equal(await page.textContent('#files-mine'), key, 'the tab keeps its key');
+  };
   for (const [view, link, url] of [
     ['files', `#files a[href="${install}#addons"]`, install + '#addons'],
     ['ask-a-model', `#ask-a-model a[href="${install}#computer"]`, install + '#computer'],
@@ -861,14 +875,20 @@ async function linksOut(browser) {
       await page.click('#code-tabs [data-code=install]');
       await inSight(page, '#code-tabs [data-code=install]', link);
     }
-    const [opened] = await Promise.all([context.waitForEvent('page'), page.click(link)]);
-    await opened.waitForLoadState();
-    assert.equal(opened.url(), url);
-    assert.equal(await opened.evaluate(() => window.opener), null, 'the opened page cannot reach this one');
-    await opened.close();
-    assert.equal(page.url(), origin + '/try-aamio#' + view, 'the tab stays where it was');
-    assert.equal(await page.textContent('#files-mine'), key, 'the tab keeps its key');
+    await opensBeside(link, url, view);
   }
+  // The practice ends with the way to one's own workflows, in sight with what the workflow got.
+  await page.click('#mode-auto');
+  await page.click('#start-solo summary');
+  await page.click('#start-answer');
+  await page.waitForTimeout(900); // The buttons take no press in their first half second.
+  await page.click('#practice .try-question button');
+  const ownWorkflows = `#practice-result a[href="${install}"]`;
+  await inSight(page, '#practice-got', ownWorkflows);
+  await opensBeside(ownWorkflows, install, 'start');
+  const stockLink = `#practice-result a[href="${stockPost}"]`;
+  await inSight(page, '#practice-got', stockLink);
+  await opensBeside(stockLink, origin + stockPost, 'start');
   await context.close();
   console.log('OK: ' + out.length + ' links out of the page open beside the tab, which keeps its key');
 }

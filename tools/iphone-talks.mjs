@@ -89,8 +89,8 @@ export function sight(names) {
   for (const name of names) {
     const element = document.querySelector(name);
     const box = element.getBoundingClientRect();
-    // The header covers what scrolls under it. The emoji lie in front of the page and of the header.
-    const first = getComputedStyle(element).position === "fixed" ? 0 : top;
+    // The header covers what scrolls under it. The emoji and an open window lie in front of the page and of the header.
+    const first = element.closest("dialog[open]") || getComputedStyle(element).position === "fixed" ? 0 : top;
     at.push([Math.round(box.top), Math.round(box.bottom)]);
     if (!box.height) outside.push(name + " is not there");
     else if (box.top < first - 1) outside.push(`${name} starts ${Math.round(first - box.top)} px too high`);

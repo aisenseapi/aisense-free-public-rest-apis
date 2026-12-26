@@ -147,6 +147,8 @@ function fakeDirectory() {
     await send.click('#files-cancel');
     await send.locator('#files-send-out').filter({ hasText: 'Cancelled' }).waitFor();
     assert.equal(boxes.size, 0, 'no inbox or offer before sender consent');
+    // Whether the browser would ask before this tab is closed.
+    const asks = (page) => page.evaluate(() => !dispatchEvent(new Event('beforeunload', { cancelable: true })));
     async function transfer(name, bytes, decline, expected) {
       const before = operations.slice();
       await take.click('#files-wait');
@@ -154,6 +156,7 @@ function fakeDirectory() {
       await review(name, bytes);
       await send.click('#files-approve');
       await take.locator('#files-offer').waitFor();
+      assert.deepEqual(await Promise.all([send, take].map(asks)), [true, true], 'a file is on its way');
       const details = await take.textContent('#files-offer-text');
       assert.ok(details.includes(await key(send)) && details.includes(hash(bytes)));
       assert.equal(details.includes('AI SENSE Storage sees IP addresses'), bytes.length > 16384);
@@ -162,6 +165,8 @@ function fakeDirectory() {
       await take.click(decline ? '#files-decline' : '#files-save');
       await send.locator('#files-send-out').filter({ hasText: expected }).waitFor();
       await take.locator('#files-wait-stop').waitFor({ state: 'hidden' });
+      await send.locator('#files-send-stop').waitFor({ state: 'hidden' });
+      assert.deepEqual(await Promise.all([send, take].map(asks)), [false, false], 'the exchange is over');
     }
     await transfer('sample.bin', large, true, /declined/);
     await transfer('small.bin', large.subarray(0, 16384), false, /Saved by your partner/);

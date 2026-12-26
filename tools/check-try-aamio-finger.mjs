@@ -347,14 +347,14 @@ async function keyboard() {
   }
   // Where the page says that things are, a look at the screen, and whether the page has moved meanwhile. What the screen
   // shows is what counts. Send is the measure of the page's own numbers: it stands where they say, or they are wrong.
-  async function look(name, parts, words) {
+  async function look(name, parts, words, [button, label] = ["#talk-send", /^Send$/]) {
     const page = await run(sight, parts);
-    const [, y] = await middle("#talk-send");
+    const [, y] = await middle(button);
     const lines = see();
     copyFileSync(shot, `${folder}/${name}.png`);
     smaller(`${folder}/${name}.png`);
     const later = await run(sight, parts);
-    const send = find(lines, /^Send$/);
+    const send = find(lines, label);
     const says = (seen, one) => one.test(seen.map((line) => line.words).join(" ")) || find(seen, one);
     const unread = (seen) => words.filter((one) => !says(seen, one));
     let missing = blind() ? page.outside : unread(lines);
@@ -517,16 +517,19 @@ async function keyboard() {
   }, failed);
 
   // The card is shown, the other device has written, and there is a field to answer in.
+  let answered = false;
   async function connected() {
+    answered = false;
     await visit("");
     await run(() => document.getElementById("start-show").click());
     await run(workflow, await until("the contact card is there", 20, () => document.getElementById("start-url").textContent));
     await run(() => window.tell("Are you at the shop today?"));
     await until("the field is there", 20, isThere, "#talk-write");
     await pause(3000);
+    answered = true;
   }
-  // A step that stopped halfway may have left no field for the next one.
-  const stillConnected = async () => { if (!await run(isThere, "#talk-write")) await connected(); };
+  // A step that stopped halfway may have left no field for the next one, and the closed inbox above has one of its own.
+  const stillConnected = async () => { if (!answered || !await run(isThere, "#talk-write")) await connected(); };
   await step("a question from a workflow arrives while someone writes, and a finger answers it", async () => {
     await connected();
     const draft = await writeIn();
@@ -596,7 +599,7 @@ async function keyboard() {
   }, failed);
 
   // The keyboard stays up while the phone is turned, and so does whoever writes. The page has a few seconds to bring the field
-  // back above the keys, and nothing here helps it.
+  // back above the keys, with the words above it where there is room, and nothing here helps it.
   await step("the phone is turned while someone writes, twice each way, and the field stands above the keyboard", async () => {
     await stillConnected();
     const draft = await writeIn();
@@ -608,7 +611,7 @@ async function keyboard() {
       turn(side);
       await until(side ? "the phone lies on its side" : "the phone stands", 30, (wide) => (innerWidth > innerHeight) === wide, side);
       await pause(5000);
-      all.push(await look(`keyboard-turned-${all.length + 1}`, ["#talk-write"], [/^Send$/]));
+      all.push(await look(`keyboard-turned-${all.length + 1}`, side ? ["#talk-write"] : ["#talk-log > :last-child", "#talk-write"], [/^Send$/]));
       note(`${JSON.stringify(all.at(-1))} ${(await tale()).join(" / ")}`);
     }
     const bad = all.filter((one) => one.missing.length || one.outside.length);
@@ -616,6 +619,66 @@ async function keyboard() {
     assert.ok(all.every((one) => one.keyboard > 150), "the keyboard is up each time");
     assert.equal(await run(typed), draft, "what was being written stays");
     return `${all.length} of ${all.length} times. The words ${readable()}`;
+  }, failed);
+
+  // A question of one's own has a window over the page. What is written and both buttons stand above the keyboard, also with
+  // the phone on its side, where there is room for one row of the field. The keyboard's own key sends it.
+  await step("a question of one's own in its window, the phone turned there and back, and the send key sends it", async () => {
+    await stillConnected();
+    await run(() => document.activeElement.blur());
+    await until("the keyboard is down", 10, isDown);
+    await run(() => document.getElementById("talk-decision").scrollIntoView({ block: "center", behavior: "instant" }));
+    await pause(1000);
+    await tap("#talk-decision");
+    await until("the window is open", 5, () => document.getElementById("decision-dialog").open);
+    await pause(2000);
+    const byItself = await run(isUp);
+    if (!byItself) await tap("#decision-words");
+    await until("the keyboard is up", 10, isUp);
+    await pause(1000);
+    const written = () => document.getElementById("decision-words").value;
+    for (let left = 3; !await run(written); left--) {
+      if (!left) throw new Error("no letter arrives in the window");
+      for (const part of [0.35, 0.55, 0.75]) letter(part);
+      await pause(1000);
+    }
+    const letters = await run(written);
+    // The letters came from the keys. These words can be read in a picture as well.
+    const words = "Shall I send the van now?";
+    await run((text) => {
+      const field = document.getElementById("decision-words");
+      field.value = text;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    }, words);
+    const row = () => {
+      const [field, send, cancel] = ["decision-words", "decision-send", "decision-cancel"].map((id) => document.getElementById(id).getBoundingClientRect());
+      const frame = document.querySelector(".decision-fields").getBoundingClientRect();
+      return Math.round(Math.min(field.bottom, frame.bottom, send.top, cancel.top) - Math.max(field.top, frame.top, 0));
+    };
+    const all = [];
+    for (const side of [false, true, false]) {
+      if (all.length) {
+        await run(() => { window.tale.length = 0; });
+        turn(side);
+        await until(side ? "the phone lies on its side" : "the phone stands", 30, (wide) => (innerWidth > innerHeight) === wide, side);
+        await pause(3000);
+      }
+      const got = await look(`window-${all.length + 1}`, ["#decision-send", "#decision-cancel"], [/^Send question$/, /^Cancel$/, /send the van/i], ["#decision-send", /^Send question$/]);
+      all.push({ ...got, row: await run(row) });
+      note(`${JSON.stringify(all.at(-1))} ${(await tale()).join(" / ")}`);
+    }
+    assert.equal(await run(written), words, "what was written stays");
+    sendKey();
+    await until("the window is closed", 10, () => !document.getElementById("decision-dialog").open);
+    await until("the question is out", 10, () => /^Waiting/.test(document.querySelector("#talk-log > :last-child .try-decision-result")?.textContent || ""));
+    await pause(3000);
+    const sent = await look("window-sent", ["#talk-log > :last-child"], [/^Waiting/]);
+    note(`${JSON.stringify(sent)} ${(await tale()).join(" / ")}`);
+    const bad = all.filter((one) => one.missing.length || one.outside.length || one.row < 30);
+    assert.equal(bad.length, 0, `${bad.length} of ${all.length} times something was out of sight: ${JSON.stringify(bad.map((one) => [one.outside, one.missing, one.row, one.room]))}`);
+    assert.ok(all.every((one) => one.keyboard > 150), "the keyboard is up each time");
+    assert.deepEqual([sent.missing, sent.outside], [[], []], "the question that was sent is in sight");
+    return `the keyboard came ${byItself ? "by itself" : "with a press in the field"}, its letters were ${JSON.stringify(letters)}, and both buttons and the words ${readable()}, ${all.length} of ${all.length} times`;
   }, failed);
 }
 

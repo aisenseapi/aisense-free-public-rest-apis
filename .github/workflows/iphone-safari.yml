@@ -13,9 +13,10 @@ concurrency:
   group: iphone-safari-${{ github.sha }}
 
 # What this round tries. talk: a question from a workflow, the practice, a closed inbox and the phone's own keyboard.
-# camera: both views with a camera.
+# finger: only what needs that keyboard. camera: both views with a camera. STEPS: only the steps with names that match.
 env:
-  ROUND: talk
+  ROUND: finger
+  STEPS: letters arrive|further up the page leads|phone is turned|in its window
 
 jobs:
   safari:
@@ -54,7 +55,7 @@ jobs:
           mkdir -p talks/log pictures/log outside/log
       # Xcode 27 has Device Hub instead of the Simulator, and its window takes a finger as well.
       - name: The phone's keyboard under a finger, in Device Hub
-        if: ${{ matrix.check == 'page' && contains(env.ROUND, 'talk') }}
+        if: ${{ matrix.check == 'page' && (contains(env.ROUND, 'talk') || contains(env.ROUND, 'finger')) }}
         timeout-minutes: 60
         env:
           ONLY: talk
@@ -66,14 +67,14 @@ jobs:
         run: screencapture -x talks/hub/mac.png && sips -s format jpeg -Z 1800 talks/hub/mac.png --out talks/hub/mac.jpg && rm talks/hub/mac.png || true
       # The page plays aamio.at itself here, so what it writes, asks and answers is real and stays on this machine.
       - name: Questions, the practice and closed inboxes
-        if: ${{ !cancelled() && contains(env.ROUND, 'talk') }}
+        if: ${{ !cancelled() && (contains(env.ROUND, 'talk') || (contains(env.ROUND, 'finger') && matrix.check == 'finger')) }}
         timeout-minutes: 70
         env:
           ONLY: talk
         run: node "tools/check-try-aamio-$CHECK.mjs" "$PHONE" "$IOS" talks 2>&1 | tee talks/log/check.txt
       - name: Pictures of those
         id: sent
-        if: ${{ !cancelled() && contains(env.ROUND, 'talk') }}
+        if: ${{ !cancelled() && (contains(env.ROUND, 'talk') || contains(env.ROUND, 'finger')) }}
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

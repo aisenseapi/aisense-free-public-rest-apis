@@ -1,0 +1,247 @@
+{
+  "name": "Four tripods short | Ask before checking stock",
+  "nodes": [
+    {
+      "id": "0bd1b788-1d2b-5007-b64d-305c3ebea425",
+      "name": "Start here",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        140
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "61f85421-1d50-52f6-8f36-ff4af3f95883",
+      "name": "Ask the warehouse",
+      "type": "n8n-nodes-aamio.aamio",
+      "typeVersion": 1,
+      "position": [
+        240,
+        140
+      ],
+      "parameters": {
+        "operation": "ask",
+        "message": "We are four tripods short. Should we check the second warehouse?",
+        "replyType": "decision",
+        "waitSeconds": 120,
+        "options": {}
+      }
+    },
+    {
+      "id": "19b9a66f-5185-59bc-aa0c-b441e2b84367",
+      "name": "Verified yes?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        140
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "dfd9482c-e3c5-5399-9e61-9b49499c5c67",
+              "leftValue": "={{ $json.status === 'answered' && $json.replyVerified === true && $json.approved === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "91f7e3a8-3cfa-5313-89e1-cd52de39dce1",
+      "name": "Second warehouse",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        750,
+        0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "530d57a8-d044-56c7-b73f-4ee21d13ea7b",
+              "name": "needed",
+              "type": "number",
+              "value": 4
+            },
+            {
+              "id": "82c16fb1-c82d-59c0-8c1b-7b1ba9d2d6c0",
+              "name": "onShelf",
+              "type": "number",
+              "value": 6
+            },
+            {
+              "id": "a0c285ce-c479-5fa4-b2c1-eb0459fa0bf9",
+              "name": "reserved",
+              "type": "number",
+              "value": 1
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "ff79b59d-ccb6-563c-8977-6fc1a3581b50",
+      "name": "Stock report",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1010,
+        0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "405ea08f-14a1-5edc-b70e-444076b18749",
+              "name": "outcome",
+              "type": "string",
+              "value": "checked"
+            },
+            {
+              "id": "3df5c125-8811-5dcd-af5b-da768bedc106",
+              "name": "available",
+              "type": "number",
+              "value": "={{ Math.max(0, $json.onShelf - $json.reserved) }}"
+            },
+            {
+              "id": "f13ed417-abf5-5956-bbaa-cfca0e3a7b53",
+              "name": "stillNeeded",
+              "type": "number",
+              "value": "={{ Math.max(0, $json.needed - Math.max(0, $json.onShelf - $json.reserved)) }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "6ec1639e-491a-5d2c-b473-3e5eb0d673ae",
+      "name": "Skipped check",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        750,
+        300
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "355a707d-a2ed-551a-ab57-b7e85130ca9d",
+              "name": "outcome",
+              "type": "string",
+              "value": "={{ $json.status === 'answered' && $json.replyVerified === true && $json.approved === false ? 'declined' : ($json.status === 'timeout' ? 'timeout' : 'unconfirmed') }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d3e1ed08-5a9c-5648-b2f0-baa93f01db1d",
+      "name": "Read this first",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -70,
+        -245
+      ],
+      "parameters": {
+        "width": 640,
+        "height": 295,
+        "content": "## Four tripods short\nUse a test contact. Each run sends one real question with aamio.\n\n1. Open **Ask the warehouse** and choose an **Aamio API** credential. Keep the sender seed in the credential.\n2. With Try aamio, use the same tab's public key and paste its inbox address in **Write Address** under **Additional Options**. Keep the tab open.\n3. Run once. Answer **Yes** or **No** within 120 seconds.\n\n[Setup and sample results](https://aisense.no/four-tripods-short)"
+      }
+    },
+    {
+      "id": "095dc0ef-db09-525f-b603-1c7ef3c7764f",
+      "name": "Try a second run",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        685,
+        -245
+      ],
+      "parameters": {
+        "width": 555,
+        "height": 195,
+        "content": "## The second warehouse is sample data\nOnly a verified yes reaches the stock figures. Open **Stock report** to see how many of the four are still needed.\n\nChange **reserved** from 1 to 5, then run again. Nothing gets ordered or moved."
+      }
+    }
+  ],
+  "connections": {
+    "Start here": {
+      "main": [
+        [
+          {
+            "node": "Ask the warehouse",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask the warehouse": {
+      "main": [
+        [
+          {
+            "node": "Verified yes?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verified yes?": {
+      "main": [
+        [
+          {
+            "node": "Second warehouse",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Skipped check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Second warehouse": {
+      "main": [
+        [
+          {
+            "node": "Stock report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

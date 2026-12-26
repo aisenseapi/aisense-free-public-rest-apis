@@ -142,7 +142,11 @@ try {
   await visitor.goto(origin + "/try-aamio#qrcast");
   await second.goto(origin + "/try-aamio#qrcast");
   await host.waitForFunction(() => window.__tryAamioLoaded === true);
+  // Whether the browser would ask before this tab is closed.
+  const asks = (page) => page.evaluate(() => !dispatchEvent(new Event("beforeunload", { cancelable: true })));
+  assert.ok(!await asks(host));
   await host.click("#desk-open");
+  assert.ok(await asks(host), "a desk is open");
   // Scope is read from the visible card. Give the stand-in board the same address.
   const card = await host.inputValue("#qr-card-text");
   scope = card.split("/")[1].split("?")[0];
@@ -196,6 +200,7 @@ try {
   assert.ok(await visitor.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   assert.equal(scopePosts.length, 0);
   assert.equal(inboxes.size, 0);
+  assert.ok(!await asks(visitor));
   await visitor.fill("#contact-text", "Help at bench 3 <b>please</b>");
   await visitor.click("#contact-send");
   // The words are on the host's screen by themselves, beside the codes, with a field to answer in.
@@ -214,6 +219,7 @@ try {
   await host.click("#request-1-send");
   await visitor.waitForFunction(() => document.querySelector("#contact-log").textContent.includes("On my way."));
   await inSight(visitor, "#contact-log .is-theirs", "#contact-write");
+  assert.ok(await asks(visitor), "a contact is open");
   assert.equal(await visitor.evaluate(() => location.hash), "#qrcast", "the answer comes where the card was read");
   assert.equal(sent.length, 1);
   assert.equal(sent[0].w, scopePosts[0].w);
@@ -257,6 +263,7 @@ try {
     assert.equal(await page.inputValue(box + "-text"), "Are you still there?");
   };
   await visitor.click("#contact-end");
+  assert.ok(!await asks(visitor));
   await closed(host, "#request-1");
   // The same for the first answer to a visitor who knocked and left, and for the first words back to a desk that closed.
   await visitor.click("#qr-again");
@@ -269,6 +276,7 @@ try {
   await visitor.click("#contact-end");
   await closed(host, "#request-3");
   await host.click("#desk-stop");
+  assert.ok(!await asks(host));
   assert.ok(await host.isHidden("#desk-visitors") && await host.isVisible("#desk-guest"));
   await closed(second, "#contact");
   await second.click("#contact-end");
