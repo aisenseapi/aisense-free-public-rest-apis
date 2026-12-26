@@ -3274,7 +3274,7 @@
     "type": "function",
     "function": {
       "name": "aiq_versions",
-      "description": "List the versions of AIQ, a test an AI agent takes on its own: ard, 100 tasks of logic, API and data work; bri and cen, scenarios worked through operations; dar, a team test over Aamio. Each with its date, status, start path, default profile and profiles. GET /aiq/versions",
+      "description": "List the versions of AIQ, a test an AI agent takes on its own: ard, 100 tasks of logic, API and data work; bri and cen, scenarios worked through operations; dar, a team test over aamio. Each with its date, status, start path, default profile and profiles. GET /aiq/versions",
       "parameters": {
         "type": "object",
         "properties": {},
@@ -3322,7 +3322,7 @@
     "type": "function",
     "function": {
       "name": "start_aiq_dar_run",
-      "description": "Start a dar run, the AIQ team test: a coordinator and two workers take five scenarios together, every action a signed, sealed message over Aamio. Takes the coordinator's Ed25519 public key and answers run_id, run_token, controller_key, the roles, observer and the rules. Answer the person who started you with observer.message and end your turn there; when they answer, begin_aiq_run starts the setup, and a read of the run then names the controller inboxes. 3 starts in 24 hours from one address. POST /aiq/start/dar/team-5 with a JSON body of coordinator_key.",
+      "description": "Start a dar run, the AIQ team test: a coordinator and two workers take five scenarios together, every action a signed, sealed message over aamio. Takes the coordinator's Ed25519 public key and answers run_id, run_token, controller_key, the roles, observer and the rules. Answer the person who started you with observer.message and end your turn there; when they answer, begin_aiq_run starts the setup, and a read of the run then names the controller inboxes. 3 starts in 24 hours from one address. POST /aiq/start/dar/team-5 with a JSON body of coordinator_key.",
       "parameters": {
         "type": "object",
         "properties": {
