@@ -38,7 +38,8 @@ import { makeTalk, seen, partyOf, sameParty, nextPeer, draftId, wordsOf, HEARD_T
 import { makePeople } from "./try-aamio-people.js?v=20261226c";
 import { makeAttachments } from "./try-aamio-attachments.js?v=20261225a";
 import { mountEmoji } from "./try-aamio-emoji.js?v=20261226c";
-import { questionOf, mountQuestion } from "./try-aamio-question.js?v=20261225b";
+import { makeDecisions } from "./try-aamio-decision-ui.js?v=20261226a";
+import { questionOf, mountQuestion } from "./try-aamio-question.js?v=20261226q";
 import { openCamera } from "./try-aamio-camera.js?v=20261223b";
 import { initDesk, draw as drawCode } from "./try-aamio-desk.js?v=20261226c";
 import { mountPoke, parsePartner } from "./try-aamio-poke.js?v=20261226c";
@@ -203,6 +204,7 @@ let again = 0;
 let sought = null;
 let turning = 0;
 function seek(way, still = calm.matches, stood = scrollY, tries = 20) {
+  if ($("decision-dialog").open) return settled();
   clearTimeout(again);
   again = 0;
   sought = keyboard() ? { way, still, until: performance.now() + 5000 } : null;
@@ -284,6 +286,7 @@ addEventListener("scroll", () => {
 }, { passive: true });
 
 function writing() {
+  if ($("decision-dialog").open) return null;
   const at = document.activeElement;
   return at && at.matches("input[type=text], textarea") && !at.readOnly ? at : null;
 }
@@ -306,6 +309,10 @@ const upright = matchMedia("(orientation: portrait)");
 let wasUpright = upright.matches;
 let strayed = false;
 function stray() {
+  if ($("decision-dialog").open) {
+    wasUpright = upright.matches;
+    return settled();
+  }
   const field = writing();
   const place = field?.form || field;
   if (upright.matches !== wasUpright) {
@@ -640,6 +647,7 @@ async function openInbox(ttl, { signedOnly, gate }) {
   const w = deriveAddress(id);
   const headers = { "Content-Type": "application/json", "X-Read": id, "X-TTL": String(ttl) };
   if (signedOnly) headers["X-Allow"] = "*";
+  const sentAt = Date.now();
   const response = await recordingFetch(`${BASE}/${w}`, {
     method: "PUT",
     headers,
@@ -647,7 +655,14 @@ async function openInbox(ttl, { signedOnly, gate }) {
   });
   const answer = await response.json().catch(() => ({}));
   if (response.status !== 201) throw new AamioError(response.status, answer, answer.error);
-  return { id, w, expireAt: answer.expire_at, allow: answer.allow || ["*"] };
+  // How far this tab's clock is from the service's own. The service opened the inbox within that second, and between these
+  // two moments here. After a slow answer nothing exact can be said, and a clock that may be right is believed.
+  const cameAt = Date.now();
+  const opened = answer.created_at * 1000;
+  const mayBeRight = opened <= cameAt && opened + 1000 >= sentAt;
+  const clockOffset = !Number.isInteger(answer.created_at) || (cameAt - sentAt > 2000 && mayBeRight) ? 0
+    : Math.round(opened + 500 - (sentAt + cameAt) / 2);
+  return { id, w, expireAt: answer.expire_at, allow: answer.allow || ["*"], clockOffset };
 }
 
 // ----------------------------------------------------------- the recorder --
@@ -995,6 +1010,35 @@ emojiButton.setAttribute("aria-label", emojiButton.title);
 emojiButton.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M8.5 10h.2m6.6 0h.2M8 14a4.5 4.5 0 0 0 8 0"/></svg>';
 talk.field.after(emojiButton);
 const emoji = mountEmoji({ talk, button: emojiButton, send: sendControl, describe });
+const decisions = makeDecisions({
+  readable, brief: () => !$("start").hidden,
+  talk, keys: tabKeys, newId, verify, current: () => peer, label: people.label, exclusive, describe,
+  session: () => listening() ? mine : null,
+  async ready() {
+    if (!listening()) await startInbox(INBOX_SECONDS, { keep: true });
+    return mine;
+  },
+  send(party, decision, valid) {
+    // Other clients show only the text. It travels inside the same sealed envelope.
+    const text = decision.question
+      ? decision.question.words + "\n\nYou can answer in your own words. The Yes and No buttons need an up-to-date Try aamio tab."
+      : "Reply: " + decision.answer.choice + ". Open the original Try aamio tab to check the signatures.";
+    return sendControl(party, { decision, text }, valid);
+  },
+  add: (to, words) => outgoing(to, words, "signed question"),
+  notify(line) {
+    if (line.hidden) {
+      people.received(people.latest(line.party), peer);
+      people.show(peer, $("start").hidden);
+      arrive("talk-other", { tab: PLACES[home], chat: draftId(line.party), title: "Question updated",
+        action: "Open", element: talk.element, end: $("talk-private"),
+        go: () => { choosePeer(line.party); openTalk(); } });
+    } else {
+      arrive("talk", { tab: PLACES[home], title: "Question updated", action: "Open",
+        element: talk.element, end: line, go: openTalk });
+    }
+  },
+});
 
 const writable = (to) => Boolean(to && (to.w || to.card));
 
@@ -1050,6 +1094,7 @@ function showPeer({ draft = "", help = "", same = false, newcomer } = {}) {
   talk.write(available, { draft, help, same, recipientId: draftId(peer),
     whom: peer && !peer.w ? peer.card ? "with the card's owner" : "with " + people.label(peer) : "" });
   people.show(peer, custom, newcomer);
+  decisions.refresh();
   attachments.refresh();
 }
 
@@ -1085,7 +1130,15 @@ function heardLine({ who, text, how, at, party = null, post = null, id, attachme
   if (question) {
     // The answer goes to whoever asked, and never by way of the field. So the line needs no button that leads there.
     line.answer.remove();
-    mountQuestion({ ...question, line, settle: talk.settle, setWaiting, describe, answer: (reply) => sendControl(party, { text: reply }) });
+    mountQuestion({ ...question, line, settle: talk.settle, setWaiting, describe,
+      answer: question.answerDecision || ((reply) => sendControl(party, { text: reply })) });
+    if (question.answerDecision) {
+      const notice = document.createElement("div");
+      notice.className = "try-decision-privacy";
+      notice.textContent = "They can save your signed answer.";
+      line.querySelector(".try-question").before(notice);
+      talk.settle();
+    }
   }
   const same = Boolean(peer) && chosen !== peer;
   if (chosen !== peer) talk.say("");
@@ -1137,7 +1190,7 @@ function openTalk() {
 let openingForReplies = null;
 
 // Every way to write in this tab ends here. An inbox opens first when none listens, so there is always a way to answer.
-async function deliver(to, text, wait, control = null) {
+async function deliver(to, text, wait, control = null, valid = null) {
   const client = tabClient;
   const own = client.keys.public;
   if (to.card && !usableCard(to.card).ok) throw new Error("The card's end passed more than two minutes ago, so it is not used. Listen for a new card.");
@@ -1148,6 +1201,7 @@ async function deliver(to, text, wait, control = null) {
     client.theirs.add(to.w);
   }
   if (!listening()) {
+    if (valid) throw Object.assign(new Error("Inbox closed."), { status: 410 });
     wait("Opening an inbox for the answers...");
     // An answer to a card may come for as long as the card lasts.
     const left = to.card ? Math.floor((to.card.expires_at ?? 0) - Date.now() / 1000) : 0;
@@ -1178,6 +1232,7 @@ async function deliver(to, text, wait, control = null) {
   const body = { ...(to.sealed ? { from: hashPrefix(own) } : {}), ...(control || { text }), ...(id ? { chat_id: id } : {}),
     ...(to.post ? { post: to.post.id } : {}), reply_to: mine.inbox.w };
   if (to.device) checkDeviceTime(to.device);
+  if (valid && !valid()) throw Object.assign(new Error("Question closed."), { status: 410 });
   const sent = await client.send(to.w, body, { encryptTo: to.sealed ? to.key : null });
   const took = performance.now() - started;
   const work = bits
@@ -1188,12 +1243,12 @@ async function deliver(to, text, wait, control = null) {
 }
 
 // Answers to questions, file frames and reactions always go to the key of their own line, even after a recipient change.
-async function sendControl(party, body) {
+async function sendControl(party, body, valid = null) {
   const to = body.reaction ? people.latest(party) : party;
   if (!party?.sealed || !to.sealed || !to.key || to.key !== party.key || !ADDRESS.test(to.w)) {
     throw new Error("Choose a private contact first.");
   }
-  await deliver(to, "", () => {}, body);
+  await deliver(to, "", () => {}, body, valid);
 }
 
 function outgoing(to, text, how, id, delivery) {
@@ -1435,6 +1490,7 @@ function howOf(message) {
 function inboxEnded(session, why = "") {
   if (!session || mine !== session || session.ended) return;
   session.ended = true;
+  decisions.ended();
   clearInterval(countdown);
   clearInboxQr();
   forgetCard(session, why ? "Your inbox is offline." : "Your contact card has expired.");
@@ -1458,6 +1514,11 @@ async function listenTo(session) {
     for await (const message of session.client.listen(session.inbox, { wait: 25, signal: session.stop.signal })) {
       if (mine !== session) return;
       const party = partyOf(message);
+      if (decisions.receive(message, party, (question) => {
+        tabClient.heardFrom(party.w, message.json);
+        heardLine({ who: short(party.key), text: question.words, how: "signed question", at: message.at,
+          party, post: message.json.post, question });
+      })) continue;
       if (party) tabClient.heardFrom(party.w, message.json);
       if (attachments.receive(message, party)) continue;
       if (message.json && Object.hasOwn(message.json, "reaction")) {
@@ -1492,6 +1553,7 @@ async function startInbox(seconds = INBOX_SECONDS, { keep = false } = {}) {
   const inbox = await openInbox(seconds, { signedOnly: false, gate: { advise: { pow: { bits: 16 } } } });
   $("recv-confirm").hidden = true;
   clearInboxQr();
+  if (!keep || (mine && !mine.ended)) decisions.ended({ reset: !keep });
   if (mine) {
     forgetCard(mine);
     mine.stop.abort();

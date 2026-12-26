@@ -78,6 +78,8 @@ function world() {
   const uploads = [];
   const posts = [];
   const log = [];
+  // The life an inbox is given in place of the one it was asked for, and how long the service takes to open it.
+  const rules = { life: 0, slow: 0 };
   const qr = { calls: 0, fail: false, payloads: [], image: qrPng };
   let card = null;
   const put = (w, body, headers = {}) => {
@@ -121,10 +123,12 @@ function world() {
     if (url.origin === 'https://aamio.at') {
       if (req.method() === 'PUT') {
         const allow = headers['x-allow']?.split(',') || [];
-        inboxes.set(w, { allow, messages: [], ttl: Number(headers['x-ttl']) });
+        const life = rules.life || Number(headers['x-ttl']);
+        inboxes.set(w, { allow, messages: [], ttl: life });
         kept.add(w);
         log.push('open');
-        return json({ allow, expire_at: now() + Number(headers['x-ttl']) }, 201);
+        await pause(rules.slow);
+        return json({ allow, created_at: now(), expire_at: now() + life }, 201);
       }
       if (req.method() === 'DELETE') {
         inboxes.delete(w);
@@ -191,7 +195,7 @@ function world() {
     if (url.pathname.includes('/audio_decode/')) return json({ error: 'No intact data packet found.' }, 422);
     return route.abort();
   }
-  return { route, inboxes, posts, log, put, storage, uploads, qr, sweep: (w) => kept.delete(w), get card() { return card; } };
+  return { route, inboxes, posts, log, rules, put, storage, uploads, qr, sweep: (w) => kept.delete(w), get card() { return card; } };
 }
 
 const SCREENS = { computer: [1280, 800], phone: [390, 660], small: [320, 568], side: [667, 331], long: [776, 356], tall: [1110, 1267] };
@@ -600,6 +604,459 @@ const readQuestion = () => pause(700);
 
 const myLabel = page => page.textContent('#talk-name .try-person');
 const scenarios = {
+  async decisionKeyboard(browser) {
+    const aamio = world();
+    const { a, link } = await cardShown(browser, aamio, 'computer');
+    const b = await device(browser, aamio, 'small', new URL(link).hash);
+    await b.click('#start-write');
+    await b.click('#talk-decision');
+    const before = [...aamio.log];
+    const name = '#decision-words';
+    await b.fill(name, 'Still open?');
+    await b.press(name, 'Shift+Enter');
+    assert.equal(await b.inputValue(name), 'Still open?');
+    assert.equal(await b.getAttribute(name, 'enterkeyhint'), 'send', 'the key on a phone says what it does');
+    const words = 'x'.repeat(499) + '?';
+    await b.fill(name, words);
+    const fits = async () => {
+      const boxes = await b.evaluate(() => {
+        const dlg = document.querySelector('#decision-dialog');
+        const bounds = dlg.getBoundingClientRect();
+        const field = document.activeElement.getBoundingClientRect();
+        const footer = document.querySelector('#decision-send').getBoundingClientRect();
+        const visible = ['#decision-send', '#decision-cancel'].every(id => {
+          const box = document.querySelector(id).getBoundingClientRect();
+          return box.top >= above.top + above.fixed - 1 && box.bottom <= above.bottom + above.fixed + 1 &&
+            document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest(id);
+        });
+        return visible && field.top < footer.top - 18 && field.bottom >= bounds.top + 18 && dlg.scrollWidth <= dlg.clientWidth ?
+          null : [bounds, field, footer, above];
+      });
+      assert.equal(boxes, null, 'the active field and both actions stay visible ' + JSON.stringify(boxes));
+    };
+    await keyboardUp(b, 285, { lifted: 72, bar: 52, name });
+    await b.evaluate(() => whole.dispatchEvent(new Event('resize')));
+    await fits();
+    for (const [screen, taken, safari] of [['long', 205, true], ['phone', 300, false], ['side', 235, false]]) {
+      await turnPhone(b, screen, taken, { name, safari, lifted: 70, busy: 1600 });
+      await b.evaluate(() => whole.dispatchEvent(new Event('resize')));
+      await pause(560);
+      assert.equal(await b.evaluate(() => window.lost), 0, 'no background seek while typing in a modal');
+      await fits();
+    }
+    assert.equal(await b.inputValue(name), words);
+    assert.deepEqual(aamio.log, before, 'no implicit send');
+    await keyboardGone(b);
+    await b.click('#decision-cancel');
+    assert.ok(await b.isHidden('#decision-dialog'));
+    return [a, b];
+  },
+
+  // Auto asks for the words and nothing else. Enter sends them, and the time is two minutes, or what is left of the inbox.
+  async decisionAuto(browser) {
+    const pages = [];
+    for (const [life, slow, most] of [[0, 0, 120], [75, 2300, 73]]) {
+      const aamio = world();
+      Object.assign(aamio.rules, { life, slow });
+      const { a, link } = await cardShown(browser, aamio, 'small');
+      Object.assign(aamio.rules, { life: 0, slow: 0 });
+      const b = await device(browser, aamio, 'phone', new URL(link).hash);
+      await b.click('#start-write');
+      await says(b, 'Ready here');
+      await reads(a, 'Ready here');
+      await a.click('#talk-decision');
+      assert.ok(await a.isHidden('#decision-seconds') && await a.isHidden('#decision-time'), 'no choice of time in Auto');
+      assert.match(await a.textContent('#decision-limits'), /up to two minutes/);
+      await a.fill('#decision-words', 'Hold the room\n for Friday?');
+      const before = aamio.log.length;
+      await a.press('#decision-words', 'Enter');
+      const words = 'Hold the room for Friday?';
+      await b.getByRole('group', { name: words, exact: true }).waitFor();
+      await buttonsShow(b);
+      assert.equal(await a.locator('#talk-log .is-mine .try-talk-words').last().textContent(), words, 'what was pasted is one line');
+      assert.deepEqual(aamio.log.slice(before), ['sealed'], 'Enter sends once');
+      const clock = text => text.match(/(\d):(\d\d) left/).slice(1).reduce((min, sec) => min * 60 + Number(sec), 0);
+      const [asks, answers] = [await a.innerText('#talk-log .try-decision-result'), await b.innerText('#talk-log .try-question .try-left')].map(clock);
+      assert.ok(asks <= most && answers < asks && answers > most - 12, `the buttons go first: ${answers} of ${asks} seconds`);
+      const note = await b.evaluate(() => { const box = document.querySelector('.try-decision-privacy'); return [box.textContent, box.getClientRects().length, box.offsetHeight]; });
+      assert.ok(/save your signed answer/.test(note[0]) && note[2] < 30, 'one short line says that the answer is signed: ' + note);
+      await readQuestion();
+      await answerButtons(b).first().click();
+      await a.locator('#talk-log .try-decision-result').filter({ hasText: 'Yes · Signature verified' }).waitFor();
+      const [file] = await Promise.all([a.waitForEvent('download'), a.click('#talk-log .try-decision-download')]);
+      const { question } = JSON.parse(fs.readFileSync(await file.path(), 'utf8'));
+      assert.ok(question.until - question.issued <= most && question.until - question.issued > most - 12, 'the time given: ' + (question.until - question.issued));
+      pages.push(a, b);
+    }
+    return pages;
+  },
+
+  // A text-only client reads the words, even though only an updated Try tab can return the signed answer.
+  async decisionLegacy(browser) {
+    const aamio = world();
+    const { a, link } = await cardShown(browser, aamio, 'phone');
+    const b = await device(browser, aamio, 'computer', '');
+    await b.evaluate(async hash => {
+      const { Aamio, Keys, hashPrefix, verify } = await import('aamio');
+      const { readContactFragment } = await import('/assets/try-aamio-earshot.js');
+      const client = new Aamio({ keys: Keys.generate() });
+      const { key, address } = readContactFragment(hash, verify, client.keys.public);
+      const inbox = await client.open({ ttl: 120 });
+      window.sendText = text => client.send(address,
+        { text, from: hashPrefix(client.keys.public), reply_to: inbox.w }, { encryptTo: key });
+      window.readText = async () => {
+        const { messages } = await client.read(inbox, { wait: 1 });
+        return messages.filter(m => m.from === key && m.encrypted && m.verified).map(m => m.json.text);
+      };
+      await window.sendText('Plain client here');
+    }, new URL(link).hash);
+    await reads(a, 'Plain client here');
+    await a.click('#talk-decision');
+    await a.fill('#decision-words', 'Reserve the studio tomorrow?');
+    await a.click('#decision-send');
+    const result = a.locator('#talk-log .try-decision-result');
+    await result.filter({ hasText: 'Waiting' }).waitFor();
+    const texts = await b.evaluate(() => window.readText());
+    assert.equal(texts.length, 1);
+    assert.ok(texts[0].startsWith('Reserve the studio tomorrow?\n\n') && /your own words/.test(texts[0]), texts[0]);
+    await b.evaluate(() => window.sendText('YES'));
+    await reads(a, 'YES');
+    assert.match(await result.innerText(), /Waiting/);
+    assert.equal(await a.locator('.try-decision-download').count(), 0);
+    return [a, b];
+  },
+
+  // Extra application fields are legal in ordinary Aamio messages. Only our version owns this path.
+  async decisionOtherData(browser) {
+    const aamio = world();
+    const { a, link } = await cardShown(browser, aamio, 'phone');
+    const flow = await workflow(browser, aamio, link);
+    await flow.page.evaluate(async hash => {
+      const { Aamio, Keys, hashPrefix, verify } = await import('aamio');
+      const { readContactFragment } = await import('/assets/try-aamio-earshot.js');
+      const client = new Aamio({ keys: Keys.generate() });
+      const { key, address } = readContactFragment(hash, verify, client.keys.public);
+      const inbox = await client.open({ ttl: 120 });
+      for (const [text, decision] of [['Ordinary approval', 'approved'], ['Other app', { format: 'reports-v1' }],
+        ['Skip invalid control', { format: 'aisense-decision-v1', question: {} }], ['Final note', null]]) {
+        await client.send(address, { text, decision, from: hashPrefix(client.keys.public), reply_to: inbox.w }, { encryptTo: key });
+      }
+    }, new URL(link).hash);
+    await reads(a, 'Final note');
+    assert.deepEqual(await a.locator('#talk-log .try-talk-words').allTextContents(),
+      ['Ordinary approval', 'Other app', 'Final note']);
+    assert.equal(await answerButtons(a).count(), 0);
+    assert.equal(await a.locator('.try-decision-download').count(), 0);
+    return [a, flow.page];
+  },
+
+  async decisionSkew(browser) {
+    // The inbox's own created_at is independent of each browser's wall clock.
+    const pages = [];
+    for (const [skew, slow] of [[-20, 0], [20, 2600], [-3, 0], [3, 0]]) {
+      const aamio = world();
+      aamio.rules.slow = slow;
+      const { a, link } = await cardShown(browser, aamio, 'computer');
+      const b = await device(browser, aamio, 'phone', new URL(link).hash);
+      await b.evaluate(delta => {
+        const wall = Date.now;
+        Date.now = () => wall() + delta * 1000;
+      }, skew);
+      await b.click('#start-write');
+      await says(b, 'Ready here');
+      await reads(a, 'Ready here');
+      for (const [s, r] of [[a, b], [b, a]]) {
+        await s.click('#mode-custom');
+        await s.click('#talk-decision');
+        await s.fill('#decision-words', 'Reserve four?');
+        await s.fill('#decision-seconds', '10');
+        await s.click('#decision-send');
+        await buttonsShow(r);
+        await readQuestion();
+        await answerButtons(r).first().click();
+        await s.locator('#talk-log .try-decision-result').filter({ hasText: 'Yes · Signature verified' }).waitFor();
+        assert.equal(await s.locator('.try-decision-download:visible').count(), 1);
+      }
+      pages.push(a, b);
+    }
+    return pages;
+  },
+
+
+  // Expiry invalidates the old return address, but never sends or erases an unsent question.
+  async decisionDraftExpiry(browser) {
+    const aamio = world();
+    const { a, link } = await cardShown(browser, aamio, 'phone');
+    const b = await device(browser, aamio, 'computer', new URL(link).hash);
+    await b.click('#start-write');
+    await says(b, 'Ready here');
+    await reads(a, 'Ready here');
+    await a.fill('#talk-text', 'Keep this note');
+    const old = await a.textContent('#recv-w');
+    const to = await b.textContent('#files-mine');
+    const words = 'Hold the room for Friday?';
+    await a.click('#mode-custom');
+    await a.click('#talk-decision');
+    await a.fill('#decision-words', words);
+    await a.fill('#decision-seconds', '75');
+    const sent = [...aamio.log];
+    await expireInbox(a, aamio);
+    assert.equal(await a.isVisible('#decision-dialog'), true, 'the unsent question stays open after inbox expiry');
+    assert.equal(await a.inputValue('#decision-words'), words);
+    assert.equal(await a.inputValue('#decision-seconds'), '75');
+    assert.equal(await a.textContent('#decision-key'), to);
+    assert.equal(await a.inputValue('#talk-text'), 'Keep this note');
+    assert.deepEqual(aamio.log, sent, 'expiry neither sends nor opens a new inbox');
+    await a.click('#decision-send');
+    await buttonsShow(b);
+    assert.equal(await b.locator('#talk-log .try-talk-words').last().textContent(), words);
+    assert.notEqual(await a.textContent('#recv-w'), old);
+    assert.deepEqual(aamio.log.slice(sent.length), ['open', 'sealed']);
+    await readQuestion();
+    await answerButtons(b).first().click();
+    const result = a.locator('#talk-log .try-decision-result');
+    await result.filter({ hasText: 'Yes · Signature verified' }).waitFor();
+    assert.equal(await a.inputValue('#talk-text'), 'Keep this note');
+    assert.equal(await a.locator('.try-decision-download:visible').count(), 1);
+    assert.deepEqual(aamio.log.slice(sent.length), ['open', 'sealed', 'sealed']);
+    return [a, b];
+  },
+
+  // An already sent question cannot carry on waiting on a replacement inbox.
+  async decisionPendingExpiry(browser) {
+    const aamio = world();
+    const { a, link } = await cardShown(browser, aamio, 'computer');
+    const b = await device(browser, aamio, 'phone', new URL(link).hash);
+    await b.click('#start-write');
+    await says(b, 'Ready here');
+    await reads(a, 'Ready here');
+    await a.click('#talk-decision');
+    await a.fill('#decision-words', 'Hold the studio?');
+    await a.click('#decision-send');
+    await buttonsShow(b);
+    const result = a.locator('#talk-log .try-decision-result');
+    await result.filter({ hasText: 'Waiting' }).waitFor();
+    const before = [...aamio.log];
+    await expireInbox(a, aamio);
+    assert.equal(await result.innerText(), 'Inbox closed');
+    assert.equal(await a.locator('.try-decision-download').count(), 0);
+    assert.deepEqual(aamio.log, before, 'no automatic resubmission');
+    await readQuestion();
+    await answerButtons(b).first().click();
+    await questionSays(b, 'This question is closed.');
+    assert.equal(await a.locator('.try-decision-download').count(), 0);
+    assert.deepEqual(aamio.log, before, 'a stale answer does not recreate the return inbox');
+    return [a, b];
+  },
+
+
+  // The two pages share only the local transport. Exercise both signatures on the actual file saved by the browser.
+  async decision(browser) {
+    const aamio = world();
+    const { a, link, key } = await cardShown(browser, aamio, 'computer');
+    const b = await device(browser, aamio, 'small', new URL(link).hash);
+    const other = await b.textContent('#files-mine');
+    await b.click('#start-write');
+    await says(b, 'Warehouse here');
+    await reads(a, 'Warehouse here');
+    await a.fill('#talk-text', 'A note for later');
+    await b.fill('#talk-text', 'My own draft');
+    await a.click('#mode-custom');
+    await a.click('#talk-decision');
+    assert.ok(await a.isVisible('#decision-dialog'));
+    assert.equal(await a.inputValue('#decision-seconds'), '120');
+    assert.equal(await a.getAttribute('#decision-words', 'maxlength'), '500');
+    await a.fill('#decision-words', 'Never sent');
+    await a.click('#decision-cancel');
+    assert.ok(await a.isHidden('#decision-dialog'));
+    assert.equal(await a.inputValue('#talk-text'), 'A note for later');
+    assert.deepEqual(aamio.log, ['open', 'open', 'sealed'], 'opening and cancelling sent nothing');
+
+    const ids = new Set();
+    for (const [choice, seconds, words] of [
+      ['Yes', 120, 'Reserve four tripods?'],
+      ['No', 300, 'Keep <b>five</b> at Tromsø?'],
+    ]) {
+      const before = aamio.log.length;
+      await a.click('#talk-decision');
+      if (choice === 'Yes') {
+        for (const [text, time] of [['  ', '120'], [words, '9'], [words, '301'], [words, '11.5']]) {
+          await a.fill('#decision-words', text);
+          await a.fill('#decision-seconds', time);
+          if (await a.isEnabled('#decision-send')) await a.click('#decision-send');
+          assert.ok(await a.isVisible('#decision-dialog'), 'invalid question or wait stays in the dialog');
+          assert.equal(aamio.log.length, before);
+        }
+      }
+      await a.fill('#decision-words', '  ' + words + '  ');
+      await a.fill('#decision-seconds', String(seconds));
+      await a.click('#decision-send');
+      const result = a.locator('#talk-log .try-decision-result').last();
+      await result.filter({ hasText: 'Waiting' }).waitFor();
+      const group = b.getByRole('group', { name: words, exact: true });
+      await group.waitFor();
+      await buttonsShow(b);
+      assert.deepEqual(await answerButtons(b).allTextContents(), ['Yes', 'No']);
+      assert.equal(await b.locator('#talk-log .try-talk-words b').count(), 0, 'question is plain text');
+      assert.equal(await a.inputValue('#talk-text'), 'A note for later');
+      assert.deepEqual(aamio.log.slice(before), ['sealed']);
+      await readQuestion();
+      // Both events arrive in one turn. The first wins even if a stale button gets another click.
+      await group.getByRole('button').evaluateAll((buttons, first) => {
+        buttons[first].click();
+        buttons[1 - first].click();
+        buttons[first].click();
+      }, choice === 'Yes' ? 0 : 1);
+      await questionSays(b, 'You answered ' + choice + '.');
+      await result.filter({ hasText: 'Signature verified' }).waitFor();
+      assert.match(await result.innerText(), new RegExp('\\b' + choice + '\\b'));
+      assert.equal(await answerButtons(b).count(), 0);
+      assert.equal(await b.inputValue('#talk-text'), 'My own draft');
+      assert.equal(await a.inputValue('#talk-text'), 'A note for later');
+      const download = a.locator('#talk-log .try-decision-download:visible').last();
+      const [file] = await Promise.all([a.waitForEvent('download'), download.click()]);
+      assert.match(file.suggestedFilename(), /\.json$/i);
+      const record = JSON.parse(fs.readFileSync(await file.path(), 'utf8'));
+      assert.deepEqual(Object.keys(record).sort(), ['answer', 'format', 'question']);
+      assert.equal(record.format, 'aisense-decision-v1');
+      const { question: q, answer: r } = record;
+      assert.deepEqual(Object.keys(q).sort(), ['from', 'id', 'issued', 'signature', 'to', 'until', 'words']);
+      assert.deepEqual(Object.keys(r).sort(), ['at', 'choice', 'id', 'signature']);
+      assert.ok(q.id && !ids.has(q.id), 'each question has a fresh id');
+      ids.add(q.id);
+      assert.equal(q.from, key);
+      assert.equal(q.to, other);
+      const cli = require('node:child_process').spawnSync(process.execPath, [
+        path.join(__dirname, 'verify-decision.cjs'), await file.path(), '--responder', other,
+      ], { encoding: 'utf8' });
+      assert.equal(cli.status, 0, cli.stderr);
+      assert.ok(cli.stdout.includes('Both signatures verified. Answer ' + choice.toUpperCase()));
+      assert.equal(q.words, words);
+      assert.equal(q.until - q.issued, seconds);
+      assert.equal(r.id, q.id);
+      assert.equal(r.choice, choice.toUpperCase());
+      assert.ok(Number.isInteger(r.at) && q.issued <= r.at && r.at < q.until);
+      assert.deepEqual(await b.evaluate(async saved => {
+        const { verify } = await import('aamio');
+        const { verifyReceipt } = await import('/assets/try-aamio-decision.js');
+        const check = (question, answer) => verifyReceipt({ ...saved, question, answer }, verify);
+        const { question, answer } = saved;
+        return [check(question, answer), check({ ...question, words: 'Something else?' }, answer),
+          check(question, { ...answer, choice: answer.choice === 'YES' ? 'NO' : 'YES' })];
+      }, record), [true, false, false]);
+      assert.deepEqual(aamio.log.slice(before), ['sealed', 'sealed'], 'one question, one reply and no upload');
+    }
+    await a.click('#talk-send');
+    await reads(b, 'A note for later');
+    await b.click('#talk-send');
+    await reads(a, 'My own draft');
+    assert.equal(aamio.uploads.length, 0);
+    return [a, b];
+  },
+
+  // A question can start a private exchange immediately after opening a card.
+  async decisionFirst(browser) {
+    const aamio = world();
+    const { a, link } = await cardShown(browser, aamio, 'phone');
+    const b = await device(browser, aamio, 'small', new URL(link).hash);
+    await b.click('#start-write');
+    const before = [...aamio.log];
+    await b.click('#talk-decision');
+    await b.click('#decision-dialog summary');
+    assert.equal(await b.textContent('#decision-key'), await a.textContent('#files-mine'));
+    assert.ok(await b.locator('#decision-dialog').evaluate(el => el.scrollWidth <= el.clientWidth));
+    await b.keyboard.press('Escape');
+    assert.deepEqual(aamio.log, before);
+    await b.click('#talk-decision');
+    const words = 'Hold the studio until Friday? ' + 'x'.repeat(470);
+    assert.equal(words.length, 500);
+    await b.fill('#decision-words', words);
+    await b.click('#decision-send');
+    await buttonsShow(a);
+    assert.equal(await a.locator('#talk-log .try-talk-words').last().textContent(), words);
+    const note = a.locator('#talk-log .try-decision-privacy').last();
+    assert.ok(await note.isVisible());
+    assert.match(await note.textContent(), /save your signed answer/);
+    assert.ok(await a.locator('#talk-log').evaluate(el => el.scrollWidth <= el.clientWidth));
+    assert.equal(await b.isDisabled('#talk-decision'), true);
+    await readQuestion();
+    await answerButtons(a).last().click();
+    await b.locator('#talk-log .try-decision-result').filter({ hasText: 'No · Signature verified' }).waitFor();
+    assert.ok(await b.isEnabled('#talk-decision'));
+    assert.equal(await b.locator('.try-decision-download:visible').count(), 1);
+    assert.deepEqual(aamio.log, ['open', 'open', 'sealed', 'sealed']);
+    return [a, b];
+  },
+
+  async decisionTimeout(browser) {
+    const aamio = world();
+    const { a, link } = await cardShown(browser, aamio, 'phone');
+    const b = await device(browser, aamio, 'computer', new URL(link).hash);
+    await b.click('#start-write');
+    await says(b, 'Waiting for a question');
+    await reads(a, 'Waiting for a question');
+    await a.click('#mode-custom');
+    await a.click('#talk-decision');
+    await a.fill('#decision-words', 'Release the hold?');
+    await a.fill('#decision-seconds', '10');
+    await a.click('#decision-send');
+    const result = a.locator('#talk-log .try-decision-result');
+    await result.filter({ hasText: 'Waiting' }).waitFor();
+    await buttonsShow(b);
+    const stale = await answerButtons(b).first().elementHandle();
+    await says(b, 'YES');
+    await reads(a, 'YES');
+    assert.match(await result.innerText(), /Waiting/, 'ordinary text cannot answer a decision');
+    await answerButtons(b).first().waitFor({ state: 'hidden', timeout: 16000 });
+    assert.match(await result.innerText(), /Waiting/, 'the buttons go while an answer on its way still counts');
+    await result.filter({ hasText: 'Time expired' }).waitFor({ timeout: 4000 });
+    await stale.evaluate(button => button.click());
+    assert.equal(await a.locator('#talk-log .try-decision-download:visible').count(), 0);
+    assert.doesNotMatch(await result.innerText(), /Signature verified/);
+    await says(b, 'Still connected');
+    await reads(a, 'Still connected');
+    assert.deepEqual(aamio.log, ['open', 'open', 'sealed', 'sealed', 'sealed', 'sealed'], 'expiry sends no reply');
+    return [a, b];
+  },
+
+  // A asks B, switches to C and starts typing. The result and its receipt stay in the conversation with B.
+  async decisionPeer(browser) {
+    const aamio = world();
+    const { a, link } = await cardShown(browser, aamio, 'phone');
+    const b = await device(browser, aamio, 'phone', new URL(link).hash);
+    const c = await device(browser, aamio, 'computer', new URL(link).hash);
+    await b.click('#start-write');
+    await says(b, 'First reader');
+    await reads(a, 'First reader');
+    await c.click('#start-write');
+    await says(c, 'Second reader');
+    const other = a.locator('#talk-recipients button[aria-pressed=false]');
+    await other.waitFor();
+    await a.fill('#talk-text', 'First draft');
+    await a.click('#talk-decision');
+    await a.fill('#decision-words', 'Keep the spare?');
+    await a.click('#decision-send');
+    await buttonsShow(b);
+    await other.click();
+    await a.fill('#talk-text', 'Second draft');
+    assert.doesNotMatch(await a.innerText('#talk-log'), /Keep the spare/);
+    await readQuestion();
+    await answerButtons(b).first().click();
+    await a.locator('#talk-log .try-decision-result').filter({ hasText: 'Signature verified' }).waitFor({ state: 'attached' });
+    assert.equal(await a.inputValue('#talk-text'), 'Second draft');
+    assert.doesNotMatch(await a.innerText('#talk-log'), /Keep the spare|Signature verified/);
+    assert.equal(await a.locator('#talk-log .try-decision-download:visible').count(), 0);
+    await a.click('#talk-send');
+    await reads(c, 'Second draft');
+    assert.doesNotMatch(await c.textContent('#talk-log'), /Keep the spare|Signature verified|First draft/);
+    await other.click();
+    assert.equal(await a.inputValue('#talk-text'), 'First draft');
+    assert.match(await a.innerText('#talk-log'), /Signature verified/);
+    assert.ok(await a.isVisible('#talk-log .try-decision-download'));
+    assert.doesNotMatch(await b.textContent('#talk-log'), /Second draft/);
+    return [a, b, c];
+  },
+
   async people(browser) {
     const aamio = world();
     const { a, link } = await cardShown(browser, aamio, 'phone');
