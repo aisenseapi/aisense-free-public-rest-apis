@@ -34,14 +34,14 @@ import {
 import * as aamioFiles from "./try-aamio-files.js?v=20261225a";
 import { makeCard, readCard, usableCard, usableKey, decodedBytes, decodedText, makeDevicePacket, readDevicePacket, meterValue, toneState, randomScopeKey, wavFromChunks, checkCard, proofBand, pokeFields,
   firstAnswer, PROOF_PREFIX, CARD_SLACK_SECONDS, CONTACT_TEXT, CONTACT_SECONDS, CONTACT_FRAGMENT, contactFragment, readContactFragment } from "./try-aamio-earshot.js?v=20261225a";
-import { makeTalk, seen, partyOf, sameParty, nextPeer, draftId, wordsOf, HEARD_TITLE } from "./try-aamio-talk.js?v=20261226b";
-import { makePeople } from "./try-aamio-people.js?v=20261226b";
+import { makeTalk, seen, partyOf, sameParty, nextPeer, draftId, wordsOf, HEARD_TITLE } from "./try-aamio-talk.js?v=20261226c";
+import { makePeople } from "./try-aamio-people.js?v=20261226c";
 import { makeAttachments } from "./try-aamio-attachments.js?v=20261225a";
-import { mountEmoji } from "./try-aamio-emoji.js?v=20261226b";
+import { mountEmoji } from "./try-aamio-emoji.js?v=20261226c";
 import { questionOf, mountQuestion } from "./try-aamio-question.js?v=20261225b";
 import { openCamera } from "./try-aamio-camera.js?v=20261223b";
-import { initDesk, draw as drawCode } from "./try-aamio-desk.js?v=20261226b";
-import { mountPoke, parsePartner } from "./try-aamio-poke.js?v=20261226b";
+import { initDesk, draw as drawCode } from "./try-aamio-desk.js?v=20261226c";
+import { mountPoke, parsePartner } from "./try-aamio-poke.js?v=20261226c";
 
 window.__tryAamioLoaded = true;
 
@@ -135,6 +135,20 @@ function readable() {
   return { top: Math.max(view.top, stays), bottom: Math.min(innerHeight, view.bottom), bar };
 }
 
+// A phone's keyboard lies over the bottom of the page, and the field someone writes in stands right above it. So the
+// notices stand at the top of what can be seen then. They are placed on the page behind the keyboard.
+const notes = $("try-notices");
+function placeNotices() {
+  const view = window.visualViewport;
+  const high = Boolean(view) && innerHeight - view.height * view.scale > 150;
+  notes.classList.toggle("is-high", high);
+  notes.style.top = high ? `${Math.round(readable().top + view.offsetTop - seen().top + 8)}px` : "";
+}
+for (const what of ["resize", "scroll"]) window.visualViewport?.addEventListener(what, () => {
+  stray();
+  if (notices.size) placeNotices();
+}, { passive: true });
+
 const shown = (element) => Boolean(element && element.getClientRects().length);
 
 // All of it, or its end when it is taller than the screen: the newest words are at the end. Given several, all of them.
@@ -196,8 +210,10 @@ for (const what of ["pointerdown", "input", "focusin"]) {
 function bring(element, last = element, parts = element) {
   if (shown(element)) seek(() => {
     if (!shown(element)) return 0;
-    const { top, bottom, bar } = readable();
-    let floor = bottom - 12 - $("try-notices").offsetHeight;
+    const { top: edge, bottom, bar } = readable();
+    const high = notes.classList.contains("is-high");
+    const top = edge + (high ? notes.offsetHeight : 0);
+    let floor = bottom - 12 - (high ? 0 : notes.offsetHeight);
     let from = element.getBoundingClientRect().top;
     let to = last.getBoundingClientRect().bottom;
     if (parts !== element && to - from > floor - top) {
@@ -223,13 +239,15 @@ const touched = () => {
 addEventListener("wheel", touched, { passive: true });
 addEventListener("touchmove", touched, { passive: true });
 addEventListener("keydown", (event) => {
-  if (["PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown", " "].includes(event.key) && !writing()) touched();
+  // In a field the others move about in its words.
+  if (["PageUp", "PageDown"].includes(event.key) || (["Home", "End", "ArrowUp", "ArrowDown", " "].includes(event.key) && !writing())) touched();
 });
 addEventListener("scroll", () => {
   const at = performance.now();
   // A flick goes on scrolling after the finger has left the screen.
   byHand = at - touchedAt < 300 || (byHand && at - scrolledAt < 200);
   scrolledAt = at;
+  stray();
   sweepNotices();
 }, { passive: true });
 
@@ -237,6 +255,22 @@ function writing() {
   const at = document.activeElement;
   return at && at.matches("input[type=text], textarea") && !at.readOnly ? at : null;
 }
+
+// Whoever writes sees the field, and the page follows it. That ends when the page is moved so that the field is out of sight.
+// It is measured when the page has moved, and not when something above the field has grown and pushed it down.
+let strayed = false;
+function stray() {
+  const field = writing();
+  strayed = Boolean(field?.form) && !near(field.form);
+}
+addEventListener("focusin", stray);
+// Whoever sends with the keyboard's own key from further up or down is back at the field, and sees what went out or why not.
+addEventListener("submit", ({ target: form }) => {
+  if (writing()?.form !== form || near(form)) return;
+  strayed = false;
+  const { bottom, bar } = readable();
+  move(form.getBoundingClientRect().bottom + 12 + bar - bottom, true);
+}, true);
 
 function dismiss(kind) {
   const notice = notices.get(kind);
@@ -299,7 +333,8 @@ function arrive(kind, { tab, title, words = "", action = "Show", element, end = 
     });
     close.addEventListener("click", () => dismiss(kind));
     notices.set(kind, notice);
-    $("try-notices").append(box);
+    notes.append(box);
+    placeNotices();
   }
   // One signpost for background chats. A second sender changes the destination to the
   // chooser until this notice is dismissed. Sender IDs stay in memory, never in the DOM.
@@ -873,7 +908,7 @@ if (header && window.ResizeObserver) {
 const PLACES = { inbox: "another-device", send: "another-device", "poke-in": "another-device", "poke-out": "another-device",
   play: "earshot", listen: "earshot", start: "start" };
 // Why a message did not go out stands under the field, and both come into sight, also above the keyboard of a phone.
-const talkBox = (options) => makeTalk({ exclusive, setText, setWaiting, describe, readable, ...options,
+const talkBox = (options) => makeTalk({ exclusive, setText, setWaiting, describe, readable, strayed: () => strayed, ...options,
   showWhy: (form, out) => { if (near(form)) bring(form, out); } });
 const talk = talkBox({ id: "talk", name: "Messages", onSend: sendLine, canSendEmpty: () => attachments.hasDraft() });
 let mine = null;
@@ -3090,7 +3125,7 @@ function bringCard() {
     const top = Math.min(...boxes.map((box) => box.top));
     const bottom = Math.max(...boxes.map((box) => box.bottom));
     const view = readable();
-    const floor = view.bottom - 12 - $("try-notices").offsetHeight;
+    const floor = view.bottom - 12 - notes.offsetHeight;
     if (bottom > floor) return Math.min(bottom - floor, top - view.top - 8);
     return top < view.top + 8 ? top - view.top - 8 : 0;
   });

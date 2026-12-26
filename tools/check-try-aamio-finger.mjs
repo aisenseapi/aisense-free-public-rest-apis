@@ -18,7 +18,7 @@ import { join } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { cameraPlace, command, finish, folderOf, hasSimulator, inPage, keyboardByMenu, note, openInSafari, picture, rotate, send, show, smaller, step, turnOn } from "./iphone.mjs";
-import { write, CLOSED, NEWEST, QUESTION, card, follow, isThere, sight, toTheEdge, workflow } from "./iphone-talks.mjs";
+import { write, CLOSED, NEWEST, NOTICE, QUESTION, card, follow, isThere, mine, sight, toTheEdge, where, workflow } from "./iphone-talks.mjs";
 
 const PAGE = process.env.PAGE || "http://localhost:8461/try-aamio";
 const [phone, version, pictures = "pictures"] = process.argv.slice(2);
@@ -355,12 +355,16 @@ async function keyboard() {
     const later = await run(sight, parts);
     const send = find(lines, /^Send$/);
     const says = (seen, one) => one.test(seen.map((line) => line.words).join(" ")) || find(seen, one);
-    let missing = blind() ? page.outside : words.filter((one) => !says(lines, one));
-    // A word can be misread. What the page says is in sight, and has not moved, gets two more looks.
+    const unread = (seen) => words.filter((one) => !says(seen, one));
+    let missing = blind() ? page.outside : unread(lines);
+    // A word can be misread. What the page says is in sight, and has not moved, gets two more looks. One of them has to show all
+    // of the words, and that picture is kept as well.
     for (let left = 2; left && !blind() && missing.length && !page.outside.length && later.y === page.y; left--) {
       const again = see();
       note(`not read at first: ${missing.join(", ")}. It says: ${all(lines)}`);
-      missing = missing.filter((one) => !says(again, one));
+      missing = unread(again);
+      copyFileSync(shot, `${folder}/${name}-later.png`);
+      smaller(`${folder}/${name}-later.png`);
     }
     missing = missing.map(String);
     const wrong = page.outside.length ? !missing.length : missing.length > 0;
@@ -402,13 +406,19 @@ async function keyboard() {
     return `"${words}", ${JSON.stringify(got)}`;
   }, failed);
 
-  // A press on Send, and what the page and the screen say about the words two seconds after the page has its answer.
+  // A press on Send, and what the page and the screen say about the words two seconds after the page has its answer. Only a
+  // press that the page has not taken is made again.
   const rounds = [];
   async function refused(how, press) {
-    const calls = await run(() => { window.wishes = 0; window.tale.length = 0; return window.calls.length; });
+    const calls = await run(() => { window.wishes = window.submits = 0; window.tale.length = 0; return window.calls.length; });
+    const answer = (seconds) => until("the page has its answer", seconds, (count) => window.calls.length > count && !document.getElementById("talk-send").disabled, calls);
     await press();
-    await until("the page has its answer", 8, (count) => window.calls.length > count && !document.getElementById("talk-send").disabled, calls)
-      .catch((error) => { throw new Missed(error.message); });
+    await answer(8).catch(async (error) => {
+      if (!await run(() => window.submits)) throw new Missed(error.message);
+      await answer(8);
+    });
+    const did = await run((count) => ({ presses: window.submits, sent: window.calls.slice(count).filter((one) => one.startsWith("POST ")).length }), calls);
+    assert.deepEqual(did, { presses: 1, sent: 0 }, "one press, and nothing is sent");
     assert.equal(await run(() => document.querySelector("#talk-out.is-bad")?.textContent), CLOSED);
     await pause(2000);
     const got = { how, ...await look(`keyboard-${rounds.length + 1}`, PARTS, [/inbox is closed/, /next message/]) };
@@ -529,6 +539,50 @@ async function keyboard() {
     assert.deepEqual([got.missing, after.missing], [[], []], "the question, and then what was answered, can be read on the screen");
     assert.deepEqual(got.outside, [], "the question and the whole field stand above the keyboard");
     return "both are in sight";
+  }, failed);
+
+  // With the keyboard up a finger moves the page to what stands further up. It moves in the margin, beside the lines, which
+  // have a scroll of their own.
+  async function goUp() {
+    const high = await run(() => visualViewport.height);
+    for (let left = 5; !(await run(where)).away; left--) {
+      if (!left) throw new Error("the finger does not move the page: " + (await tale()).join(" / "));
+      touch(10, top + high * 0.3, 10, top + high * 0.85, 0.6);
+      await pause(1800);
+    }
+    note("before it: " + (await tale()).join(" / "));
+  }
+  await step("a finger moves the page up to read, a line comes, and a notice says so above the keyboard", async () => {
+    const draft = await writeIn();
+    await goUp();
+    const before = await run(where);
+    await run(() => window.tell("The van is here."));
+    await until("the notice is there", 20, isThere, NOTICE);
+    await pause(2000);
+    const got = await look("keyboard-reader", [NOTICE], [/New message/, /^Open$/]);
+    const after = await run(where);
+    note(`${JSON.stringify([before, after, got])} ${(await tale()).join(" / ")}`);
+    await tap(NOTICE + " .try-notice-go");
+    await pause(2000);
+    const back = await look("keyboard-back", ["#talk-log > :last-child", "#talk-text"], [/van is here/, /^Send$/]);
+    note(`${JSON.stringify(back)} ${(await tale()).join(" / ")}`);
+    assert.ok(Math.abs(after.at - before.at) < 3, `the reader stays: ${JSON.stringify([before, after])}`);
+    assert.deepEqual([got.missing, got.outside, got.keyboard > 150], [[], [], true], "the notice can be read above the keyboard");
+    assert.deepEqual([back.missing, back.outside], [[], []], "Open leads to the line and the field");
+    assert.equal(await run(typed), draft, "what was being written stays");
+    return `${after.at - before.at} px, and the notice ${readable()}`;
+  }, failed);
+  await step("the keyboard's own send key from further up the page leads back to the line and the field", async () => {
+    await writeIn();
+    await goUp();
+    const count = await run(mine);
+    sendKey();
+    await until("the line is sent", 10, (n) => document.querySelectorAll("#talk-log .is-mine").length > n, count);
+    await pause(2000);
+    const got = await look("keyboard-sent", ["#talk-log > :last-child", "#talk-text"], [/^Send$/]);
+    note(`${JSON.stringify(got)} ${(await tale()).join(" / ")}`);
+    assert.deepEqual([got.missing, got.outside, got.keyboard > 150], [[], [], true], "the line and the field stand above the keyboard");
+    return "they " + readable();
   }, failed);
 }
 

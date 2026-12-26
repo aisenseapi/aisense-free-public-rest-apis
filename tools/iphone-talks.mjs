@@ -46,6 +46,19 @@ export async function workflow(link) {
   window.got = async (w) => (await client.read(own.get(w), { wait: 1 })).messages
     .filter((one) => one.from === key && one.verified && one.encrypted).map((one) => one.json.text);
 }
+export const NOTICE = ".try-notice[data-kind=talk]";
+// How far down the messages stand from the top of what is seen, and whether the field is out of sight below.
+export const where = () => {
+  const [at, field] = ["talk", "talk-write"].map((id) => document.getElementById(id).getBoundingClientRect().top);
+  return { at: Math.round(at), away: field > visualViewport.height };
+};
+// Up the page as a finger does it: the page learns of the finger first.
+export const afar = () => {
+  dispatchEvent(new Event("touchmove"));
+  scrollTo({ top: Math.max(0, scrollY - 500), behavior: "instant" });
+};
+// How many lines have gone out from here.
+export const mine = () => document.querySelectorAll("#talk-log .is-mine").length;
 export const answered = () => [...document.querySelectorAll("#talk-log .try-file-status")].at(-1)?.textContent || "";
 export const isThere = (name) => document.querySelector(name)?.getClientRects().length > 0;
 export function write(words) {
@@ -92,6 +105,7 @@ export function sight(names) {
 export function follow(count = false) {
   const began = performance.now();
   const tale = window.tale = [];
+  window.submits = 0;
   if (count) window.wishes = 0;
   const tell = (what, more = "") => tale.push(`${Math.round(performance.now() - began)} ${what} ${more} y ${Math.round(scrollY)} off ${Math.round(visualViewport.offsetTop)} high ${Math.round(visualViewport.height)}`.replace("  ", " "));
   const name = (element) => element.id || (typeof element.className === "string" && element.className.split(" ")[0]) || element.localName || "the page";
@@ -101,6 +115,7 @@ export function follow(count = false) {
     tell(kind, `${name(event.target)} ${Math.round(event.clientX)},${Math.round(event.clientY)}`);
   }, { capture: true, passive: true });
   for (const kind of ["focusin", "focusout"]) addEventListener(kind, (event) => tell(kind, name(event.target)), true);
+  addEventListener("submit", (event) => { window.submits++; tell("submit", name(event.target)); }, true);
   visualViewport.addEventListener("resize", () => tell("resize"));
   // A movement is told once when it has ended, or while it goes on, four times a second.
   let moved = 0;
@@ -282,6 +297,46 @@ export async function talks({ trial, run, until, press, visit, onScreen, picture
       await shot(all, "line");
     }
     return verdict(all);
+  });
+
+  // Someone has scrolled away from the field to read, and it is still in focus, as it is for as long as the keyboard is up. A
+  // new line leaves them there, with a notice where they can see it. Open leads to the line and the field.
+  await trial("a line comes while someone reads further up, and they stay there", async () => {
+    await focus();
+    await run(afar);
+    await still();
+    const before = await run(where);
+    await run(() => window.tell("The van is here."));
+    await until("the notice is there", 20, isThere, NOTICE);
+    await pause(1500);
+    const got = await run(sight, [NOTICE]);
+    await picture("reader");
+    const after = await run(where);
+    assert.ok(before.away && Math.abs(after.at - before.at) < 3, `the reader stays: ${JSON.stringify([before, after])}`);
+    assert.deepEqual(got.outside, [], `the notice is in sight: ${JSON.stringify(got)}`);
+    await press(NOTICE + " .try-notice-go");
+    await still();
+    const back = await run(sight, ["#talk-write", "#talk-log > :last-child"]);
+    await picture("reader-open");
+    assert.deepEqual([back.outside, await run(isThere, NOTICE)], [[], false], `back at the line and the field: ${JSON.stringify(back)}`);
+    return `${JSON.stringify(before)}, the notice at ${got.at[0]} of ${got.room}, then ${JSON.stringify(back.at)}`;
+  });
+  // The keyboard's own key sends the form as this does, wherever on the page someone reads.
+  await trial("a line is sent from further up the page, and is in sight with the field", async () => {
+    await focus();
+    await run(write, WORDS);
+    await run(afar);
+    await still();
+    const before = await run(where);
+    const count = await run(mine);
+    await run(() => document.getElementById("talk-write").requestSubmit());
+    await until("the line is sent", 20, (n) => document.querySelectorAll("#talk-log .is-mine").length > n, count);
+    await pause(1500);
+    const got = await run(sight, ["#talk-write", "#talk-log > :last-child"]);
+    await picture("reader-sent");
+    assert.ok(before.away, `the field was out of sight: ${JSON.stringify(before)}`);
+    assert.deepEqual(got.outside, [], `the line and the field are in sight: ${JSON.stringify(got)}`);
+    return `${JSON.stringify(before)}, then ${JSON.stringify(got.at)}`;
   });
   await stand();
 }
