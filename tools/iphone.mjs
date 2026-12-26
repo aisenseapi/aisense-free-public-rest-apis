@@ -23,6 +23,19 @@ export const send = (url, method, body) => new Promise((resolve, reject) => {
   asked.on("error", reject);
   asked.end(body && JSON.stringify(body));
 });
+// A connection that was never made has asked for nothing, so it can be made once more. Node gives that error no words, only
+// a code for each of localhost's addresses.
+export async function reach(...what) {
+  for (let left = 5; ; left--) {
+    try {
+      return await send(...what);
+    } catch (error) {
+      if (error.message || !left) throw error;
+      note(`the server beside this check was not reached: ${(error.errors || [error]).map((one) => one.message || one.code).join(", ")}`);
+      await pause(2000);
+    }
+  }
+}
 
 const busy = () => {
   try {
@@ -191,7 +204,7 @@ export async function step(name, work, failed = () => {}) {
     console.log(`ok    ${name} (${((Date.now() - from) / 1000).toFixed(1)} s)${said ? ": " + said : ""}`);
   } catch (error) {
     results.push(false);
-    console.log(`FAIL  ${name}: ${String(error.message).slice(0, 900)}`);
+    console.log(`FAIL  ${name}: ${String(error.message || error.code || error).slice(0, 900)}`);
     await Promise.resolve().then(() => failed(results.length)).catch(() => {});
   }
 }

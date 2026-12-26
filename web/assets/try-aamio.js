@@ -138,9 +138,10 @@ function readable() {
 // A phone's keyboard lies over the bottom of the page, and the field someone writes in stands right above it. So the
 // notices stand at the top of what can be seen then. They are placed on the page behind the keyboard.
 const notes = $("try-notices");
+const keyboard = () => Boolean(window.visualViewport) && innerHeight - visualViewport.height * visualViewport.scale > 150;
 function placeNotices() {
   const view = window.visualViewport;
-  const high = Boolean(view) && innerHeight - view.height * view.scale > 150;
+  const high = keyboard();
   notes.classList.toggle("is-high", high);
   notes.style.top = high ? `${Math.round(readable().top + view.offsetTop - seen().top + 8)}px` : "";
 }
@@ -152,11 +153,16 @@ for (const what of ["resize", "scroll"]) window.visualViewport?.addEventListener
 const shown = (element) => Boolean(element && element.getClientRects().length);
 
 // All of it, or its end when it is taller than the screen: the newest words are at the end. Given several, all of them.
-function inSight(element) {
-  if (Array.isArray(element)) return element.every(inSight);
+// Where they have no room together, as a long message and the field above a phone's keyboard, the last row of each will do.
+function inSight(element, row = 0) {
+  let { top, bottom } = readable();
+  if (Array.isArray(element)) {
+    if (!element.every(shown)) return false;
+    const high = element.at(-1).getBoundingClientRect().bottom - element[0].getBoundingClientRect().top;
+    return element.every((part) => inSight(part, high > bottom - 12 - top ? 32 : 0));
+  }
   if (!shown(element)) return false;
   const box = element.getBoundingClientRect();
-  let { top, bottom } = readable();
   // A line can be scrolled out of its own conversation.
   const log = element.closest(".try-talk-log");
   if (log) {
@@ -164,7 +170,7 @@ function inSight(element) {
     top = Math.max(top, frame.top);
     bottom = Math.min(bottom, frame.bottom);
   }
-  return box.bottom > top && box.bottom <= bottom + 1 && (box.top >= top - 1 || box.height > bottom - top);
+  return box.bottom > top + row && box.bottom <= bottom + 1 && (row > 0 || box.top >= top - 1 || box.height > bottom - top);
 }
 
 // Some of it is on the screen. Someone who has gone on to read elsewhere is left there.
@@ -193,16 +199,25 @@ function keep(element, close) {
 // asked for again twice a second, for as long as the page is not there and has hardly moved: the bars themselves move it a
 // little. That ends when someone moves the page, presses something, writes, or goes to a field.
 let again = 0;
+let sought = null;
 function seek(way, stood = scrollY, tries = 20) {
   clearTimeout(again);
+  sought = keyboard() ? { way, until: performance.now() + 5000 } : null;
   const by = way();
   move(by);
   if (Math.abs(by) < 2 || !tries) return;
   again = setTimeout(() => { if (Math.abs(scrollY - stood) < 120) seek(way, stood, tries - 1); }, 500);
 }
+const settled = () => {
+  clearTimeout(again);
+  sought = null;
+};
 for (const what of ["pointerdown", "input", "focusin"]) {
-  addEventListener(what, () => { if (what !== "focusin" || writing()) clearTimeout(again); }, { capture: true, passive: true });
+  addEventListener(what, () => { if (what !== "focusin" || writing()) settled(); }, { capture: true, passive: true });
 }
+// A press on a button takes the keyboard away a moment later. There is room for more then, and the site's header comes down
+// where it had been lifted out, so the way that was measured above the keys is measured once more.
+window.visualViewport?.addEventListener("resize", () => { if (sought && performance.now() < sought.until) seek(sought.way); });
 
 // Moves the page just far enough for the element to be read, down to the last one when two belong together. Where there is
 // no room for all of it, as above a phone's keyboard, the parts of it that have to be read are what counts. It stands above
@@ -227,6 +242,8 @@ function bring(element, last = element, parts = element) {
   });
 }
 
+const bringTalk = (box) => bring(box.element, box.element, box.ends());
+
 // Places where something has arrived. Someone who has seen one and scrolled away from it by hand is not pulled back.
 const places = new Map();
 let touchedAt = -1e4;
@@ -234,7 +251,7 @@ let scrolledAt = -1e4;
 let byHand = false;
 const touched = () => {
   touchedAt = performance.now();
-  clearTimeout(again);
+  settled();
 };
 addEventListener("wheel", touched, { passive: true });
 addEventListener("touchmove", touched, { passive: true });
@@ -538,7 +555,7 @@ tabButtons.forEach((button, index) => {
     selectTab(TABS[index]);
     catchUp();
     // A conversation that has begun is what the visitor comes back for.
-    if (talk.lines().length && shown(talk.element) && !inSight(talk.element)) bring(talk.element);
+    if (talk.lines().length && shown(talk.element) && !inSight(talk.element)) bringTalk(talk);
   });
   button.addEventListener("keydown", (event) => {
     const moves = { ArrowRight: 1, ArrowLeft: -1 };
@@ -1009,7 +1026,7 @@ function converse(at, to, { note = "", opening = null, draft = "", help = "" } =
   talk.say("");
   showPeer({ draft, help });
   placeTalk(at);
-  bring(talk.element);
+  bringTalk(talk);
   readyToWrite(talk);
 }
 
@@ -1076,7 +1093,7 @@ function openTalk() {
   // On a phone, a letter half written keeps the Send view, and the conversation is in the other one.
   if (!shown(talk.element) && PLACES[home] === "another-device") showDevice("inbox");
   talk.jump();
-  bring(talk.element);
+  bringTalk(talk);
   readyToWrite(talk);
 }
 
@@ -1186,7 +1203,7 @@ function switchDevice(view) {
   showDevice(view);
   if ($("another-device").hidden || location.hash.includes("&to=")) selectTab("another-device");
   deviceTools.scrollIntoView({ block: "start", behavior: "instant" });
-  if (shown(talk.element) && !inSight(talk.element)) bring(talk.element);
+  if (shown(talk.element) && !inSight(talk.element)) bringTalk(talk);
 }
 
 function selectRole(role) {
@@ -1550,7 +1567,7 @@ $("send-go").addEventListener("click", exclusive(async () => {
   talk.say(said, "is-ok");
   lastDelivery = said;
   placeTalk("send");
-  bring(talk.element);
+  bringTalk(talk);
 }, (error) => setText($("send-out"), "Stopped. " + describe(error), "is-bad")));
 
 $("send-new").addEventListener("click", () => {
@@ -2647,7 +2664,7 @@ async function watchContact(state) {
             if (!shown(contactBox.element)) selectTab(contactBox.element.parentElement.dataset.contact === "qr" ? "qrcast" : "earshot");
             if (!shown(contactBox.element)) selectRole("listen");
             contactBox.jump();
-            bring(contactBox.element);
+            bringTalk(contactBox);
           } });
       }
     }
@@ -2975,7 +2992,7 @@ function reviewPoke(link) {
   showPokeForm();
 }
 
-initDesk({ reviewPoke, scannedCode, client: tabClient, exclusive, describe, setText, talkBox, arrive, bring, near, keep, reviewCard, closeReview, go, nameOf: short });
+const desk = initDesk({ reviewPoke, scannedCode, client: tabClient, exclusive, describe, setText, talkBox, arrive, bring, bringTalk, near, keep, reviewCard, closeReview, go, nameOf: short });
 
 // ------------------------------------------------------------------ the start --
 //
@@ -3344,7 +3361,7 @@ for (const [id, tab] of [["mode-auto", "start"], ["mode-custom", "another-device
   $(id).addEventListener("click", () => {
     if ($(id).getAttribute("aria-pressed") === "true") return;
     selectTab(tab);
-    if (shown(talk.element) && writable(peer)) bring(talk.element);
+    if (shown(talk.element) && writable(peer)) bringTalk(talk);
     else $("try-switch").scrollIntoView({ block: "start", behavior: "instant" });
     catchUp();
   });
@@ -3420,6 +3437,13 @@ document.addEventListener("visibilitychange", () => {
     stopStartAudio();
     setText(startOut, "Listening stopped when you left the page.");
   }
+});
+// A tab that is closed or loaded anew loses its messages and drafts, and nobody can answer it any more. So the browser asks
+// first, in its own words, for as long as anything is open here. Safari on an iPhone has no such question.
+window.addEventListener("beforeunload", (event) => {
+  if (!(listening() || contact || desk.isOpen() || fileRun || askRun)) return;
+  event.preventDefault();
+  event.returnValue = true;
 });
 window.addEventListener("pagehide", () => {
   cancelCard();

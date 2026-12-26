@@ -17,7 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { cameraPlace, command, finish, folderOf, hasSimulator, inPage, keyboardByMenu, note, openInSafari, picture, rotate, send, show, smaller, step, turnOn } from "./iphone.mjs";
+import { cameraPlace, command, finish, folderOf, hasSimulator, inPage, keyboardByMenu, note, openInSafari, picture, reach, rotate, show, smaller, step, turnOn } from "./iphone.mjs";
 import { write, CLOSED, NEWEST, NOTICE, QUESTION, card, follow, isThere, mine, sight, toTheEdge, where, workflow } from "./iphone-talks.mjs";
 
 const PAGE = process.env.PAGE || "http://localhost:8461/try-aamio";
@@ -221,7 +221,7 @@ async function keyboard() {
   let number = 0;
   let top = 0; // Where the page begins on the phone's screen.
   const { run, until } = inPage(async (script, args) => {
-    const { ok, text } = await send(new URL(`/drive/do?page=${number}&seconds=120`, PAGE), "POST", { script, args });
+    const { ok, text } = await reach(new URL(`/drive/do?page=${number}&seconds=120`, PAGE), "POST", { script, args });
     const { value } = JSON.parse(text);
     if (!ok) throw new Error(value.message);
     return value;
@@ -515,13 +515,19 @@ async function keyboard() {
     return `${gap} px from the button`;
   }, failed);
 
-  await step("a question from a workflow arrives while someone writes, and a finger answers it", async () => {
+  // The card is shown, the other device has written, and there is a field to answer in.
+  async function connected() {
     await visit("");
     await run(() => document.getElementById("start-show").click());
     await run(workflow, await until("the contact card is there", 20, () => document.getElementById("start-url").textContent));
     await run(() => window.tell("Are you at the shop today?"));
     await until("the field is there", 20, isThere, "#talk-write");
     await pause(3000);
+  }
+  // A step that stopped halfway may have left no field for the next one.
+  const stillConnected = async () => { if (!await run(isThere, "#talk-write")) await connected(); };
+  await step("a question from a workflow arrives while someone writes, and a finger answers it", async () => {
+    await connected();
     const draft = await writeIn();
     note("before it: " + (await tale()).join(" / "));
     const w = await run((words) => window.ask(words), QUESTION);
@@ -553,10 +559,12 @@ async function keyboard() {
     note("before it: " + (await tale()).join(" / "));
   }
   await step("a finger moves the page up to read, a line comes, and a notice says so above the keyboard", async () => {
+    await stillConnected();
     const draft = await writeIn();
     await goUp();
     const before = await run(where);
-    await run(() => window.tell("The van is here."));
+    // Longer than the room above the keyboard, which goes away with the press on Open. Then there is room for all of it.
+    await run(() => window.tell("The van is here. It has room for two boxes in the back, the keys lie by the door, and it leaves in five minutes."));
     await until("the notice is there", 20, isThere, NOTICE);
     await pause(2000);
     const got = await look("keyboard-reader", [NOTICE], [/New message/, /^Open$/]);
@@ -573,6 +581,7 @@ async function keyboard() {
     return `${after.at - before.at} px, and the notice ${readable()}`;
   }, failed);
   await step("the keyboard's own send key from further up the page leads back to the line and the field", async () => {
+    await stillConnected();
     await writeIn();
     await goUp();
     const count = await run(mine);

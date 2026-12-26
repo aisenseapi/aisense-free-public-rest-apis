@@ -61,7 +61,7 @@ export function draw(canvas, text, scale = 8) {
   }));
 }
 
-export function initDesk({ client, exclusive, describe, setText, talkBox, arrive, bring, near, keep, reviewCard, closeReview, reviewPoke, scannedCode, go, nameOf }) {
+export function initDesk({ client, exclusive, describe, setText, talkBox, arrive, bring, bringTalk, near, keep, reviewCard, closeReview, reviewPoke, scannedCode, go, nameOf }) {
   const $ = (id) => document.getElementById(id);
   const deskOut = $("desk-out");
   const qrOut = $("qr-out");
@@ -168,7 +168,7 @@ export function initDesk({ client, exclusive, describe, setText, talkBox, arrive
     talk.write(true, { whom: who });
     talk.ending("Dismiss", finish);
     talk.say("Request expires at " + until(post.expire_at) + ".");
-    const lead = () => { go("live-desk"); talk.jump(); bring(talk.element); };
+    const lead = () => { go("live-desk"); talk.jump(); bringTalk(talk); };
     const came = (text, how, title) => {
       const line = talk.add({ who, text, how });
       arrive("desk", { tab: "live-desk", title, words: text, action: "Open", element: talk.element, end: [line, talk.form], go: lead });
@@ -404,5 +404,5 @@ export function initDesk({ client, exclusive, describe, setText, talkBox, arrive
   }
   document.addEventListener("visibilitychange", () => { if (document.hidden) stopCamera(); });
   window.addEventListener("pagehide", () => { stopCamera(); closeDesk(); });
-  return { stopCamera, closeDesk };
+  return { stopCamera, closeDesk, isOpen: () => Boolean(desk) };
 }

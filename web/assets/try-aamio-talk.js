@@ -175,7 +175,9 @@ export function makeTalk({ id, name, placeholder = "Write a message", onSend, ca
     if (how) meta.append(element("span", "try-talk-detail", { textContent: " · " + how }));
     line.append(meta, words);
     if (answer) {
-      const reply = element("button", "try-small-button", { type: "button", textContent: "Answer" });
+      // The list of people shows it where it is needed. Shown here first, it made the line taller for a moment, and
+      // Chrome moved the whole page by as much.
+      const reply = element("button", "try-small-button", { type: "button", textContent: "Answer", hidden: true });
       reply.addEventListener("click", answer);
       line.append(reply);
       line.answer = reply;
@@ -229,13 +231,17 @@ export function makeTalk({ id, name, placeholder = "Write a message", onSend, ca
     if (document.activeElement === field) event.preventDefault();
   });
 
+  const tail = () => [...log.children].reverse().find((line) => !line.hidden) || frame;
+
   return {
     element: box, field, form, out, latest, settle, jump, holdField, say, add,
     wait: (text) => setWaiting(out, text),
     note: (text) => append(element("div", "is-note", { textContent: text })),
     lines: () => [...log.children],
     // Where the newest words are, for telling whether they can be seen.
-    tail: () => [...log.children].reverse().find(line => !line.hidden) || frame,
+    tail,
+    // What has to be seen of the box, where there is no room for all of it: the newest words, and the field.
+    ends: () => [tail(), form].filter((part) => !part.hidden),
     clear() {
       log.replaceChildren();
       jump();
