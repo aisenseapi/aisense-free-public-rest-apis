@@ -138,9 +138,10 @@ function readable() {
 // A phone's keyboard lies over the bottom of the page, and the field someone writes in stands right above it. So the
 // notices stand at the top of what can be seen then. They are placed on the page behind the keyboard.
 const notes = $("try-notices");
+const keyboard = () => Boolean(window.visualViewport) && innerHeight - visualViewport.height * visualViewport.scale > 150;
 function placeNotices() {
   const view = window.visualViewport;
-  const high = Boolean(view) && innerHeight - view.height * view.scale > 150;
+  const high = keyboard();
   notes.classList.toggle("is-high", high);
   notes.style.top = high ? `${Math.round(readable().top + view.offsetTop - seen().top + 8)}px` : "";
 }
@@ -198,16 +199,25 @@ function keep(element, close) {
 // asked for again twice a second, for as long as the page is not there and has hardly moved: the bars themselves move it a
 // little. That ends when someone moves the page, presses something, writes, or goes to a field.
 let again = 0;
+let sought = null;
 function seek(way, stood = scrollY, tries = 20) {
   clearTimeout(again);
+  sought = keyboard() ? { way, until: performance.now() + 5000 } : null;
   const by = way();
   move(by);
   if (Math.abs(by) < 2 || !tries) return;
   again = setTimeout(() => { if (Math.abs(scrollY - stood) < 120) seek(way, stood, tries - 1); }, 500);
 }
+const settled = () => {
+  clearTimeout(again);
+  sought = null;
+};
 for (const what of ["pointerdown", "input", "focusin"]) {
-  addEventListener(what, () => { if (what !== "focusin" || writing()) clearTimeout(again); }, { capture: true, passive: true });
+  addEventListener(what, () => { if (what !== "focusin" || writing()) settled(); }, { capture: true, passive: true });
 }
+// A press on a button takes the keyboard away a moment later. There is room for more then, and the site's header comes down
+// where it had been lifted out, so the way that was measured above the keys is measured once more.
+window.visualViewport?.addEventListener("resize", () => { if (sought && performance.now() < sought.until) seek(sought.way); });
 
 // Moves the page just far enough for the element to be read, down to the last one when two belong together. Where there is
 // no room for all of it, as above a phone's keyboard, the parts of it that have to be read are what counts. It stands above
@@ -241,7 +251,7 @@ let scrolledAt = -1e4;
 let byHand = false;
 const touched = () => {
   touchedAt = performance.now();
-  clearTimeout(again);
+  settled();
 };
 addEventListener("wheel", touched, { passive: true });
 addEventListener("touchmove", touched, { passive: true });
