@@ -124,10 +124,22 @@ export async function talks({ trial, run, until, press, visit, onScreen, picture
   const readIt = () => pause(800);
   // A step that fails with the phone on its side leaves it there for the picture, and the next one lets it stand again.
   const stand = async () => { if (await run(() => innerWidth > innerHeight)) await turn(false); };
+  // The page and a keyboard that may have come stand still, as when someone has written and then presses Send.
+  const still = async () => {
+    await run(() => { window.stood = null; });
+    return until("the page stands still", 10, () => {
+      const at = [scrollY, visualViewport.offsetTop, visualViewport.height].join();
+      if (window.stood?.at !== at) window.stood = { at, since: performance.now() };
+      return performance.now() - window.stood.since > 700;
+    });
+  };
 
   await trial("the practice, a yes and then a no", async () => {
     await visit("", HERE);
     await run(() => { document.getElementById("start-solo").open = true; });
+    // The page brings what was opened into sight, and nobody presses a button that is still on its way. A press in the middle
+    // of it finds the practice in sight, and then the page goes on to where it was going and hides the heading.
+    await still();
     const before = await run(() => window.calls.length);
     await press("#start-answer");
     const said = [];
@@ -179,15 +191,6 @@ export async function talks({ trial, run, until, press, visit, onScreen, picture
 
   // The other inbox is closed. The words under the field say so and come into sight, each time, and what was written waits.
   const WORDS = "Is anyone there?";
-  // The page and a keyboard that may have come stand still, as when someone has written and then presses Send.
-  const still = async () => {
-    await run(() => { window.stood = null; });
-    return until("the page stands still", 10, () => {
-      const at = [scrollY, visualViewport.offsetTop, visualViewport.height].join();
-      if (window.stood?.at !== at) window.stood = { at, since: performance.now() };
-      return performance.now() - window.stood.since > 700;
-    });
-  };
   // A keyboard that the focus brings takes a while to come.
   const focus = async () => {
     await run(() => document.getElementById("talk-text").focus());
