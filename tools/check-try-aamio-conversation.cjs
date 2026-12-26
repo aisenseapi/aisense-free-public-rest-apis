@@ -263,6 +263,7 @@ const keyboardUp = (page, taken, { lifted = 0, safari = true, half = false, bar 
   const supports = window.supports ||= CSS.supports.bind(CSS);
   CSS.supports = (...what) => (what[0] === '-webkit-touch-callout' ? own : supports(...what));
   let told = scrollY;
+  window.whole ||= visualViewport;
   addEventListener('scroll', () => setTimeout(() => { told = scrollY; }, 100), { passive: true });
   Object.defineProperty(window, 'visualViewport', { configurable: true, value: { offsetLeft: 0, offsetTop: up, width: innerWidth, height, scale: 1,
     get pageLeft() { return scrollX; }, get pageTop() { return own ? told : scrollY + up; } } });
@@ -281,6 +282,12 @@ const keyboardUp = (page, taken, { lifted = 0, safari = true, half = false, bar 
   const box = field.getBoundingClientRect();
   by.call(window, { top: over ? box.top + box.height / 2 - above.top : box.bottom + 12 - above.bottom, behavior: 'instant' });
 }, [taken, lifted, safari, half, bar]);
+// A press on a button takes it away a moment later.
+const keyboardGone = (page) => page.evaluate(() => {
+  Object.defineProperty(window, 'visualViewport', { configurable: true, value: whole });
+  Object.assign(above, { top: 0, bottom: innerHeight, says: innerHeight, fixed: 0 });
+  visualViewport.dispatchEvent(new Event('resize'));
+});
 // The site's header covers the top of what is seen there. Words with no room below it show their end.
 const aboveKeyboard = (page, selectors, what) => page.waitForFunction((ids) => {
   const boxes = ids.map((id) => [...document.querySelectorAll(id)].at(-1)?.getBoundingClientRect());
@@ -1922,10 +1929,15 @@ const scenarios = {
       await stays('An update');
       // While the page is on its way under a finger as well.
       await byHand(-20);
-      await stays('One more');
+      await stays('One more, and it is long. The van has room for two boxes in the back, the keys lie by the door, and it leaves in five minutes.');
       assert.match(await notice(b).innerText(), /\(2\)/);
       await notice(b).locator('.try-notice-go').click();
       await (keys ? aboveKeyboard(b, both, what) : inView(b, both));
+      if (keys) {
+        // There is room for all of it without the keyboard, and the site's header is back over the top.
+        await keyboardGone(b);
+        await aboveKeyboard(b, both, `${what}, the keyboard is gone`);
+      }
       assert.equal(await notice(b).count(), 0);
       assert.equal(await b.inputValue('#talk-text'), 'Keep this draft');
       // Whoever sends from further up or down with the keyboard's own key is back at the field, and sees the line that went out,
