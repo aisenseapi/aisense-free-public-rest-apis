@@ -321,22 +321,28 @@ export async function talks({ trial, run, until, press, visit, onScreen, picture
     assert.deepEqual([back.outside, await run(isThere, NOTICE)], [[], false], `back at the line and the field: ${JSON.stringify(back)}`);
     return `${JSON.stringify(before)}, the notice at ${got.at[0]} of ${got.room}, then ${JSON.stringify(back.at)}`;
   });
-  // The keyboard's own key sends the form as this does, wherever on the page someone reads.
-  await trial("a line is sent from further up the page, and is in sight with the field", async () => {
+  // The keyboard's own key sends the form as this does, wherever on the page someone reads. Safari 27.2 dropped the page's
+  // one wish to scroll here in one of two rounds. So it is done eight times, and it is told how often the page has asked.
+  await trial("a line is sent from further up the page, eight times, and is in sight with the field", async () => {
     await focus();
-    await run(write, WORDS);
-    await run(afar);
-    await still();
-    const before = await run(where);
-    const count = await run(mine);
-    await run(() => document.getElementById("talk-write").requestSubmit());
-    await until("the line is sent", 20, (n) => document.querySelectorAll("#talk-log .is-mine").length > n, count);
-    await pause(1500);
-    const got = await run(sight, ["#talk-write", "#talk-log > :last-child"]);
-    await picture("reader-sent");
-    assert.ok(before.away, `the field was out of sight: ${JSON.stringify(before)}`);
-    assert.deepEqual(got.outside, [], `the line and the field are in sight: ${JSON.stringify(got)}`);
-    return `${JSON.stringify(before)}, then ${JSON.stringify(got.at)}`;
+    await run(follow);
+    const all = [];
+    for (let i = 1; i <= 8; i++) {
+      await run(write, `${WORDS} ${i}`);
+      await run(afar);
+      await still();
+      const before = await run(where);
+      assert.ok(before.away, `the field was out of sight: ${JSON.stringify(before)}`);
+      const count = await run(mine);
+      await run(() => { window.wishes = window.tale.length = 0; });
+      await run(() => document.getElementById("talk-write").requestSubmit());
+      await until("the line is sent", 20, (n) => document.querySelectorAll("#talk-log .is-mine").length > n, count);
+      await pause(2000);
+      all.push({ ...await run(sight, ["#talk-write", "#talk-log > :last-child"]), before: before.at, tale: await run(() => window.tale.slice(0, 12)) });
+      await shot(all, "sent");
+    }
+    const most = all.reduce((one, other) => (other.wishes > one.wishes ? other : one));
+    return `${verdict(all)}. Asked to scroll, each time: ${all.map((one) => one.wishes).join(" ")}. Where it asked most: ${most.tale.join(" / ")}`;
   });
   await stand();
 }
