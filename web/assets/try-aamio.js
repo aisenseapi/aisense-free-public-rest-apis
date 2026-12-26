@@ -197,24 +197,38 @@ function keep(element, close) {
 
 // Safari drops a wish to scroll while it fits the page to its own bars, and says nothing. So the way is measured and
 // asked for again twice a second, for as long as the page is not there and has hardly moved: the bars themselves move it a
-// little. That ends when someone moves the page, presses something, writes, or goes to a field.
+// little. That ends when someone moves the page, presses something, writes, or goes to a field. While a phone is turned
+// Safari moves the page far and for longer, so for a few seconds after that it is asked for again whatever happens.
 let again = 0;
 let sought = null;
+let turning = 0;
 function seek(way, still = calm.matches, stood = scrollY, tries = 20) {
   clearTimeout(again);
+  again = 0;
   sought = keyboard() ? { way, still, until: performance.now() + 5000 } : null;
   const by = way();
   move(by, still);
-  if (Math.abs(by) < 2 || !tries) return;
-  again = setTimeout(() => { if (Math.abs(scrollY - stood) < 120) seek(way, still, stood, tries - 1); }, 500);
+  const turned = performance.now() < turning;
+  if (!turned && (Math.abs(by) < 2 || !tries)) {
+    stray();
+    return;
+  }
+  again = setTimeout(() => {
+    again = 0;
+    if (turned || Math.abs(scrollY - stood) < 120) seek(way, still, stood, tries - 1);
+    else stray();
+  }, 500);
 }
 const settled = () => {
   clearTimeout(again);
+  again = turning = 0;
   sought = null;
 };
-for (const what of ["pointerdown", "input", "focusin"]) {
-  addEventListener(what, () => { if (what !== "focusin" || writing()) settled(); }, { capture: true, passive: true });
-}
+// A thumb that slips while the phone is turned decides nothing, and neither do the first letters after it.
+const slips = () => turning - performance.now() > 3500;
+addEventListener("pointerdown", () => { if (!slips()) settled(); }, { capture: true, passive: true });
+addEventListener("input", () => { if (performance.now() >= turning) settled(); }, { capture: true, passive: true });
+addEventListener("focusin", () => { if (writing()) settled(); }, { capture: true, passive: true });
 // A press on a button takes the keyboard away a moment later. There is room for more then, and the site's header comes down
 // where it had been lifted out, so the way that was measured above the keys is measured once more.
 window.visualViewport?.addEventListener("resize", () => { if (sought && performance.now() < sought.until) seek(sought.way, sought.still); });
@@ -250,6 +264,7 @@ let touchedAt = -1e4;
 let scrolledAt = -1e4;
 let byHand = false;
 const touched = () => {
+  if (slips()) return;
   touchedAt = performance.now();
   settled();
 };
@@ -273,23 +288,41 @@ function writing() {
   return at && at.matches("input[type=text], textarea") && !at.readOnly ? at : null;
 }
 
+// The field someone writes in stands right above the bottom edge or a phone's keyboard, and above the bar of an iPhone's
+// keyboard as far as there is room.
+const toField = (place) => () => {
+  if (inSight(place)) return 0;
+  const { top, bottom, bar } = readable();
+  const box = place.getBoundingClientRect();
+  const by = box.bottom + 12 - bottom;
+  return by + Math.max(0, Math.min(bar, box.top - by - top - 8));
+};
+
 // Whoever writes sees the field, and the page follows it. That ends when the page is moved so that the field is out of sight.
-// It is measured when the page has moved, and not when something above the field has grown and pushed it down.
+// It is measured when the page has moved, and not when something above the field has grown and pushed it down, or while the
+// page itself is on its way. A turned phone lays the page out anew, and Safari can leave the field behind the keyboard.
+// Nobody has moved away from it then, so whoever saw it sees it again.
+const upright = matchMedia("(orientation: portrait)");
+let wasUpright = upright.matches;
 let strayed = false;
 function stray() {
   const field = writing();
-  strayed = Boolean(field?.form) && !near(field.form);
+  const place = field?.form || field;
+  if (upright.matches !== wasUpright) {
+    wasUpright = upright.matches;
+    if (place && !strayed) {
+      turning = performance.now() + 4000;
+      seek(toField(place), true);
+    }
+  }
+  if (!again) strayed = Boolean(place) && !near(place);
 }
 addEventListener("focusin", stray);
 // Whoever sends with the keyboard's own key from further up or down is back at the field, and sees what went out or why not.
 addEventListener("submit", ({ target: form }) => {
   if (writing()?.form !== form || near(form)) return;
   strayed = false;
-  seek(() => {
-    if (inSight(form)) return 0;
-    const { bottom, bar } = readable();
-    return form.getBoundingClientRect().bottom + 12 + bar - bottom;
-  }, true);
+  seek(toField(form), true);
 }, true);
 
 function dismiss(kind) {
@@ -929,7 +962,7 @@ const PLACES = { inbox: "another-device", send: "another-device", "poke-in": "an
   play: "earshot", listen: "earshot", start: "start" };
 // Why a message did not go out stands under the field, and both come into sight, also above the keyboard of a phone.
 const talkBox = (options) => makeTalk({ exclusive, setText, setWaiting, describe, readable, strayed: () => strayed, ...options,
-  showWhy: (form, out) => { if (near(form)) bring(form, out); } });
+  showWhy: (form, out) => { if (near(form) || (writing()?.form === form && !strayed)) bring(form, out); } });
 const talk = talkBox({ id: "talk", name: "Messages", onSend: sendLine, canSendEmpty: () => attachments.hasDraft() });
 let mine = null;
 // The inbox's QR code while it is on its way. It belongs to one inbox and stops when that inbox goes.

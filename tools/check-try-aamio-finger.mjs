@@ -17,7 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { cameraPlace, command, finish, folderOf, hasSimulator, inPage, keyboardByMenu, note, openInSafari, picture, reach, rotate, show, smaller, step, turnOn } from "./iphone.mjs";
+import { cameraPlace, command, finish, folderOf, hasSimulator, inPage, keyboardByMenu, note, openInSafari, picture, reach, rotate, rotateByCommand, show, smaller, step, turnOn } from "./iphone.mjs";
 import { write, CLOSED, NEWEST, NOTICE, QUESTION, card, follow, isThere, mine, sight, toTheEdge, where, workflow } from "./iphone-talks.mjs";
 
 const PAGE = process.env.PAGE || "http://localhost:8461/try-aamio";
@@ -63,7 +63,7 @@ function see() {
   copyFileSync(shot, lately(looks++ % LAST));
   const [left, top, width, height] = windowOf();
   assert.ok(width > 100, "the phone has a window on the Mac");
-  if (width > height) command("sips", "-r", "270", shot); // The picture always stands, also when the phone does not.
+  if (width > height && hasSimulator()) command("sips", "-r", "270", shot); // The Simulator's picture always stands, also when the phone does not.
   const [size, ...lines] = command(finger, "see", shot, way).trim().split("\n");
   looking += Date.now() - began;
   const [wide, high, how = "usual", ...why] = size.split(" ");
@@ -211,8 +211,9 @@ const failed = (number) => {
   smaller(mac);
   // The next step starts with a phone that stands.
   see();
-  if (screen.width > screen.height) rotate(false);
+  if (screen.width > screen.height) turn(false);
 };
+const turn = (side) => (hasSimulator() ? rotate(side) : rotateByCommand(side, device));
 
 // ---- The phone's keyboard ----
 // It takes the lower part of the screen, and the field keeps the focus after a press on Send. The page tells where things
@@ -592,6 +593,29 @@ async function keyboard() {
     note(`${JSON.stringify(got)} ${(await tale()).join(" / ")}`);
     assert.deepEqual([got.missing, got.outside, got.keyboard > 150], [[], [], true], "the line and the field stand above the keyboard");
     return "they " + readable();
+  }, failed);
+
+  // The keyboard stays up while the phone is turned, and so does whoever writes. The page has a few seconds to bring the field
+  // back above the keys, and nothing here helps it.
+  await step("the phone is turned while someone writes, twice each way, and the field stands above the keyboard", async () => {
+    await stillConnected();
+    const draft = await writeIn();
+    await run(toTheEdge);
+    await pause(1000);
+    const all = [];
+    for (const side of [true, false, true, false]) {
+      await run(() => { window.wishes = window.tale.length = 0; });
+      turn(side);
+      await until(side ? "the phone lies on its side" : "the phone stands", 30, (wide) => (innerWidth > innerHeight) === wide, side);
+      await pause(5000);
+      all.push(await look(`keyboard-turned-${all.length + 1}`, ["#talk-write"], [/^Send$/]));
+      note(`${JSON.stringify(all.at(-1))} ${(await tale()).join(" / ")}`);
+    }
+    const bad = all.filter((one) => one.missing.length || one.outside.length);
+    assert.equal(bad.length, 0, `${bad.length} of ${all.length} times it was out of sight: ${JSON.stringify(bad.map((one) => [one.outside, one.missing, one.room]))}`);
+    assert.ok(all.every((one) => one.keyboard > 150), "the keyboard is up each time");
+    assert.equal(await run(typed), draft, "what was being written stays");
+    return `${all.length} of ${all.length} times. The words ${readable()}`;
   }, failed);
 }
 

@@ -228,6 +228,10 @@ export async function talks({ trial, run, until, press, visit, onScreen, picture
     assert.equal(bad.length, 0, `${bad.length} of ${all.length} times it was out of sight: ${JSON.stringify(bad.slice(0, 4))}`);
     return `${all.length} of ${all.length} in sight, ${JSON.stringify(all[0])}. Room and end, each time: ${all.map((one) => `${one.room}/${one.at[0][1]}`).join(" ")}`;
   };
+  const asking = (all) => {
+    const most = all.reduce((one, other) => (other.wishes > one.wishes ? other : one));
+    return `Asked to scroll, each time: ${all.map((one) => one.wishes).join(" ")}. Where it asked most: ${most.tale.join(" / ")}`;
+  };
   // With a keyboard up, someone looks at each of them.
   const shot = (all, name) => (all.at(-1).keyboard > 150 ? picture(`${name}-${all.length}`) : all.length === 1 && picture(name));
   await trial("a message to a closed inbox, twelve times with the field at the bottom edge", async () => {
@@ -341,8 +345,26 @@ export async function talks({ trial, run, until, press, visit, onScreen, picture
       all.push({ ...await run(sight, ["#talk-write", "#talk-log > :last-child"]), before: before.at, tale: await run(() => window.tale.slice(0, 12)) });
       await shot(all, "sent");
     }
-    const most = all.reduce((one, other) => (other.wishes > one.wishes ? other : one));
-    return `${verdict(all)}. Asked to scroll, each time: ${all.map((one) => one.wishes).join(" ")}. Where it asked most: ${most.tale.join(" / ")}`;
+    return `${verdict(all)}. ${asking(all)}`;
   });
+  // Whoever writes sees the field, also when the phone has been turned. Safari lays the page out anew, drops wishes to scroll
+  // until it is done, and left the field up to 290 px behind the keyboard of an iPhone Air. The page has a few seconds to
+  // bring it back, and nothing here helps it.
+  await trial("the phone is turned while someone writes, three times each way, and the field is in sight", async () => {
+    await focus();
+    await run(toTheEdge);
+    await still();
+    if (!await run(() => Boolean(window.tale))) await run(follow);
+    const all = [];
+    for (let i = 1; i <= 6; i++) {
+      const side = i % 2 === 1;
+      await run(() => { window.wishes = window.tale.length = 0; });
+      await turn(side);
+      await pause(5000);
+      all.push({ ...await run(sight, side ? ["#talk-write"] : ["#talk-write", "#talk-log > :last-child"]), side, tale: await run(() => window.tale.slice(0, 24)) });
+      await picture(`turned-${i}`);
+    }
+    return `${verdict(all)}. ${asking(all)}`;
+  }, canTurn());
   await stand();
 }
