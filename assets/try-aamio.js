@@ -152,11 +152,16 @@ for (const what of ["resize", "scroll"]) window.visualViewport?.addEventListener
 const shown = (element) => Boolean(element && element.getClientRects().length);
 
 // All of it, or its end when it is taller than the screen: the newest words are at the end. Given several, all of them.
-function inSight(element) {
-  if (Array.isArray(element)) return element.every(inSight);
+// Where they have no room together, as a long message and the field above a phone's keyboard, the last row of each will do.
+function inSight(element, row = 0) {
+  let { top, bottom } = readable();
+  if (Array.isArray(element)) {
+    if (!element.every(shown)) return false;
+    const high = element.at(-1).getBoundingClientRect().bottom - element[0].getBoundingClientRect().top;
+    return element.every((part) => inSight(part, high > bottom - 12 - top ? 32 : 0));
+  }
   if (!shown(element)) return false;
   const box = element.getBoundingClientRect();
-  let { top, bottom } = readable();
   // A line can be scrolled out of its own conversation.
   const log = element.closest(".try-talk-log");
   if (log) {
@@ -164,7 +169,7 @@ function inSight(element) {
     top = Math.max(top, frame.top);
     bottom = Math.min(bottom, frame.bottom);
   }
-  return box.bottom > top && box.bottom <= bottom + 1 && (box.top >= top - 1 || box.height > bottom - top);
+  return box.bottom > top + row && box.bottom <= bottom + 1 && (row > 0 || box.top >= top - 1 || box.height > bottom - top);
 }
 
 // Some of it is on the screen. Someone who has gone on to read elsewhere is left there.
@@ -226,6 +231,8 @@ function bring(element, last = element, parts = element) {
     return from < top + 8 ? Math.max(from - top - 8, to - floor) : 0;
   });
 }
+
+const bringTalk = (box) => bring(box.element, box.element, box.ends());
 
 // Places where something has arrived. Someone who has seen one and scrolled away from it by hand is not pulled back.
 const places = new Map();
@@ -538,7 +545,7 @@ tabButtons.forEach((button, index) => {
     selectTab(TABS[index]);
     catchUp();
     // A conversation that has begun is what the visitor comes back for.
-    if (talk.lines().length && shown(talk.element) && !inSight(talk.element)) bring(talk.element);
+    if (talk.lines().length && shown(talk.element) && !inSight(talk.element)) bringTalk(talk);
   });
   button.addEventListener("keydown", (event) => {
     const moves = { ArrowRight: 1, ArrowLeft: -1 };
@@ -1009,7 +1016,7 @@ function converse(at, to, { note = "", opening = null, draft = "", help = "" } =
   talk.say("");
   showPeer({ draft, help });
   placeTalk(at);
-  bring(talk.element);
+  bringTalk(talk);
   readyToWrite(talk);
 }
 
@@ -1076,7 +1083,7 @@ function openTalk() {
   // On a phone, a letter half written keeps the Send view, and the conversation is in the other one.
   if (!shown(talk.element) && PLACES[home] === "another-device") showDevice("inbox");
   talk.jump();
-  bring(talk.element);
+  bringTalk(talk);
   readyToWrite(talk);
 }
 
@@ -1186,7 +1193,7 @@ function switchDevice(view) {
   showDevice(view);
   if ($("another-device").hidden || location.hash.includes("&to=")) selectTab("another-device");
   deviceTools.scrollIntoView({ block: "start", behavior: "instant" });
-  if (shown(talk.element) && !inSight(talk.element)) bring(talk.element);
+  if (shown(talk.element) && !inSight(talk.element)) bringTalk(talk);
 }
 
 function selectRole(role) {
@@ -1550,7 +1557,7 @@ $("send-go").addEventListener("click", exclusive(async () => {
   talk.say(said, "is-ok");
   lastDelivery = said;
   placeTalk("send");
-  bring(talk.element);
+  bringTalk(talk);
 }, (error) => setText($("send-out"), "Stopped. " + describe(error), "is-bad")));
 
 $("send-new").addEventListener("click", () => {
@@ -2647,7 +2654,7 @@ async function watchContact(state) {
             if (!shown(contactBox.element)) selectTab(contactBox.element.parentElement.dataset.contact === "qr" ? "qrcast" : "earshot");
             if (!shown(contactBox.element)) selectRole("listen");
             contactBox.jump();
-            bring(contactBox.element);
+            bringTalk(contactBox);
           } });
       }
     }
@@ -2975,7 +2982,7 @@ function reviewPoke(link) {
   showPokeForm();
 }
 
-initDesk({ reviewPoke, scannedCode, client: tabClient, exclusive, describe, setText, talkBox, arrive, bring, near, keep, reviewCard, closeReview, go, nameOf: short });
+initDesk({ reviewPoke, scannedCode, client: tabClient, exclusive, describe, setText, talkBox, arrive, bring, bringTalk, near, keep, reviewCard, closeReview, go, nameOf: short });
 
 // ------------------------------------------------------------------ the start --
 //
@@ -3344,7 +3351,7 @@ for (const [id, tab] of [["mode-auto", "start"], ["mode-custom", "another-device
   $(id).addEventListener("click", () => {
     if ($(id).getAttribute("aria-pressed") === "true") return;
     selectTab(tab);
-    if (shown(talk.element) && writable(peer)) bring(talk.element);
+    if (shown(talk.element) && writable(peer)) bringTalk(talk);
     else $("try-switch").scrollIntoView({ block: "start", behavior: "instant" });
     catchUp();
   });
