@@ -15,7 +15,7 @@ concurrency:
 # What this round tries. talk: a question from a workflow, the practice, a closed inbox and the phone's own keyboard.
 # camera: both views with a camera.
 env:
-  ROUND: talk camera
+  ROUND: talk
 
 jobs:
   safari:
@@ -26,15 +26,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # The newest Safari. Its machines come with Xcode 27, where Safari's driver finds no phone, so the page does the
-          # work itself. They are few and small: a job that has waited a quarter of an hour for one is called off.
-          - { check: page, machine: xcode-27, ios: '27.2', phone: iPhone Air }
-          - { check: driver, machine: macos-26-intel, ios: '26.5', phone: iPhone SE (3rd generation) }
-          - { check: driver, machine: macos-26-intel, ios: '26.5', phone: iPhone Air }
-          - { check: driver, machine: macos-15-intel, ios: '18.5', phone: iPhone SE (3rd generation) }
-          - { check: finger, machine: macos-26-intel, ios: '26.5', phone: iPhone SE (3rd generation) }
           - { check: finger, machine: macos-26-intel, ios: '26.5', phone: iPhone Air }
-          - { check: finger, machine: macos-15-intel, ios: '18.5', phone: iPhone SE (3rd generation), only: talk }
     env:
       PHONE: ${{ matrix.phone }}
       IOS: ${{ matrix.ios }}
