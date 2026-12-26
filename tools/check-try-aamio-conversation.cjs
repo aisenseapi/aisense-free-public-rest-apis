@@ -218,6 +218,28 @@ async function device(browser, aamio, screen, hash) {
     Object.defineProperty(document, 'visibilityState', { get: () => (hidden ? 'hidden' : 'visible') });
     Object.defineProperty(document, 'hidden', { get: () => hidden });
     window.putAway = (value) => { hidden = value; document.dispatchEvent(new Event('visibilitychange')); };
+    // Safari works out what matchMedia() says only after the page has heard of its new size and of how it was moved. Until
+    // then the answer is the one from before. A keyboard of Safari's makes it so here.
+    const ask = window.matchMedia.bind(window);
+    const { get } = Object.getOwnPropertyDescriptor(MediaQueryList.prototype, 'matches');
+    const told = new Map();
+    let late = false;
+    const tell = () => {
+      for (const list of told.keys()) told.set(list, get.call(list));
+      if (late) requestAnimationFrame(tell);
+    };
+    window.answerLate = (yes) => {
+      if (yes && !late) requestAnimationFrame(tell);
+      late = yes;
+    };
+    window.matchMedia = (query) => {
+      const list = ask(query);
+      const now = () => told.set(list, get.call(list));
+      now();
+      list.addEventListener('change', now, true);
+      return list;
+    };
+    Object.defineProperty(MediaQueryList.prototype, 'matches', { configurable: true, get() { return late && told.has(this) ? told.get(this) : get.call(this); } });
   });
   await page.route('**/*', (route) => aamio.route(route).catch(() => route.abort().catch(() => {})));
   await page.goto(origin + '/try-aamio' + hash);
@@ -262,6 +284,7 @@ async function says(page, words, { box = '#talk', key = false } = {}) {
 // for right after each other. Once the page has been scrolled, Safari 27 leaves out the bar above the keys, so less can be
 // seen than it says. The field can stand half above what is seen. behind is how far under the edge it is left.
 const keyboard = ([high, up, own, over, left, name = '#talk-text', behind = -12, out = false]) => {
+  answerLate(own);
   const height = innerHeight - high;
   const above = window.above = { top: own ? 0 : up, bottom: height + (own ? 0 : up) - left, says: height + (own ? 0 : up), fixed: own ? up : 0 };
   const supports = window.supports ||= CSS.supports.bind(CSS);
@@ -2482,8 +2505,10 @@ const scenarios = {
       await reads(b, 'Hello');
       await b.fill('#talk-text', 'Keep this draft');
       await keyboardUp(b, 250, keys);
-      // Too low or too high, and Safari may be busy for longer than a moment.
-      for (const [side, how] of [[true, {}], [false, {}], [true, { behind: 40 }], [false, { behind: -400 }], [true, { behind: 290, busy: 1300 }], [false, { busy: 1300 }]]) {
+      // Too low or too high, and Safari may be busy for longer than a moment. An iPhone Air left the field with its upper 10
+      // pixels out of sight, and upright again at the top, without the words above it.
+      for (const [side, how] of [[true, {}], [false, {}], [true, { behind: 40 }], [false, { behind: -400 }], [true, { behind: 290, busy: 1300 }], [false, { busy: 1300 }],
+        [true, { behind: -58 }], [false, { behind: -338 }]]) {
         await turn(side, how);
         await aboveKeyboard(b, side ? ['#talk-write'] : both, `${what}, turned ${JSON.stringify([side, how])}`);
         await wasLost(b, `${what}, turned`);
@@ -2553,6 +2578,17 @@ const scenarios = {
         await b.evaluate(() => document.activeElement.blur());
         await keyboardGone(b);
       }
+      // A window on a computer that is made tall and wide again has no keyboard over it. The field is in sight all the while,
+      // and the page is not moved.
+      await a.click('#talk-text');
+      await inView(a, ['#talk-text']);
+      await a.evaluate(() => { window.asked = 0; const real = window.scrollTo; window.scrollTo = (...where) => { asked++; real.apply(window, where); }; });
+      for (const screen of ['tall', 'computer']) {
+        await a.setViewportSize({ width: SCREENS[screen][0], height: SCREENS[screen][1] });
+        await pause(700);
+        await inView(a, ['#talk-text']);
+      }
+      assert.equal(await a.evaluate(() => window.asked), 0, `${what}: a window on a computer is left alone`);
       return [a, b];
     };
     return (await Promise.all([one({ lifted: 150 }), one({ lifted: 150, safari: false })])).flat();
