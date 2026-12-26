@@ -2,7 +2,7 @@
 // choices. Once two people have each other's address, they go on in the tab's conversation, right where they met.
 import { hashPrefix, setWorkSolver, BOARD_POST_MARGIN } from "aamio";
 import { usableKey } from "./try-aamio-earshot.js?v=20261225a";
-import { wordsOf, CONTACT_TITLE } from "./try-aamio-talk.js?v=20261226b";
+import { wordsOf, CONTACT_TITLE } from "./try-aamio-talk.js?v=20261226c";
 
 const link = /^https:\/\/poke\.aamio\.at\/([0-9a-f]{8})#key=([A-Za-z0-9_-]{43})$/;
 const WATCH_SECONDS = 600;
