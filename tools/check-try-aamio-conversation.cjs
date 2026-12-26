@@ -281,10 +281,14 @@ const keyboardUp = (page, taken, { lifted = 0, safari = true, half = false, bar 
   const box = field.getBoundingClientRect();
   by.call(window, { top: over ? box.top + box.height / 2 - above.top : box.bottom + 12 - above.bottom, behavior: 'instant' });
 }, [taken, lifted, safari, half, bar]);
-const aboveKeyboard = (page, selectors, what) => page.waitForFunction((ids) => ids.every((id) => {
-  const box = [...document.querySelectorAll(id)].at(-1)?.getBoundingClientRect();
-  return box?.height && box.top >= above.top - 1 && box.bottom <= above.bottom + 1;
-}), selectors, { timeout: 2500 }).catch(async () => {
+// The site's header covers the top of what is seen there. Words with no room below it show their end.
+const aboveKeyboard = (page, selectors, what) => page.waitForFunction((ids) => {
+  const boxes = ids.map((id) => [...document.querySelectorAll(id)].at(-1)?.getBoundingClientRect());
+  if (!boxes.every((box) => box?.height)) return false;
+  const under = Math.max(above.top, document.querySelector('.site-header').getBoundingClientRect().bottom);
+  const tall = boxes.at(-1).bottom - boxes[0].top > above.bottom - 12 - under;
+  return boxes.every((box) => (tall ? box.bottom > under + 20 : box.top >= under - 1) && box.bottom <= above.bottom + 1);
+}, selectors, { timeout: 2500 }).catch(async () => {
   throw new Error(`${what}: ${selectors} not above the keyboard: ${await page.evaluate((ids) => JSON.stringify([above, ...ids.map((id) => [...document.querySelectorAll(id)].at(-1)?.getBoundingClientRect())]), selectors)}`);
 });
 
@@ -1868,7 +1872,7 @@ const scenarios = {
       await reads(b, 'Hello');
       await b.click('#talk-text');
       await b.fill('#talk-text', 'Keep this draft');
-      if (keys) await keyboardUp(b, 250, keys);
+      if (keys) await keyboardUp(b, keys.high || 250, keys);
       const byHand = async (by) => {
         if (keys) await b.evaluate((far) => { dispatchEvent(new Event('touchmove')); scrollTo({ top: scrollY + far, behavior: 'instant' }); }, by);
         else if (pages && by < -100) for (let left = pages; left; left--) await b.keyboard.press('PageUp', { delay: 200 });
@@ -1928,7 +1932,7 @@ const scenarios = {
       // or the words about what stopped it.
       const sends = async (words, by, last) => {
         await b.fill('#talk-text', words);
-        if (keys) await keyboardUp(b, 250, keys);
+        if (keys) await keyboardUp(b, keys.high || 250, keys);
         await goAway(by);
         await b.keyboard.press('Enter');
         await b.waitForFunction(() => !document.querySelector('#talk-send').disabled);
@@ -1944,7 +1948,7 @@ const scenarios = {
       await sends('Stopped from further down', down, '#talk-out');
       return [a, b];
     };
-    return (await Promise.all([one('small', { lifted: 150 }), one('small', { lifted: 0 }), one('phone', { lifted: 150, safari: false }), one('computer', null), one('computer', null, 3)])).flat();
+    return (await Promise.all([one('small', { lifted: 150 }), one('small', { lifted: 0, high: 281 }), one('phone', { lifted: 150, safari: false }), one('computer', null), one('computer', null, 3)])).flat();
   },
 
   // Someone opens a new inbox while others still have the address of the old one. aamio.at answers a message there like
