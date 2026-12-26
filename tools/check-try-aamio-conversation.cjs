@@ -282,6 +282,15 @@ const keyboardUp = (page, taken, { lifted = 0, safari = true, half = false, bar 
   const box = field.getBoundingClientRect();
   by.call(window, { top: over ? box.top + box.height / 2 - above.top : box.bottom + 12 - above.bottom, behavior: 'instant' });
 }, [taken, lifted, safari, half, bar]);
+// Safari drops wishes to scroll while it fits the page to its own bars or to the keyboard, and says nothing.
+const lose = (page, time) => page.evaluate((ms) => {
+  const real = window.scrollTo;
+  window.lost = 0;
+  window.scrollTo = () => { window.lost++; };
+  setTimeout(() => { window.scrollTo = real; }, ms);
+}, time);
+const wasLost = async (page, what) => assert.ok(await page.evaluate(() => window.lost) > 0, `${what}: a wish was dropped`);
+
 // A press on a button takes it away a moment later.
 const keyboardGone = (page) => page.evaluate(() => {
   Object.defineProperty(window, 'visualViewport', { configurable: true, value: whole });
@@ -1950,17 +1959,30 @@ const scenarios = {
       assert.equal(await b.inputValue('#talk-text'), 'Keep this draft');
       // Whoever sends from further up or down with the keyboard's own key is back at the field, and sees the line that went out,
       // or the words about what stopped it.
-      const sends = async (words, by, last) => {
+      const sends = async (words, by, last, lost = 0) => {
         await b.fill('#talk-text', words);
         if (keys) await keyboardUp(b, keys.high || 250, keys);
         await goAway(by);
+        if (lost) await lose(b, lost);
         await b.keyboard.press('Enter');
         await b.waitForFunction(() => !document.querySelector('#talk-send').disabled);
         assert.match(await b.locator(last).last().textContent(), last === '#talk-out' ? /^Stopped\. Their inbox is closed/ : new RegExp(words));
         await (keys ? aboveKeyboard(b, [last, '#talk-write'], `${what}, ${words}`) : inView(b, [last, '#talk-write']));
+        if (!lost) return;
+        await wasLost(b, words);
+        // Whoever puts the keyboard away right after stays where they are.
+        const at = await b.evaluate(() => scrollY);
+        await keyboardGone(b);
+        await pause(900);
+        assert.ok(Math.abs(await b.evaluate(() => scrollY) - at) < 3, `${what}: the page stays when the keyboard goes`);
       };
       await sends('Sent from further up', up, '#talk-log > :last-child');
       await sends('Sent from further down', down, '#talk-log > :last-child');
+      if (keys) {
+        await b.emulateMedia({ reducedMotion: 'no-preference' });
+        await sends('Sent while Safari was busy', up, '#talk-log > :last-child', 700);
+        await b.emulateMedia({ reducedMotion: 'reduce' });
+      }
       const w = await a.textContent('#recv-w');
       aamio.inboxes.delete(w);
       aamio.sweep(w);
@@ -2069,14 +2091,9 @@ const scenarios = {
     for (const how of lifts) {
       await refused(b, aamio, 'Second', [250, how]);
       // Safari drops the first wishes to scroll. The field has the focus all the time.
-      await b.evaluate(() => {
-        const real = window.scrollTo;
-        window.lost = 0;
-        window.scrollTo = () => { window.lost++; };
-        setTimeout(() => { window.scrollTo = real; }, 900);
-      });
+      await lose(b, 900);
       await refused(b, aamio, 'Second', [250, how]);
-      assert.ok(await b.evaluate(() => window.lost) > 0, 'a wish was dropped');
+      await wasLost(b, 'the inbox is closed');
       // The emoji open right above their button, also where what stays put on the screen is counted from another top.
       await keyboardUp(late, 250, how);
       await late.evaluate((other) => { document.body.style.transform = other ? 'translateY(0)' : ''; }, how.safari !== false);
@@ -2624,23 +2641,16 @@ const scenarios = {
       scrollBy(0, place().bottom + 20 - innerHeight);
       return [place().x + place().width / 2, place().y + place().height / 2];
     }, button));
-    const lose = (time) => page.evaluate((ms) => {
-      const real = window.scrollTo;
-      window.lost = 0;
-      window.scrollTo = () => { window.lost++; };
-      setTimeout(() => { window.scrollTo = real; }, ms);
-    }, time);
-    const wasLost = async (what) => assert.ok(await page.evaluate(() => window.lost) > 0, `${what}: a wish was dropped`);
     for (const [view, start, words, stop, parts] of [
       ['#mode-custom', '#qr-camera', '#qr-out', '#qr-cancel', ['#qr-view .try-camera-picture', '#qr-zoom', '#qr-cancel', '#qr-out']],
       ['#mode-auto', '#start-scan', '#start-out', '#start-camera-stop', ['#start-camera .try-camera-picture', '#start-camera-stop', '#start-out']],
     ]) {
       if (view === '#mode-auto') await page.click(view);
       const on = async (time) => {
-        await lose(time);
+        await lose(page, time);
         await press(start);
         await page.waitForFunction((id) => /^(Aim at one|Keep the card)/.test(document.querySelector(id).textContent), words);
-        await wasLost(view);
+        await wasLost(page, view);
       };
       const off = async () => { await page.click(stop); await cameraIsOff(page); };
       for (const [reducedMotion, bars] of [['reduce', 40], ['no-preference', -40]]) {
@@ -2667,11 +2677,11 @@ const scenarios = {
       }
     }
     // The contact card with its code and key.
-    await lose(1200);
+    await lose(page, 1200);
     await press('#start-show');
     await page.waitForSelector('#start-card:visible');
     await inView(page, ['#start-qr', '#start-key']);
-    await wasLost('the card');
+    await wasLost(page, 'the card');
     return [page];
   },
 

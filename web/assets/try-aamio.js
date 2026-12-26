@@ -200,13 +200,13 @@ function keep(element, close) {
 // little. That ends when someone moves the page, presses something, writes, or goes to a field.
 let again = 0;
 let sought = null;
-function seek(way, stood = scrollY, tries = 20) {
+function seek(way, still = calm.matches, stood = scrollY, tries = 20) {
   clearTimeout(again);
-  sought = keyboard() ? { way, until: performance.now() + 5000 } : null;
+  sought = keyboard() ? { way, still, until: performance.now() + 5000 } : null;
   const by = way();
-  move(by);
+  move(by, still);
   if (Math.abs(by) < 2 || !tries) return;
-  again = setTimeout(() => { if (Math.abs(scrollY - stood) < 120) seek(way, stood, tries - 1); }, 500);
+  again = setTimeout(() => { if (Math.abs(scrollY - stood) < 120) seek(way, still, stood, tries - 1); }, 500);
 }
 const settled = () => {
   clearTimeout(again);
@@ -217,7 +217,7 @@ for (const what of ["pointerdown", "input", "focusin"]) {
 }
 // A press on a button takes the keyboard away a moment later. There is room for more then, and the site's header comes down
 // where it had been lifted out, so the way that was measured above the keys is measured once more.
-window.visualViewport?.addEventListener("resize", () => { if (sought && performance.now() < sought.until) seek(sought.way); });
+window.visualViewport?.addEventListener("resize", () => { if (sought && performance.now() < sought.until) seek(sought.way, sought.still); });
 
 // Moves the page just far enough for the element to be read, down to the last one when two belong together. Where there is
 // no room for all of it, as above a phone's keyboard, the parts of it that have to be read are what counts. It stands above
@@ -285,8 +285,11 @@ addEventListener("focusin", stray);
 addEventListener("submit", ({ target: form }) => {
   if (writing()?.form !== form || near(form)) return;
   strayed = false;
-  const { bottom, bar } = readable();
-  move(form.getBoundingClientRect().bottom + 12 + bar - bottom, true);
+  seek(() => {
+    if (inSight(form)) return 0;
+    const { bottom, bar } = readable();
+    return form.getBoundingClientRect().bottom + 12 + bar - bottom;
+  }, true);
 }, true);
 
 function dismiss(kind) {
