@@ -1,7 +1,7 @@
 // A separate composer keeps the ordinary draft and attachments intact.
 // Every control frame travels between the same two private contacts.
 import { FORMAT, validWords, ask, answer, readQuestion, readAnswer } from "./try-aamio-decision.js?v=20261226a";
-import { beside, failure, mark, t, timeLeft, together } from "./try-aamio-words.js?v=20261228c";
+import { beside, failure, mark, t, timeLeft, together } from "./try-aamio-words.js?v=20261228d";
 
 // This offset is for this exchange only. A peer cannot provide it, and the duration is still bounded.
 const offset = (own) => own?.inbox.clockOffset ?? 0;

@@ -71,7 +71,7 @@ export default {
   "What the workflow gets": "O que o fluxo recebe",
   "In real use the question comes sealed to your key. Your answer is signed and sealed too, and the workflow checks the signature before it goes on.": "No uso real, a pergunta chega criptografada para a sua chave. Sua resposta também é assinada e criptografada, e o fluxo confere a assinatura antes de seguir.",
   "Ask me again": "Pergunte de novo",
-  "<1>Get the n8n example<2/></1>. For regular use, <3>install aamio in Chrome or on your computer<4/></3>.": "<1>Pegue o exemplo do n8n<2/></1>. Para o uso diário, <3>instale o aamio no Chrome ou no seu computador<4/></3>.",
+  "<1>Get the n8n example<2/></1>. For regular use, <3>install aamio in Chrome, in Firefox or on your computer<4/></3>.": "<1>Pegue o exemplo do n8n<2/></1>. Para o uso diário, <3>instale o aamio no Chrome, no Firefox ou no seu computador<4/></3>.",
   "(opens in a new tab)": "(abre em uma nova aba)",
   "Not a messaging app": "Não é um app de mensagens",
   "Try aamio runs in this tab without an account or profile. When your inbox expires, it stops receiving messages. You can still see the earlier ones in this tab. Closing or reloading the tab clears its messages and drafts, unless you choose Keep on this device under them.": "O Try aamio roda nesta aba sem conta nem perfil. Quando sua caixa de entrada expira, ela para de receber mensagens. As anteriores continuam visíveis nesta aba. Fechar ou recarregar a aba apaga as mensagens e os rascunhos dela, a menos que você escolha “Manter neste dispositivo” abaixo deles.",

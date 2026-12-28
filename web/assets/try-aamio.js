@@ -35,17 +35,17 @@ import {
 import * as aamioFiles from "./try-aamio-files.js?v=20261225a";
 import { makeCard, readCard, usableCard, usableKey, decodedBytes, decodedText, makeDevicePacket, readDevicePacket, meterValue, toneState, randomScopeKey, wavFromChunks, checkCard, proofBand, pokeFields,
   firstAnswer, PROOF_PREFIX, CARD_SLACK_SECONDS, CONTACT_TEXT, CONTACT_SECONDS, CONTACT_FRAGMENT, contactFragment, readContactFragment } from "./try-aamio-earshot.js?v=20261225a";
-import { makeTalk, seen, partyOf, sameParty, nextPeer, draftId, wordsOf, HEARD_TITLE } from "./try-aamio-talk.js?v=20261228c";
-import { makePeople } from "./try-aamio-people.js?v=20261228c";
-import { makeAttachments } from "./try-aamio-attachments.js?v=20261228c";
-import { mountEmoji } from "./try-aamio-emoji.js?v=20261228c";
-import { makeDecisions } from "./try-aamio-decision-ui.js?v=20261228c";
-import { questionOf, mountQuestion } from "./try-aamio-question.js?v=20261228c";
+import { makeTalk, seen, partyOf, sameParty, nextPeer, draftId, wordsOf, HEARD_TITLE } from "./try-aamio-talk.js?v=20261228d";
+import { makePeople } from "./try-aamio-people.js?v=20261228d";
+import { makeAttachments } from "./try-aamio-attachments.js?v=20261228d";
+import { mountEmoji } from "./try-aamio-emoji.js?v=20261228d";
+import { makeDecisions } from "./try-aamio-decision-ui.js?v=20261228d";
+import { questionOf, mountQuestion } from "./try-aamio-question.js?v=20261228d";
 import { openCamera } from "./try-aamio-camera.js?v=20261223b";
-import { initDesk, draw as drawCode } from "./try-aamio-desk.js?v=20261228c";
-import { mountPoke, parsePartner } from "./try-aamio-poke.js?v=20261228c";
-import { unlock, mountKeep } from "./try-aamio-keep.js?v=20261228c";
-import { again as sayAgain, beside, english, failure, follow, mark, region, said as remember, spoken, t, timeLeft, together } from "./try-aamio-words.js?v=20261228c";
+import { initDesk, draw as drawCode } from "./try-aamio-desk.js?v=20261228d";
+import { mountPoke, parsePartner } from "./try-aamio-poke.js?v=20261228d";
+import { unlock, mountKeep } from "./try-aamio-keep.js?v=20261228d";
+import { again as sayAgain, beside, english, failure, follow, mark, region, said as remember, spoken, t, timeLeft, together } from "./try-aamio-words.js?v=20261228d";
 
 window.__tryAamioLoaded = true;
 

@@ -71,7 +71,7 @@ export default {
   "What the workflow gets": "Dette får arbeidsflyten",
   "In real use the question comes sealed to your key. Your answer is signed and sealed too, and the workflow checks the signature before it goes on.": "I virkelig bruk kommer spørsmålet kryptert til nøkkelen din. Svaret ditt blir også signert og kryptert, og arbeidsflyten sjekker signaturen før den går videre.",
   "Ask me again": "Spør meg igjen",
-  "<1>Get the n8n example<2/></1>. For regular use, <3>install aamio in Chrome or on your computer<4/></3>.": "<1>Hent n8n-eksempelet<2/></1>. Til vanlig bruk kan du <3>installere aamio i Chrome eller på datamaskinen<4/></3>.",
+  "<1>Get the n8n example<2/></1>. For regular use, <3>install aamio in Chrome, in Firefox or on your computer<4/></3>.": "<1>Hent n8n-eksempelet<2/></1>. Til vanlig bruk kan du <3>installere aamio i Chrome, i Firefox eller på datamaskinen<4/></3>.",
   "(opens in a new tab)": "(åpnes i en ny fane)",
   "Not a messaging app": "Ikke en meldingsapp",
   "Try aamio runs in this tab without an account or profile. When your inbox expires, it stops receiving messages. You can still see the earlier ones in this tab. Closing or reloading the tab clears its messages and drafts, unless you choose Keep on this device under them.": "Try aamio kjører i denne fanen uten konto eller profil. Når innboksen din utløper, tar den ikke imot flere meldinger. De tidligere kan du fortsatt se i denne fanen. Lukker du fanen eller laster den på nytt, forsvinner meldingene og utkastene, med mindre du velger «Behold på denne enheten» under dem.",

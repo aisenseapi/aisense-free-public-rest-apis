@@ -4,7 +4,7 @@
 // tab's inbox, first contact on a signed card and each request at a Live desk. What arrives comes from whoever holds
 // the address, so all of it is set as text.
 
-import { again, english, follow, mark, ours, region, t as translate, together } from "./try-aamio-words.js?v=20261228c";
+import { again, english, follow, mark, ours, region, t as translate, together } from "./try-aamio-words.js?v=20261228d";
 
 const ADDRESS = /^[a-z2-7]{20}$/;
 const MOST_LINES = 200;

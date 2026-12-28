@@ -80,7 +80,7 @@
     }
     var usual = (navigator.languages || [navigator.language]).map(known).filter(Boolean)[0] || "en", chosen = "";
     try { chosen = known(localStorage.getItem("try-aamio-language")); } catch (error) { /* This browser keeps nothing for the page. */ }
-    window.tryWords = { usual: usual, language: chosen || usual, list: function (name) { return import("/assets/try-aamio-words-" + name + ".js?v=20261228c"); } };
+    window.tryWords = { usual: usual, language: chosen || usual, list: function (name) { return import("/assets/try-aamio-words-" + name + ".js?v=20261228d"); } };
     if (window.tryWords.language === "en") return;
     document.documentElement.classList.add("is-translating");
     window.tryWords.list(window.tryWords.language).catch(function () {});
@@ -813,7 +813,7 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
       <p id="practice-next" role="status"></p>
       <p class="try-hint">In real use the question comes sealed to your key. Your answer is signed and sealed too, and the workflow checks the signature before it goes on.</p>
       <div class="try-controls"><button type="button" class="try-small-button" id="practice-again">Ask me again</button></div>
-      <p class="try-hint"><a href="/four-tripods-short" target="_blank" rel="noopener">Get the n8n example<span class="visually-hidden"> (opens in a new tab)</span></a>. For regular use, <a href="https://aamio.at/install" target="_blank" rel="noopener">install aamio in Chrome or on your computer<span class="visually-hidden"> (opens in a new tab)</span></a>.</p>
+      <p class="try-hint"><a href="/four-tripods-short" target="_blank" rel="noopener">Get the n8n example<span class="visually-hidden"> (opens in a new tab)</span></a>. For regular use, <a href="https://aamio.at/install" target="_blank" rel="noopener">install aamio in Chrome, in Firefox or on your computer<span class="visually-hidden"> (opens in a new tab)</span></a>.</p>
     </div>
   </div>
   <p class="try-note" id="start-out" role="status"></p>
@@ -1342,8 +1342,8 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
 <div class="try-notices" id="try-notices" aria-live="polite" data-words></div>
 <footer class="site-footer"><div class="inner"><nav aria-label="Footer"><ul><li><a href="/free-public-apis">Free public REST APIs</a></li><li><a href="/free-public-mcp-server">Free MCP server</a></li><li><a href="/custom-apis">Custom APIs</a></li><li><a href="/ai-sense-posts">Posts</a></li><li><a href="/about">About</a></li><li><a href="/contact-us">Contact us</a></li><li><a href="/terms">Terms of Service</a></li><li><a href="/privacy">Privacy</a></li></ul></nav><address><strong>AI SENSE AS</strong><br>Postboks 1202 Vika<br>0110 Oslo<br>Norway</address><p>Free public tools and custom technology. Copyright 2026 AI SENSE AS</p></div></footer>
 
-<script type="module" src="/assets/try-aamio-words.js?v=20261228c"></script>
-<script type="module" src="/assets/try-aamio.js?v=20261228c"></script>
+<script type="module" src="/assets/try-aamio-words.js?v=20261228d"></script>
+<script type="module" src="/assets/try-aamio.js?v=20261228d"></script>
 <script>
   // If the module never ran, say so instead of leaving "Loading" on screen.
   setTimeout(function () {

@@ -9,7 +9,7 @@
 // Six digits stop someone who borrows the device. Someone who copies the browser's files can try every code somewhere else,
 // in hours. The page says so, and Custom takes a long password against it.
 
-import { failure, mark, t, together } from "./try-aamio-words.js?v=20261228c";
+import { failure, mark, t, together } from "./try-aamio-words.js?v=20261228d";
 
 const NAME = "try-aamio";
 const MARK = "try-aamio-kept"; // which kind of secret opens it. The page reads this before its scripts have loaded.

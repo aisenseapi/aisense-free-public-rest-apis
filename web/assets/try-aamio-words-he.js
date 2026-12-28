@@ -71,7 +71,7 @@ export default {
   "What the workflow gets": "מה תהליך העבודה מקבל",
   "In real use the question comes sealed to your key. Your answer is signed and sealed too, and the workflow checks the signature before it goes on.": "בשימוש אמיתי השאלה מגיעה מוצפנת למפתח שלכם. גם התשובה שלכם נחתמת ומוצפנת, ותהליך העבודה בודק את החתימה לפני שהוא ממשיך.",
   "Ask me again": "שאלו אותי שוב",
-  "<1>Get the n8n example<2/></1>. For regular use, <3>install aamio in Chrome or on your computer<4/></3>.": "<1>קבלו את הדוגמה ל-n8n<2/></1>. לשימוש קבוע, <3>התקינו את aamio ב-Chrome או במחשב<4/></3>.",
+  "<1>Get the n8n example<2/></1>. For regular use, <3>install aamio in Chrome, in Firefox or on your computer<4/></3>.": "<1>קבלו את הדוגמה ל-n8n<2/></1>. לשימוש קבוע, <3>התקינו את aamio ב-Chrome, ב-Firefox או במחשב<4/></3>.",
   "(opens in a new tab)": "(נפתח בלשונית חדשה)",
   "Not a messaging app": "זו לא אפליקציית הודעות",
   "Try aamio runs in this tab without an account or profile. When your inbox expires, it stops receiving messages. You can still see the earlier ones in this tab. Closing or reloading the tab clears its messages and drafts, unless you choose Keep on this device under them.": "Try aamio פועל בלשונית הזו בלי חשבון ובלי פרופיל. כשתוקף תיבת ההודעות פג, היא מפסיקה לקבל הודעות. את ההודעות הקודמות עדיין אפשר לראות בלשונית הזו. סגירה או טעינה מחדש של הלשונית מוחקת את ההודעות והטיוטות שבה, אלא אם בוחרים מתחתיהן ב\"שמירה במכשיר הזה\".",
