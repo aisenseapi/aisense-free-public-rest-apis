@@ -9,7 +9,7 @@
 // Six digits stop someone who borrows the device. Someone who copies the browser's files can try every code somewhere else,
 // in hours. The page says so, and Custom takes a long password against it.
 
-import { failure, mark, t, together } from "./try-aamio-words.js?v=20261228b";
+import { failure, mark, t, together } from "./try-aamio-words.js?v=20261228c";
 
 const NAME = "try-aamio";
 const MARK = "try-aamio-kept"; // which kind of secret opens it. The page reads this before its scripts have loaded.
@@ -20,7 +20,7 @@ const AWAY_MS = 5 * 60_000;
 const SAVE_MS = 150;
 const LONG = 10;
 
-const GUESSED = mark("Six wrong tries. What was kept on this device has been deleted, and you start with a new key.");
+const GUESSED = mark("Six wrong tries. Your saved key, contacts, messages and drafts have been deleted from this browser, and you start with a new key.");
 const UNUSED = mark("What you kept on this device was deleted after seven days without a visit. You start with a new key.");
 const GONE = mark("What you kept on this device is no longer in this browser. You start with a new key.");
 const UNREADABLE = mark("This browser could not reach what is kept here. Reload the page to try again.");
@@ -126,6 +126,14 @@ async function attempt(secret) {
 // The codes anyone would try first: the same one, two or three digits over again, and a row up or down.
 export const easy = (code) => /^(\d{1,3})\1+$/.test(code) || "01234567890".includes(code) || "09876543210".includes(code);
 
+// A Hindi or an Arabic keyboard can write digits of its own. In every script the ten of them stand in a row, from its zero.
+const DIGIT = /\p{Nd}/u;
+function plainDigit(digit) {
+  let n = 0;
+  while (DIGIT.test(String.fromCodePoint(digit.codePointAt(0) - n - 1))) n += 1;
+  return n % 10;
+}
+
 // Six digits that are sent at the sixth, or a password and its button. The form has both, and shows one.
 function secretField(form, send) {
   const code = form.querySelector(".try-code input");
@@ -135,7 +143,7 @@ function secretField(form, send) {
 
   function draw() {
     // A Japanese keyboard can write digits of full width.
-    const digits = code.value.normalize("NFKC").replace(/\D/g, "").slice(0, places.length);
+    const digits = code.value.normalize("NFKC").replace(/\p{Nd}/gu, plainDigit).replace(/\D/g, "").slice(0, places.length);
     if (code.value !== digits) code.value = digits;
     places.forEach((place, i) => { place.className = i < digits.length ? "is-set" : i === digits.length ? "is-next" : ""; });
     return digits;
@@ -192,8 +200,8 @@ export async function unlock({ setText, setWaiting }) {
   const sure = $("lock-confirm");
   const warn = (tries, wrong = "") => {
     const n = MOST_TRIES - tries;
-    setText(out, together(wrong, n === 1 ? t("One try left before everything kept here is deleted.")
-      : t("{n} tries left before everything kept here is deleted.", { n })), "is-bad");
+    setText(out, together(wrong, n === 1 ? t("One try left. If it is wrong, your key, contacts, messages and drafts are deleted from this browser.")
+      : t("{n} tries left. If they are all wrong, your key, contacts, messages and drafts are deleted from this browser.", { n })), "is-bad");
   };
   const ready = (result) => {
     form.reset();
@@ -293,7 +301,7 @@ export function mountKeep({ talk, aside = false, snapshot, worth, custom, idle, 
   function refresh() {
     const words = !key ? together(t("Closing or reloading this tab clears your messages and drafts."), aside && t("Reload to open what is kept on this device."))
       : t(failed ? mark("The latest changes could not be saved on this device. Closing this tab clears them.")
-        : kind === "password" ? mark("Kept on this device. Your password opens it.") : mark("Kept on this device. Your code opens it."));
+        : kind === "password" ? mark("Saved in this browser. Next time, your password unlocks it.") : mark("Saved in this browser. Next time, your code unlocks it."));
     if (line.textContent !== words) setText(line, words, key && failed ? "is-bad" : "");
     part("open").hidden = Boolean(key) || !can || !worth() || !form.hidden;
     part("lock").hidden = part("reset").hidden = !key;
@@ -433,7 +441,7 @@ export function mountKeep({ talk, aside = false, snapshot, worth, custom, idle, 
     }
     if (secret !== first) {
       step();
-      setText(out, t("The two were different. Choose again."), "is-bad");
+      setText(out, t("You typed something different the second time. Choose again."), "is-bad");
       return;
     }
     setWaiting(out, t("Locking it on this device..."));
@@ -461,7 +469,7 @@ export function mountKeep({ talk, aside = false, snapshot, worth, custom, idle, 
       await record((kept) => (kept?.owner === me ? null : kept));
       throw error;
     }
-    if (found.owner !== me) throw failure("Another tab has kept something on this device already. Reload this page to open it.");
+    if (found.owner !== me) throw failure("Another tab has already saved contacts and messages in this browser. Reload this page to unlock them.");
     // A page that is loaded anew begins at its lock, and not where it was left.
     history.scrollRestoration = "manual";
     key = lock;

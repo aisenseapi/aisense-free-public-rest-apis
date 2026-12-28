@@ -132,11 +132,12 @@ function world() {
       if (req.method() === 'PUT') {
         const allow = headers['x-allow']?.split(',') || [];
         const life = rules.life || Number(headers['x-ttl']);
-        inboxes.set(w, { allow, messages: [], ttl: life });
+        const end = now() + life;
+        inboxes.set(w, { allow, messages: [], ttl: life, end });
         kept.add(w);
         log.push('open');
         await pause(rules.slow);
-        return json({ allow, created_at: now(), expire_at: now() + life }, 201);
+        return json({ allow, created_at: end - life, expire_at: end }, 201);
       }
       if (req.method() === 'DELETE') {
         inboxes.delete(w);
@@ -636,12 +637,14 @@ async function workflow(browser, aamio, link) {
       return { w: inbox.w, code };
     };
     // An agent that writes on its own: with an inbox it has opened, or at an address where it only waits.
-    window.tell = async (text, at) => {
+    window.tell = async (text, at, more) => {
       const inbox = at ? { w: at } : await client.open({ ttl: 600 });
       asked.set(inbox.w, { inbox });
-      await client.send(address, { text, reply_to: inbox.w, from: hashPrefix(client.keys.public) }, { encryptTo: key });
+      await client.send(address, { text, reply_to: inbox.w, from: hashPrefix(client.keys.public), ...more }, { encryptTo: key });
       return inbox.w;
     };
+    // All that has come to one of its inboxes, opened.
+    window.bodies = async (w) => (await client.read(asked.get(w).inbox, { wait: 1 })).messages.map(({ json }) => json);
     window.answers = async (w) => {
       const { inbox, code } = asked.get(w);
       const { messages } = await client.read(inbox, { wait: 1 });
@@ -653,7 +656,8 @@ async function workflow(browser, aamio, link) {
     window.finish = (w) => client.close(asked.get(w).inbox);
   }, new URL(link).hash);
   return { page, ask: (words, sealed = true) => page.evaluate(([text, on]) => window.ask(text, on), [words, sealed]),
-    tell: (text, w) => page.evaluate(([words, at]) => window.tell(words, at), [text, w]),
+    tell: (text, w, more) => page.evaluate(([words, at, other]) => window.tell(words, at, other), [text, w, more]),
+    bodies: (w) => page.evaluate((at) => window.bodies(at), w),
     answers: (w) => page.evaluate((at) => window.answers(at), w), finish: (w) => page.evaluate((at) => window.finish(at), w) };
 }
 const answerButtons = (page) => page.locator('#talk-log .try-question button:visible');
@@ -831,7 +835,7 @@ const scenarios = {
     await looked('listening to the microphone', b);
     await b.click('#start-back');
     await b.click('#start-scan');
-    await b.waitForFunction(() => /Keep the card|Allow the camera/.test(document.getElementById('start-out').textContent));
+    await b.waitForFunction(() => /Keep the card|Allow camera access/.test(document.getElementById('start-out').textContent));
     await looked('the camera', b);
     await b.evaluate((hash) => { location.hash = hash; }, new URL(link).hash.slice(0, 60));
     await b.waitForFunction(() => document.getElementById('start-out').textContent.includes('does not hold'));
@@ -861,7 +865,7 @@ const scenarios = {
     await a.waitForFunction(() => document.getElementById('talk-log').textContent.includes('Signature verified'));
     await looked('an answer', a, b);
     // A file, taken and refused, and a reaction to it.
-    for (const [name, choice, end] of [['first.png', '.try-file-accept', 'Received and checked.'], ['second.png', '.try-file-decline', 'Declined.']]) {
+    for (const [name, choice, end] of [['first.png', '.try-file-accept', 'received and checked'], ['second.png', '.try-file-decline', 'Declined.']]) {
       await b.click('#talk-attach');
       await looked('ways to choose a file', b);
       await b.keyboard.press('Escape');
@@ -2100,7 +2104,7 @@ const scenarios = {
       const [file] = await Promise.all([a.waitForEvent('download'), line.locator('.try-file-download').click()]);
       assert.equal(file.suggestedFilename(), name);
       assert.ok(fs.readFileSync(await file.path()).equals(bytes));
-      await b.locator('.is-mine').filter({ hasText: name }).getByText('Received and checked.').waitFor();
+      await b.locator('.is-mine').filter({ hasText: name }).getByText('received and checked the file').waitFor();
     };
     const photo = Buffer.from(pixel, 'base64');
     await attach(b, { name: 'camera.png', mimeType: 'image/png', buffer: photo }, 'Take photo');
@@ -3159,7 +3163,7 @@ const scenarios = {
     await inView(b, ['#lock-title', '#lock-code', '#lock-reset']);
     await says(a, 'While it was locked');
     await typeCode(b, '482916');
-    await b.waitForSelector('#lock-out.is-bad:text-is("Wrong code. 5 tries left before everything kept here is deleted.")');
+    await b.waitForSelector('#lock-out.is-bad:text-is("Wrong code. 5 tries left. If they are all wrong, your key, contacts, messages and drafts are deleted from this browser.")');
     // A press on the first place, with three digits in: the next one still goes behind them.
     await typeCode(b, CODE.slice(0, 3));
     assert.deepEqual(await b.locator('#lock-form .try-code i').evaluateAll((all) => all.map((place) => place.className)), ['is-set', 'is-set', 'is-set', 'is-next', '', '']);
@@ -3189,7 +3193,7 @@ const scenarios = {
     await keepHere(b);
     const wrong = async (left) => {
       await typeCode(b, '77120' + left);
-      await b.waitForSelector(`#lock-out.is-bad:text-is("Wrong code. ${left === 1 ? 'One try' : left + ' tries'} left before everything kept here is deleted.")`);
+      await b.waitForSelector(`#lock-out.is-bad:text-is("Wrong code. ${left === 1 ? 'One try left. If it is wrong' : left + ' tries left. If they are all wrong'}, your key, contacts, messages and drafts are deleted from this browser.")`);
       assert.equal(await b.inputValue('#lock-code'), '', 'the places are empty again');
     };
     const stopped = async (code) => {
@@ -3203,7 +3207,7 @@ const scenarios = {
     await anew(b);
     await wrong(5);
     await stopped('771204');
-    await b.waitForSelector('#lock-out.is-bad:text-is("4 tries left before everything kept here is deleted.")');
+    await b.waitForSelector('#lock-out.is-bad:text-is("4 tries left. If they are all wrong, your key, contacts, messages and drafts are deleted from this browser.")');
     await wrong(3);
     await wrong(2);
     await wrong(1);
@@ -3229,7 +3233,7 @@ const scenarios = {
     return [a, b];
   },
 
-  // Start over is one question away, on the lock and under the messages. There it closes the inbox as well.
+  // Deleting what is saved is one question away, on the lock and under the messages. There it closes the inbox as well.
   async keptReset(browser) {
     const { aamio, a, b, link } = await twoMet(browser, 'phone');
     const before = await b.textContent('#files-mine');
@@ -3325,7 +3329,7 @@ const scenarios = {
     await c.evaluate(() => localStorage.removeItem('try-aamio-kept'));
     await c.click('#keep-open');
     for (let i = 0; i < 2; i++) await typeCode(c, '590317', '#keep-code');
-    await c.waitForSelector('#keep-out.is-bad:has-text("Another tab has kept something on this device already.")');
+    await c.waitForSelector('#keep-out.is-bad:has-text("Another tab has already saved contacts and messages in this browser.")');
     assert.ok(await c.isHidden('#keep-lock') && await b.isVisible('#keep-lock') && (await stored(c)).mark === 'code');
     await anew(c);
     await typeCode(c);
@@ -3369,7 +3373,7 @@ const scenarios = {
     aamio.inboxes.clear();
     await later(b, 1);
     await typeCode(b);
-    await b.waitForSelector('#talk-log .is-note:last-child:has-text("yours has closed")');
+    await b.waitForSelector('#talk-log .is-note:last-child:has-text("Your inbox has closed.")');
     await inView(b, ['#talk-log > :last-child', '#talk-text']);
     assert.deepEqual([await shownWords(b), await shownPeople(b)], [['First', 'Hello'], mine]);
     assert.match(await b.locator('#talk-log .try-talk-how').first().innerText(), /^\d{1,2} [A-Z][a-z]{2}, \d\d:\d\d · You$/, 'a line from another day says which');
@@ -3411,16 +3415,38 @@ const scenarios = {
     return [a, c];
   },
 
+  // A keyboard can write the digits of its own script. They are the same code, also when they are mixed.
+  async keptDigits(browser) {
+    const { a, b } = await twoMet(browser, 'small');
+    await b.click('#keep-open');
+    await typeCode(b, '४८२९१५', '#keep-code');
+    await b.waitForSelector('#keep-title:text-is("Type the six digits once more")');
+    await typeCode(b, CODE, '#keep-code');
+    await b.waitForSelector('#keep-lock:visible');
+    // Hindi, some of each, Arabic, Persian, Bengali and full width.
+    for (const code of ['४८२९१५', '४8२9१5', '٤٨٢٩١٥', '۴۸۲۹۱۵', '৪৮২৯১৫', '４８２９１５', CODE]) {
+      await anew(b);
+      await typeCode(b, code);
+      await b.waitForSelector('#keep-lock:visible');
+      assert.deepEqual([await shownWords(b), (await stored(b)).tries], [['First', 'Hello'], 0], code);
+    }
+    // A letter is no digit in any script, and an unfinished code is no try.
+    await anew(b);
+    await typeCode(b, 'aक५ب७');
+    assert.deepEqual([await b.inputValue('#lock-code'), (await stored(b)).tries], ['57', 0]);
+    return [a, b];
+  },
+
   // Custom takes a long password as well, and keeps what is there when a new inbox opens.
   async keptPassword(browser) {
     const { aamio, a, b } = await twoMet(browser, 'phone');
     await b.click('#mode-custom');
     await b.click('#keep-open');
     assert.ok(await b.isVisible('#keep-choice') && await b.isHidden('#keep-custom'));
-    assert.match(await b.innerText('#keep-form'), /asks for your code when.*Six wrong codes delete.*a forgotten code\..*has time to guess it/s);
+    assert.match(await b.innerText('#keep-form'), /asks for your code when.*the wrong code six times.*A forgotten code cannot.*can still work it out/s);
     await b.check('#keep-long');
     assert.ok(await b.isHidden('#keep-code') && await b.isVisible('#keep-password'));
-    assert.match(await b.innerText('#keep-form'), /asks for your password when.*Six wrong passwords delete.*a forgotten password\..*The longer the password/s);
+    assert.match(await b.innerText('#keep-form'), /asks for your password when.*the wrong password six times.*A forgotten password cannot.*The longer the password/s);
     assert.doesNotMatch(await b.innerText('#keep-form'), /\bcode/, 'what it says is about the password');
     const [short, secret] = ['nine char', 'four tripods and Tromsø'];
     const type = async (at, text) => {
@@ -3432,7 +3458,7 @@ const scenarios = {
     await type('#keep-password', secret);
     await b.waitForSelector('#keep-title:text-is("Type the password once more")');
     await type('#keep-password', secret);
-    await b.waitForSelector('#keep-line:text-is("Kept on this device. Your password opens it.")');
+    await b.waitForSelector('#keep-line:text-is("Saved in this browser. Next time, your password unlocks it.")');
     await anew(b);
     assert.equal(await b.innerText('#lock-title'), 'Enter your password');
     assert.ok(await b.isHidden('#lock-code'));
@@ -3699,7 +3725,7 @@ const scenarios = {
     assert.ok(await b.isHidden('#try-lock') && await b.isVisible('#talk'), 'nothing is locked away unsaved');
     await full(false);
     await says(b, 'Kept again');
-    await b.waitForSelector('#keep-line:not(.is-bad):has-text("Kept on this device")');
+    await b.waitForSelector('#keep-line:not(.is-bad):has-text("Saved in this browser")');
     await pause(700);
     // What was typed a moment ago is not there yet, so the browser asks. A moment later there is nothing to ask about.
     assert.equal(await asked('Typed at the last moment'), 'beforeunload');
@@ -3882,6 +3908,45 @@ const scenarios = {
     await flow.finish(w);
     await refused(b, second, 'Here it is');
     return [a, b, flow.page];
+  },
+
+  // The time an inbox closes goes with its address, in all that the message box sends. aamio.at forgets an inbox about a
+  // minute after it closed and takes what is written there all the same, so whoever answers has to be told the time.
+  async replyEnds(browser) {
+    const aamio = world();
+    const { a, link } = await cardShown(browser, aamio, 'computer');
+    const flow = await workflow(browser, aamio, link);
+    const w = await flow.tell('Where do I answer?', null, { chat_id: 'k'.repeat(26) });
+    await reads(a, 'Where do I answer?');
+    const came = async (at, count) => {
+      let all = [];
+      for (let i = 0; i < 60 && all.length < count; i++) {
+        all = await flow.bodies(at);
+        await pause(50);
+      }
+      return all.map((body) => [body.reaction?.emoji ?? body.data?.files?.kind ?? body.text, body.reply_to, body.reply_to_expires_at]);
+    };
+    const own = await a.textContent('#recv-w');
+    const { end } = aamio.inboxes.get(own);
+    await says(a, 'Here');
+    await a.locator('.is-theirs .try-react').first().click();
+    await a.locator('#talk-emojis button', { hasText: '👍' }).click();
+    await attach(a, { name: 'list.txt', mimeType: 'text/plain', buffer: Buffer.from('four tripods') });
+    await a.click('#talk-send');
+    assert.deepEqual(await came(w, 3), [['Here', own, end], ['👍', own, end], ['offer', own, end]]);
+    const { w: asked, code } = await flow.ask('Ship it?');
+    await buttonsShow(a);
+    await readQuestion();
+    await answerButtons(a).first().click();
+    assert.deepEqual(await came(asked, 1), [[code + ' YES', own, end]]);
+    // The next inbox has an end of its own. What is written goes to the newest address of the same contact.
+    await expireInbox(a, aamio);
+    aamio.rules.life = 900;
+    await says(a, 'And later here');
+    const next = await a.textContent('#recv-w');
+    assert.ok(next !== own && aamio.inboxes.get(next).end > end);
+    assert.deepEqual((await came(asked, 2)).at(-1), ['And later here', next, aamio.inboxes.get(next).end]);
+    return [a, flow.page];
   },
 
   // The inbox ends in the middle of a conversation. What was said stays, and the next line goes on.

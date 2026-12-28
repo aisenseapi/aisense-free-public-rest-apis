@@ -140,7 +140,7 @@ function fakeDirectory() {
       await send.locator('#files-review').waitFor();
       const terms = await send.textContent('#files-review-text');
       assert.ok(terms.includes(await key(take)));
-      assert.equal(terms.includes('This tab deletes them as soon as your partner has the file.'), buffer.length > 16384);
+      assert.equal(terms.includes('When your partner\'s device confirms receipt, this tab tries to delete them.'), buffer.length > 16384);
       assert.ok(await send.isDisabled('#files-partner'));
     }
     await review('sample.bin', large);

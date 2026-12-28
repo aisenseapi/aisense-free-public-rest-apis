@@ -35,17 +35,17 @@ import {
 import * as aamioFiles from "./try-aamio-files.js?v=20261225a";
 import { makeCard, readCard, usableCard, usableKey, decodedBytes, decodedText, makeDevicePacket, readDevicePacket, meterValue, toneState, randomScopeKey, wavFromChunks, checkCard, proofBand, pokeFields,
   firstAnswer, PROOF_PREFIX, CARD_SLACK_SECONDS, CONTACT_TEXT, CONTACT_SECONDS, CONTACT_FRAGMENT, contactFragment, readContactFragment } from "./try-aamio-earshot.js?v=20261225a";
-import { makeTalk, seen, partyOf, sameParty, nextPeer, draftId, wordsOf, HEARD_TITLE } from "./try-aamio-talk.js?v=20261228b";
-import { makePeople } from "./try-aamio-people.js?v=20261228b";
-import { makeAttachments } from "./try-aamio-attachments.js?v=20261228b";
-import { mountEmoji } from "./try-aamio-emoji.js?v=20261228b";
-import { makeDecisions } from "./try-aamio-decision-ui.js?v=20261228b";
-import { questionOf, mountQuestion } from "./try-aamio-question.js?v=20261228b";
+import { makeTalk, seen, partyOf, sameParty, nextPeer, draftId, wordsOf, HEARD_TITLE } from "./try-aamio-talk.js?v=20261228c";
+import { makePeople } from "./try-aamio-people.js?v=20261228c";
+import { makeAttachments } from "./try-aamio-attachments.js?v=20261228c";
+import { mountEmoji } from "./try-aamio-emoji.js?v=20261228c";
+import { makeDecisions } from "./try-aamio-decision-ui.js?v=20261228c";
+import { questionOf, mountQuestion } from "./try-aamio-question.js?v=20261228c";
 import { openCamera } from "./try-aamio-camera.js?v=20261223b";
-import { initDesk, draw as drawCode } from "./try-aamio-desk.js?v=20261228b";
-import { mountPoke, parsePartner } from "./try-aamio-poke.js?v=20261228b";
-import { unlock, mountKeep } from "./try-aamio-keep.js?v=20261228b";
-import { again as sayAgain, beside, english, failure, follow, mark, region, said as remember, spoken, t, timeLeft, together } from "./try-aamio-words.js?v=20261228b";
+import { initDesk, draw as drawCode } from "./try-aamio-desk.js?v=20261228c";
+import { mountPoke, parsePartner } from "./try-aamio-poke.js?v=20261228c";
+import { unlock, mountKeep } from "./try-aamio-keep.js?v=20261228c";
+import { again as sayAgain, beside, english, failure, follow, mark, region, said as remember, spoken, t, timeLeft, together } from "./try-aamio-words.js?v=20261228c";
 
 window.__tryAamioLoaded = true;
 
@@ -111,7 +111,7 @@ const fmt = (ms) => (ms < 10 ? ms.toFixed(1) : Math.round(ms).toLocaleString("en
 
 function clip(text, limit = 480, say = english) {
   const value = String(text ?? "");
-  return value.length > limit ? `${value.slice(0, limit)} ... ${say(mark("({n} more characters)"), { n: value.length - limit })}` : value;
+  return value.length > limit ? `${value.slice(0, limit)} ... ${say(mark("(Characters not shown: {n})"), { n: value.length - limit })}` : value;
 }
 
 function setText(element, text, kind = "") {
@@ -1285,9 +1285,11 @@ async function deliver(to, text, wait, control = null, valid = null) {
   }
   const started = performance.now();
   // A sealed line says whose key it is from, and a first answer names the post it answers, as the aamio core writes them.
+  // The time the inbox closes goes with its address. Without it the aamio extension reckons with an hour, and what is
+  // written after the end would be lost.
   const id = to.sealed && !control ? newId() : null;
   const body = { ...(to.sealed ? { from: hashPrefix(own) } : {}), ...(control || { text }), ...(id ? { chat_id: id } : {}),
-    ...(to.post ? { post: to.post.id } : {}), reply_to: mine.inbox.w };
+    ...(to.post ? { post: to.post.id } : {}), reply_to: mine.inbox.w, reply_to_expires_at: mine.inbox.expireAt };
   if (to.device) checkDeviceTime(to.device);
   if (valid && !valid()) throw failure("Question closed.", null, { status: 410 });
   const sent = await client.send(to.w, body, { encryptTo: to.sealed ? to.key : null });
@@ -1939,7 +1941,7 @@ function reviewFile(offer, partner, signal, receiving) {
     "SHA-256 " + offer.sha256, "Transfer " + offer.id,
     ...(receiving ? [`Save to ${fileFolder.name}/${offer.name}`] : []),
     large ? "AI SENSE Storage sees IP addresses, sizes and times. Only encrypted bytes go there, for up to 24 hours or three downloads."
-      + (receiving ? "" : " This tab deletes them as soon as your partner has the file.") + " Approve this transfer only?"
+      + (receiving ? "" : " When your partner's device confirms receipt, this tab tries to delete them.") + " Approve this transfer only?"
       : "Direct, through the sealed inbox.",
   ].join("\n");
   yes.textContent = large ? (receiving ? "Approve and save" : "Approve and offer")
@@ -2571,7 +2573,7 @@ async function recordCard(out, prefix = "earshot", signal) {
         if (state !== heardState) {
           heardState = state;
           showTones(state);
-          if (state === "hearing") setWaiting(out, say(mark("Hearing tones. Keep both devices still until they end...")));
+          if (state === "hearing") setWaiting(out, say(mark("Hearing tones. Keep both devices still until the sound stops...")));
         }
         const ended = event.data.toneSamples >= rate && samples - event.data.lastToneSample >= rate * QUIET_SECONDS;
         if (ended || samples >= rate * LISTEN_SECONDS) finish(false);
@@ -2892,7 +2894,7 @@ async function writeBack(text) {
   if (!state.replyTo) throw new Error("Wait for the first answer, which says where to write back.");
   setWorkSolver(wasmSolver || null);
   contactBox.wait("Sending, sealed to the card's key...");
-  await state.client.send(state.replyTo, JSON.stringify({ from: state.own, reply_to: state.inbox.w, text }), { encryptTo: state.key });
+  await state.client.send(state.replyTo, JSON.stringify({ from: state.own, reply_to: state.inbox.w, reply_to_expires_at: state.inbox.expireAt, text }), { encryptTo: state.key });
   if (contact !== state) return;
   contactBox.add({ mine: true, text, how: "sealed" });
   contactBox.say("");
@@ -3418,7 +3420,7 @@ function scanCard() {
     bringCamera();
   };
   startStep("camera");
-  say(t("Allow the camera, then point it at the contact card on the other screen."));
+  say(t("Allow camera access, then point the camera at the contact card on the other screen."));
   startCamera = openCamera({
     video: $("start-video"),
     onReady: () => say(t("Keep the card's QR code in the middle of the picture.")),
@@ -3503,7 +3505,7 @@ $("start-sound").addEventListener("click", () => {
 });
 $("start-listen-cancel").addEventListener("click", () => {
   stopStartAudio();
-  setText(startOut, t("Cancelled. The recording was discarded here."));
+  setText(startOut, t("Cancelled. The recording was discarded, and nothing was sent."));
   $("start-listen").focus({ preventScroll: true });
 });
 $("start-listen").addEventListener("click", async () => {
@@ -3739,7 +3741,7 @@ function comeBack({ people: met, peer: last, lines, drafts, inbox, home: place }
     try { relive(line); } catch { /* It is left out. */ }
   }
   if (!listening() && lines.length) {
-    talk.note(t("Inboxes last for minutes, so yours has closed. Show or scan a contact card to go on.")).sessionNote = true;
+    talk.note(t("Your inbox has closed. An inbox lasts only a few minutes. Show or scan a contact card to go on.")).sessionNote = true;
   }
   showPeer();
   startStep(listening() ? "talk" : "choose");

@@ -619,7 +619,7 @@ async function run(browser, width) {
     await page.fill('#talk-text', 'To the one who wrote');
     await page.press('#talk-text', 'Enter');
     await page.waitForFunction(() => document.querySelectorAll('#talk-log .is-mine').length === 2);
-    assert.deepEqual(answer, { text: 'To the one who wrote', reply_to: replyInbox }, 'answered the way it came, with the inbox that listens');
+    assert.deepEqual(answer, { text: 'To the one who wrote', reply_to: replyInbox, reply_to_expires_at: lastExpire }, 'answered the way it came, with the inbox that listens and when it closes');
     assert.equal(openCount, 1, 'reuse the open inbox');
     if (mobile) await page.click('button[data-role=play]');
     const listenerInbox = replyInbox;

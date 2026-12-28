@@ -4,7 +4,7 @@
 // tab's inbox, first contact on a signed card and each request at a Live desk. What arrives comes from whoever holds
 // the address, so all of it is set as text.
 
-import { again, english, follow, mark, ours, region, t as translate, together } from "./try-aamio-words.js?v=20261228b";
+import { again, english, follow, mark, ours, region, t as translate, together } from "./try-aamio-words.js?v=20261228c";
 
 const ADDRESS = /^[a-z2-7]{20}$/;
 const MOST_LINES = 200;
@@ -180,7 +180,7 @@ export function makeTalk({ id, name, translated = false, placeholder, onSend, ca
     const value = String(text ?? "");
     // Words from someone run the way their own letters do.
     const words = element("div", "try-talk-words", { dir: "auto",
-      textContent: value.length > LONGEST_TEXT && !whole ? `${value.slice(0, LONGEST_TEXT)} ... ${t("({n} more characters)", { n: value.length - LONGEST_TEXT })}` : value,
+      textContent: value.length > LONGEST_TEXT && !whole ? `${value.slice(0, LONGEST_TEXT)} ... ${t("(Characters not shown: {n})", { n: value.length - LONGEST_TEXT })}` : value,
     });
     line.said = { mine, who, text: words.textContent, how, at };
     const meta = element("span", "try-talk-how", { textContent: moment(at) });

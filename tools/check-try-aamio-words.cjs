@@ -34,7 +34,7 @@ const KEPT = ['aamio', 'AI SENSE', 'Auto', 'Custom', 'Chrome', 'Firefox', 'WebAs
   'QRcast', 'HTTPS', 'JSON', 'LoRa', 'Python', 'CZ01', 'KiB', 'MiB', 'Live desk', 'QR & Sound', 'Open an inbox', 'Draw QR codes on this device'];
 
 // Buttons and choices that other texts name. Whoever reads "choose Play as sound" has to find those words on the button.
-const NAMED = ['Keep on this device', 'Scan a contact card', 'Connect by sound', 'Play as sound', 'Ask yes or no', 'Download', 'Audible', 'Ultra'];
+const NAMED = ['Keep on this device', 'Scan a contact card', 'Connect by sound', 'Listen for a card', 'Play as sound', 'Ask yes or no', 'Download', 'Audible', 'Ultra'];
 
 // What the scripts say. mark() and failure() take the same kind of text as t().
 function fromScripts() {

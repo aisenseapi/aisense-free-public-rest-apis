@@ -133,13 +133,13 @@ try {
     check(status().startsWith("Sent"), "receipt pinned to the recipient");
     receive(receipt, b);
     await new Promise((resolve) => requestAnimationFrame(resolve));
-    check(status() === "Received and checked. Your partner can now save it.", "receipt describes browser verification, and a small file has no copy to speak of");
+    check(status() === "Your partner's device received and checked the file. They can now save it.", "receipt describes browser verification, and a small file has no copy to speak of");
     const big = new DataTransfer();
     big.items.add(new File([new Uint8Array(files.LIMIT + 1)], "large.jpg"));
     talk.element.dispatchEvent(new DragEvent("drop", { dataTransfer: big }));
     check(draft().includes("large.jpg · 16.001 KiB") && draft().includes("AI SENSE Storage sees IP addresses, sizes and times")
       && draft().includes("encrypted file") && draft().includes("24 hours or 3 downloads")
-      && draft().endsWith("This tab deletes it as soon as your partner has it. I approve AI SENSE Storage for this file.")
+      && draft().endsWith("When your partner's device confirms receipt, this tab tries to delete the encrypted copy from Storage. I approve AI SENSE Storage for this file.")
       && !document.querySelector("#talk-file-approve").checked, "storage terms visible before sender opts in");
     const count = out.length;
     await chat.offer(b).then(() => { throw new Error("Offered without consent"); }, () => {});
@@ -273,7 +273,7 @@ try {
     }
     const received = ({ v, id, sha256 }) => ({ data: { file_received: { v, id, sha256 } } });
     const control = (kind) => (made) => files.message(files.protocol(made.size).control(kind, made));
-    for (const [answer, words] of [[received, "Received and checked. Your partner can now save it."], [control("saved"), "Saved by your partner."],
+    for (const [answer, words] of [[received, "Your partner's device received and checked the file. They can now save it."], [control("saved"), "Saved by your partner."],
       [control("failed"), "Your partner could not receive the file."], [control("cancel"), "Your partner cancelled."]]) {
       const before = deletions();
       const made = await sentLarge();
@@ -289,7 +289,7 @@ try {
     }
     confirms = false;
     receive(received(await sentLarge()), b);
-    await waitFor(() => status() === "Received and checked. Your partner can now save it. The encrypted copy may stay in Storage for up to 24 hours.");
+    await waitFor(() => status() === "Your partner's device received and checked the file. They can now save it. The encrypted copy may stay in Storage for up to 24 hours.");
     check(true, "a deletion that is not confirmed is not called one");
     confirms = true;
     const left = deletions();

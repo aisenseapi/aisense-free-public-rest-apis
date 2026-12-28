@@ -12,6 +12,7 @@ const web = new URL("../web/", import.meta.url);
 const origin = "https://desk-preview.invalid";
 const errors = [];
 const inboxes = new Map();
+const ends = new Map();
 const scopePosts = [];
 const sent = [];
 let scope;
@@ -86,7 +87,8 @@ async function serve(route) {
     if (req.method() === "PUT") {
       const allow = headers["x-allow"]?.split(",") || [];
       inboxes.set(w, { allow, messages: [] });
-      return json({ allow, expire_at: now() + Number(headers["x-ttl"]) }, 201);
+      ends.set(w, now() + Number(headers["x-ttl"]));
+      return json({ allow, expire_at: ends.get(w) }, 201);
     }
     if (req.method() === "DELETE") {
       inboxes.delete(w);
@@ -142,6 +144,16 @@ try {
   await visitor.goto(origin + "/try-aamio#qrcast");
   await second.goto(origin + "/try-aamio#qrcast");
   await host.waitForFunction(() => window.__tryAamioLoaded === true);
+  // What a tab writes, before it is sealed.
+  for (const page of [host, visitor]) await page.evaluate(async () => {
+    const { Aamio } = await import("aamio");
+    const { send } = Aamio.prototype;
+    window.wrote = [];
+    Aamio.prototype.send = function (w, body, options) {
+      window.wrote.push(typeof body === "string" ? JSON.parse(body) : body);
+      return send.call(this, w, body, options);
+    };
+  });
   // Whether the browser would ask before this tab is closed.
   const asks = (page) => page.evaluate(() => !dispatchEvent(new Event("beforeunload", { cancelable: true })));
   assert.ok(!await asks(host));
@@ -254,6 +266,10 @@ try {
   assert.notEqual(sent[2].w, sent[0].w);
   assert.doesNotMatch(await visitor.textContent("#contact-log"), /Room 24/);
   assert.doesNotMatch(await second.textContent("#contact-log"), /On my way/);
+  // The first visitor is still there, at the address that came with the thanks.
+  await host.click("#request-1-send");
+  await visitor.waitForFunction(() => document.querySelector("#contact-log").textContent.includes("Half a line"));
+  assert.equal(sent[3].w, scopePosts[0].w);
   // Whoever writes to someone who has ended the contact is told so, in either direction, and nothing is sent.
   const closed = async (page, box) => {
     await page.fill(box + "-text", "Are you still there?");
@@ -302,8 +318,14 @@ try {
   await visitor.evaluate(() => window.allowCamera());
   await visitor.waitForFunction(() => window.track.readyState === "ended");
   assert.ok(await visitor.isHidden("#qr-video"));
+  // The first answer, what follows it and the words back all say when their inbox closes.
+  for (const [page, words] of [[host, ["On my way.", "Room 24.", "Half a line"]], [visitor, ["Thanks for the help!"]]]) {
+    const wrote = await page.evaluate(() => window.wrote);
+    for (const text of words) assert.ok(wrote.some((body) => body.text === text), text);
+    for (const body of wrote) assert.deepEqual([body.text, body.reply_to_expires_at], [body.text, ends.get(body.reply_to) ?? "an inbox"]);
+  }
   assert.equal(scopePosts.length, 3);
-  assert.equal(sent.length, 3);
+  assert.equal(sent.length, 4);
   assert.deepEqual(errors, []);
   console.log("PASS: QR pair, camera stop, consent, two scoped knocks, isolated replies and sealed follow-up in three local tabs, each on the screen by itself, and nothing sent to anyone who has left");
 } finally {
