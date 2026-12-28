@@ -5,11 +5,17 @@
 // asked takes the first valid answer and no other, and closes that address afterwards. So the first press decides. A send
 // that fails may have arrived all the same, and then only the same answer can be sent again.
 
+import { again, mark, t, timeLeft, together } from "./try-aamio-words.js?v=20261228b";
+
 // The node stops at 5,600 characters. A longer text is an ordinary message here.
 const MOST_WORDS = 6000;
 // Nobody has read a question this soon. Such a press was meant for what stood there before it.
 const TOO_SOON_MS = 600;
-const OVER = "The time is over. Your answer was not confirmed.";
+const OVER = mark("The time is over. Your answer was not confirmed.");
+const UNSURE = mark("Could not confirm your answer.");
+const SAME_ONLY = mark("It may have arrived, so only the same answer can be sent again.");
+// The words on the buttons. What goes out is YES or NO in every language, as the workflow expects.
+const CHOICES = [mark("Yes"), mark("No")];
 
 const item = (tag, className, props = {}) => Object.assign(document.createElement(tag), { className, ...props });
 let count = 0;
@@ -32,7 +38,7 @@ export function mountQuestion({ line, words, code = "", until, answer, settle, s
   const status = item("div", "try-file-status", { tabIndex: -1 });
   const row = item("div", "try-question");
   const left = item("span", "try-left");
-  const buttons = ["Yes", "No"].map((choice) => item("button", "try-small-button", { type: "button", textContent: choice, onclick: () => press(choice) }));
+  const buttons = CHOICES.map((choice) => item("button", "try-small-button", { type: "button", textContent: t(choice), onclick: () => press(choice) }));
   let open = true;
   let tried = was.tried || "";
   let over = was.over || null;
@@ -47,16 +53,16 @@ export function mountQuestion({ line, words, code = "", until, answer, settle, s
   text.after(status, row);
 
   // When the buttons go, someone who uses the keyboard keeps their place.
-  function show(again, ...said) {
+  function show(open, ...said) {
     const here = row.contains(document.activeElement);
-    row.hidden = !again;
+    row.hidden = !open;
     status.replaceChildren(...said);
-    if (here && !again) status.focus({ preventScroll: true });
+    if (here && !open) status.focus({ preventScroll: true });
     settle();
   }
 
   // The words, and more of them for those who look at the details.
-  const last = ([said, detail]) => [said, ...(detail ? [item("span", "try-talk-detail", { textContent: detail })] : [])];
+  const last = ([said, detail]) => [said, ...(detail ? [item("span", "try-talk-detail", { textContent: " " + detail })] : [])];
   function end(choice, ...said) {
     clearInterval(clock);
     open = false;
@@ -76,9 +82,9 @@ export function mountQuestion({ line, words, code = "", until, answer, settle, s
   function tick() {
     const seconds = Math.ceil(until - Date.now() / 1000);
     if (!line.isConnected) clearInterval(clock);
-    else if (open && seconds > 0 && closed()) end(undefined, "This question is closed.");
-    else if (seconds > 0) left.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")} left`;
-    else if (open) end(undefined, tried ? OVER : "The time to answer is over.");
+    else if (open && seconds > 0 && closed()) end(undefined, t("This question is closed."));
+    else if (seconds > 0) left.textContent = timeLeft(seconds);
+    else if (open) end(undefined, t(tried ? OVER : mark("The time to answer is over.")));
   }
 
   async function press(choice) {
@@ -87,30 +93,30 @@ export function mountQuestion({ line, words, code = "", until, answer, settle, s
     open = false;
     const mine = only(choice);
     show(false);
-    setWaiting(status, "Sending your answer...");
+    setWaiting(status, t("Sending your answer..."));
     settle();
     const reply = `${code} ${choice.toUpperCase()}`.trim();
     try {
       await answer(reply);
     } catch (error) {
-      if ([404, 410].includes(error.status)) return end(undefined, "This question is closed. Your answer was not confirmed.");
+      if ([404, 410].includes(error.status)) return end(undefined, t("This question is closed. Your answer was not confirmed."));
       open = true;
-      mine.textContent = `Send ${choice} again`;
+      mine.textContent = t("Send {choice} again", { choice: [choice] });
       // A connection that breaks says so in the browser's own words, and they help nobody here.
-      show(true, "Could not confirm your answer. " + (error instanceof TypeError ? "It may have arrived, so only the same answer can be sent again." : describe(error)));
+      show(true, together(t(UNSURE), error instanceof TypeError ? t(SAME_ONLY) : describe(error)));
       tick();
       return;
     }
     // The workflow stops waiting when the clock here runs out, so an answer that took longer may have come too late.
-    if (Date.now() / 1000 >= until) return end(undefined, OVER);
-    end(choice, `You answered ${choice}.`, code && ` Sent as ${reply}.`);
+    if (Date.now() / 1000 >= until) return end(undefined, t(OVER));
+    end(choice, t("You answered {choice}.", { choice: [choice] }), code && t("Sent as {reply}.", { reply }));
   }
 
-  line.extra = () => ({ question: { words, code, until, tried, over }, ...extra() });
+  line.extra = () => ({ question: { words, code, until, tried, over: over?.map((part) => part && again(part)) ?? null }, ...extra() });
   if (over) return show(false, ...last(over));
   if (tried) {
-    only(tried).textContent = `Send ${tried} again`;
-    show(true, "Could not confirm your answer. It may have arrived, so only the same answer can be sent again.");
+    only(tried).textContent = t("Send {choice} again", { choice: [tried] });
+    show(true, together(t(UNSURE), t(SAME_ONLY)));
   }
   clock = setInterval(tick, 1000);
   tick();

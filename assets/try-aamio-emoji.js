@@ -1,4 +1,5 @@
-import { seen } from "./try-aamio-talk.js?v=20261228a";
+import { seen } from "./try-aamio-talk.js?v=20261228b";
+import { mark, spoken, t, together } from "./try-aamio-words.js?v=20261228b";
 
 // Emoji in a draft are ordinary text. A reaction is a separate sealed message to the other person
 // on that particular line, even when the field now writes to someone else.
@@ -81,13 +82,14 @@ function makePicker() {
     if (same) return;
     anchor = trigger;
     trigger.setAttribute("aria-expanded", "true");
-    panel.setAttribute("aria-label", selected === undefined ? "Insert an emoji" : "React to this message");
+    panel.lang = spoken();
+    panel.setAttribute("aria-label", t(selected === undefined ? mark("Insert emoji") : mark("React to this message")));
     for (const emoji of choices) {
       const option = document.createElement("button");
       option.type = "button";
       option.textContent = emoji;
       if (selected !== undefined) option.setAttribute("aria-pressed", String(selected === emoji));
-      if (selected === emoji) option.title = "Remove reaction";
+      if (selected === emoji) option.title = t("Remove reaction");
       option.addEventListener("click", () => {
         // A pending click from a dismissed picker must not alter a different draft.
         if (anchor !== trigger || option.parentElement !== panel) return;
@@ -155,7 +157,7 @@ export function mountEmoji({ talk, button, send, describe }) {
     field.focus({ preventScroll: true });
     const added = emoji.length - (field.selectionEnd - field.selectionStart);
     if (field.maxLength >= 0 && field.value.length + added > field.maxLength) {
-      talk.say("There is no room for that emoji. Shorten the message first.", "is-bad");
+      talk.say(t("There is no room for that emoji. Shorten the message first."), "is-bad");
       return;
     }
     field.setRangeText(emoji, field.selectionStart, field.selectionEnd, "end");
@@ -178,7 +180,7 @@ export function mountEmoji({ talk, button, send, describe }) {
     badge.hidden = !emoji;
     badge.title = who;
     badge.setAttribute("role", "img");
-    badge.setAttribute("aria-label", who + " " + emoji);
+    badge.setAttribute("aria-label", together(who, emoji));
     if (badge.isConnected && !badge.parentElement.closest("[hidden]")) talk.settle();
   }
   function bind(line, party, id, marks = {}) {
@@ -186,7 +188,7 @@ export function mountEmoji({ talk, button, send, describe }) {
     const trigger = document.createElement("button");
     trigger.type = "button";
     trigger.className = "try-react";
-    trigger.title = "React to this message";
+    trigger.title = t("React to this message");
     trigger.setAttribute("aria-label", trigger.title);
     trigger.setAttribute("aria-controls", "talk-emojis");
     trigger.setAttribute("aria-expanded", "false");
@@ -208,8 +210,8 @@ export function mountEmoji({ talk, button, send, describe }) {
     line.append(trigger, row);
     line.classList.add("can-react");
     states.set(line, { id, key: party.key, mine, other });
-    if (marks.mine) display(mine, marks.mine, "Your reaction");
-    if (marks.other) display(other, marks.other, "Their reaction");
+    if (marks.mine) display(mine, marks.mine, t("Your reaction"));
+    if (marks.other) display(other, marks.other, t("Their reaction"));
     function open() {
       if (trigger.hasAttribute("aria-disabled")) return;
       pick(trigger, REACTIONS, async (choice) => {
@@ -219,9 +221,9 @@ export function mountEmoji({ talk, button, send, describe }) {
         trigger.setAttribute("aria-disabled", "true");
         try {
           await send(party, { reaction: { id, emoji } });
-          display(mine, emoji, "Your reaction");
+          display(mine, emoji, t("Your reaction"));
         } catch (error) {
-          if (view === started && line.isConnected) talk.say("Could not send your reaction. " + describe(error), "is-bad");
+          if (view === started && line.isConnected) talk.say(together(t("Could not send your reaction."), describe(error)), "is-bad");
         } finally {
           trigger.removeAttribute("aria-disabled");
         }
@@ -235,7 +237,7 @@ export function mountEmoji({ talk, button, send, describe }) {
     if (!valid(party, reaction?.id) || Object.keys(reaction).length !== 2 || (reaction.emoji !== "" && !REACTIONS.includes(reaction.emoji))) return false;
     const state = find(party, reaction.id);
     if (!state || state.other.textContent === reaction.emoji) return false;
-    display(state.other, reaction.emoji, "Their reaction");
+    display(state.other, reaction.emoji, t("Their reaction"));
     return true;
   }
   // What a line needs to take reactions again, and the two it has.

@@ -4,6 +4,8 @@
 // tab's inbox, first contact on a signed card and each request at a Live desk. What arrives comes from whoever holds
 // the address, so all of it is set as text.
 
+import { again, english, follow, mark, ours, region, t as translate, together } from "./try-aamio-words.js?v=20261228b";
+
 const ADDRESS = /^[a-z2-7]{20}$/;
 const MOST_LINES = 200;
 const LONGEST_TEXT = 2000;
@@ -58,7 +60,7 @@ const clock = (at) => new Date(at * 1000).toLocaleTimeString("en-GB", { hour: "2
 // A line from another day says which.
 function moment(at) {
   const day = new Date(at * 1000);
-  return (day.toDateString() === new Date().toDateString() ? "" : day.toLocaleDateString("en-GB", { day: "numeric", month: "short" }) + ", ") + clock(at);
+  return (day.toDateString() === new Date().toDateString() ? "" : day.toLocaleDateString(region(), { day: "numeric", month: "short" }) + ", ") + clock(at);
 }
 
 // What can be seen of the page, measured as getBoundingClientRect() measures. With a phone's keyboard up, Safari counts from
@@ -73,8 +75,12 @@ export function seen() {
   return { left: from(view.pageLeft, root.left, view.offsetLeft), top, width: view.width, height: view.height, bottom: top + view.height };
 }
 
-export function makeTalk({ id, name, placeholder = "Write a message", onSend, canSendEmpty = () => false, showWhy = () => {}, readable = seen, strayed = () => false, exclusive, setText, setWaiting, describe }) {
+// The box for messages is in the visitor's language. Those of the tools in Custom are in English, as the tools are.
+export function makeTalk({ id, name, translated = false, placeholder, onSend, canSendEmpty = () => false, showWhy = () => {}, readable = seen, strayed = () => false, exclusive, setText, setWaiting, describe }) {
+  const t = translated ? translate : english;
+  placeholder ??= t("Write a message");
   const box = element("section", "try-talk", { id, hidden: true });
+  if (translated) ours(box);
   const head = element("div", "try-talk-head");
   const title = element("span", "try-inbox-label", { id: id + "-name", textContent: name });
   const whom = element("span", "try-talk-with", { id: id + "-with" });
@@ -84,10 +90,10 @@ export function makeTalk({ id, name, placeholder = "Write a message", onSend, ca
   const log = element("div", "try-talk-log", { id: id + "-log", tabIndex: 0 });
   const empty = element("div", "try-talk-empty", { id: id + "-empty" });
   const spinner = element("span", "try-spinner");
-  const latest = element("button", "try-talk-latest", { id: id + "-latest", type: "button", hidden: true, textContent: "New message ↓" });
+  const latest = element("button", "try-talk-latest", { id: id + "-latest", type: "button", hidden: true, textContent: t("New message ↓") });
   const form = element("form", "try-talk-write", { id: id + "-write", hidden: true, noValidate: true });
-  const field = element("input", "", { id: id + "-text", type: "text", maxLength: 500, autocomplete: "off", placeholder });
-  const button = element("button", "button button-primary", { id: id + "-send", type: "submit", textContent: "Send" });
+  const field = element("input", "", { id: id + "-text", type: "text", maxLength: 500, autocomplete: "off", dir: "auto", placeholder });
+  const button = element("button", "button button-primary", { id: id + "-send", type: "submit", textContent: t("Send") });
   const hint = element("p", "try-hint", { id: id + "-hint", hidden: true });
   const out = element("p", "try-note", { id: id + "-out" });
   box.setAttribute("aria-labelledby", title.id);
@@ -172,19 +178,24 @@ export function makeTalk({ id, name, placeholder = "Write a message", onSend, ca
   function add({ mine = false, who = "", text, how = "", at = Date.now() / 1000, answer = null, hidden = false, whole = false }) {
     const line = element("div", mine ? "is-mine" : "is-theirs", { hidden });
     const value = String(text ?? "");
-    const words = element("div", "try-talk-words", {
-      textContent: value.length > LONGEST_TEXT && !whole ? `${value.slice(0, LONGEST_TEXT)} ... (${value.length - LONGEST_TEXT} more characters)` : value,
+    // Words from someone run the way their own letters do.
+    const words = element("div", "try-talk-words", { dir: "auto",
+      textContent: value.length > LONGEST_TEXT && !whole ? `${value.slice(0, LONGEST_TEXT)} ... ${t("({n} more characters)", { n: value.length - LONGEST_TEXT })}` : value,
     });
     line.said = { mine, who, text: words.textContent, how, at };
     const meta = element("span", "try-talk-how", { textContent: moment(at) });
-    line.by = element("span", "try-talk-by", { textContent: mine ? "You" : who });
+    line.by = element("span", "try-talk-by", { textContent: mine ? t("You") : who });
     meta.append(" · ", line.by);
-    if (how) meta.append(element("span", "try-talk-detail", { textContent: " · " + how }));
+    if (how) {
+      const detail = element("span", "try-talk-detail");
+      detail.append(" · ", how);
+      meta.append(detail);
+    }
     line.append(meta, words);
     if (answer) {
       // The list of people shows it where it is needed. Shown here first, it made the line taller for a moment, and
       // Chrome moved the whole page by as much.
-      const reply = element("button", "try-small-button", { type: "button", textContent: "Answer", hidden: true });
+      const reply = element("button", "try-small-button", { type: "button", textContent: t("Answer"), hidden: true });
       reply.addEventListener("click", answer);
       line.append(reply);
       line.answer = reply;
@@ -218,7 +229,7 @@ export function makeTalk({ id, name, placeholder = "Write a message", onSend, ca
     const typed = field.value;
     if (!typed.trim() && !canSendEmpty()) {
       field.focus();
-      refuse("Write a message first.");
+      refuse(t("Write a message first."));
       return;
     }
     await onSend(typed.trim());
@@ -228,7 +239,7 @@ export function makeTalk({ id, name, placeholder = "Write a message", onSend, ca
       const saved = drafts.get(to.id);
       if (saved?.recipient === to && saved.text === typed) drafts.delete(to.id);
     } else if (field.value === typed) field.value = "";
-  }, (error) => refuse("Stopped. " + describe(error)));
+  }, (error) => refuse(translated ? together(t("Stopped."), describe(error)) : "Stopped. " + describe(error)));
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     submit();
@@ -238,11 +249,23 @@ export function makeTalk({ id, name, placeholder = "Write a message", onSend, ca
     if (document.activeElement === field) event.preventDefault();
   });
 
+  // The day stands in its own language as well, and what is kept with a line is what the line says now.
+  if (translated) follow(() => {
+    for (const line of log.children) {
+      const { said } = line;
+      if (said.at) line.firstChild.firstChild.data = moment(said.at);
+      // Words of the page's own, as the size of a file.
+      if (line.words) said.text = line.querySelector(".try-talk-words").textContent = line.words();
+      if (said.how) said.how = again(said.how);
+      if (said.note) said.note = again(said.note);
+    }
+  });
+
   const tail = () => [...log.children].reverse().find((line) => !line.hidden) || frame;
 
   return {
     element: box, field, form, out, latest, settle, jump, holdField, say, add,
-    wait: (text) => setWaiting(out, text),
+    wait: (source, values) => setWaiting(out, t(source, values)),
     note: (text) => append(element("div", "is-note", { textContent: text, said: { note: text } })),
     lines: () => [...log.children],
     // Where the newest words are, for telling whether they can be seen.
@@ -267,7 +290,7 @@ export function makeTalk({ id, name, placeholder = "Write a message", onSend, ca
     listening(words, ends = null) {
       box.dataset.state = "listening";
       empty.textContent = words;
-      until.textContent = ends ? (id === "talk" ? "Inbox until " : "until ") + clock(ends) : "";
+      until.textContent = ends ? t(id === "talk" ? mark("Inbox until {time}") : mark("until {time}"), { time: clock(ends) }) : "";
     },
     still(words = "") {
       box.dataset.state = "still";
@@ -275,7 +298,7 @@ export function makeTalk({ id, name, placeholder = "Write a message", onSend, ca
       until.textContent = "";
     },
     // Who the field writes to, or nobody yet. A draft is put in only where the visitor has written nothing.
-    write(on, { whom: to = "", recipientId = to, same = false, draft = "", send = "Send", help = "" } = {}) {
+    write(on, { whom: to = "", recipientId = to, same = false, draft = "", send = t("Send"), help = "" } = {}) {
       addressTo(recipientId, same);
       whom.textContent = to;
       form.hidden = !on;

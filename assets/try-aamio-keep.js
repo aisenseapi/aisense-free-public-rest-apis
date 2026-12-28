@@ -9,6 +9,8 @@
 // Six digits stop someone who borrows the device. Someone who copies the browser's files can try every code somewhere else,
 // in hours. The page says so, and Custom takes a long password against it.
 
+import { failure, mark, t, together } from "./try-aamio-words.js?v=20261228b";
+
 const NAME = "try-aamio";
 const MARK = "try-aamio-kept"; // which kind of secret opens it. The page reads this before its scripts have loaded.
 const ROUNDS = 600_000;
@@ -18,10 +20,10 @@ const AWAY_MS = 5 * 60_000;
 const SAVE_MS = 150;
 const LONG = 10;
 
-const GUESSED = "Six wrong tries. What was kept on this device has been deleted, and you start with a new key.";
-const UNUSED = "What you kept on this device was deleted after seven days without a visit. You start with a new key.";
-const GONE = "What you kept on this device is no longer in this browser. You start with a new key.";
-const UNREADABLE = "This browser could not reach what is kept here. Reload the page to try again.";
+const GUESSED = mark("Six wrong tries. What was kept on this device has been deleted, and you start with a new key.");
+const UNUSED = mark("What you kept on this device was deleted after seven days without a visit. You start with a new key.");
+const GONE = mark("What you kept on this device is no longer in this browser. You start with a new key.");
+const UNREADABLE = mark("This browser could not reach what is kept here. Reload the page to try again.");
 
 const $ = (id) => document.getElementById(id);
 const utf8 = (text) => new TextEncoder().encode(text);
@@ -188,15 +190,16 @@ export async function unlock({ setText, setWaiting }) {
   const form = $("lock-form");
   const out = $("lock-out");
   const sure = $("lock-confirm");
-  const warn = (tries, said = "") => {
-    const left = MOST_TRIES - tries;
-    setText(out, `${said}${left === 1 ? "One try" : left + " tries"} left before everything kept here is deleted.`, "is-bad");
+  const warn = (tries, wrong = "") => {
+    const n = MOST_TRIES - tries;
+    setText(out, together(wrong, n === 1 ? t("One try left before everything kept here is deleted.")
+      : t("{n} tries left before everything kept here is deleted.", { n })), "is-bad");
   };
   const ready = (result) => {
     form.reset();
     $("try-lock").hidden = true;
     $("try-switch").hidden = false;
-    $("keep-said").textContent = result.said ?? "";
+    $("keep-said").textContent = result.said ? t(result.said) : "";
     return result;
   };
   $("try-status").hidden = true;
@@ -216,21 +219,21 @@ export async function unlock({ setText, setWaiting }) {
     }
     if (found.tries) warn(found.tries);
   } catch {
-    setText(out, UNREADABLE, "is-bad");
+    setText(out, t(UNREADABLE), "is-bad");
   }
   return new Promise((resolve) => {
     const field = secretField(form, async (secret) => {
       if (!secret) return;
       sure.hidden = true;
-      setWaiting(out, "Opening...");
+      setWaiting(out, t("Opening..."));
       try {
         const { state, tries, gone } = await attempt(secret);
         if (state) return resolve(ready({ state }));
         if (gone) return resolve(ready({ said: GONE }));
         if (tries >= MOST_TRIES) return resolve(ready({ said: GUESSED }));
-        warn(tries, `Wrong ${form.dataset.kind}. `);
+        warn(tries, t(form.dataset.kind === "password" ? mark("Wrong password.") : mark("Wrong code.")));
       } catch {
-        setText(out, UNREADABLE, "is-bad");
+        setText(out, t(UNREADABLE), "is-bad");
       }
       field.clear();
       field.focus();
@@ -250,7 +253,7 @@ export async function unlock({ setText, setWaiting }) {
         await wipe();
         resolve(ready({}));
       } catch {
-        setText(out, UNREADABLE, "is-bad");
+        setText(out, t(UNREADABLE), "is-bad");
       }
     };
     // On a phone the keyboard comes with a tap, and on a computer the field is ready at once.
@@ -288,9 +291,9 @@ export function mountKeep({ talk, aside = false, snapshot, worth, custom, idle, 
   box.hidden = false;
 
   function refresh() {
-    const words = !key ? "Closing or reloading this tab clears your messages and drafts." + (aside ? " Reload to open what is kept on this device." : "")
-      : failed ? "The latest changes could not be saved on this device. Closing this tab clears them."
-      : `Kept on this device. Your ${kind} opens it.`;
+    const words = !key ? together(t("Closing or reloading this tab clears your messages and drafts."), aside && t("Reload to open what is kept on this device."))
+      : t(failed ? mark("The latest changes could not be saved on this device. Closing this tab clears them.")
+        : kind === "password" ? mark("Kept on this device. Your password opens it.") : mark("Kept on this device. Your code opens it."));
     if (line.textContent !== words) setText(line, words, key && failed ? "is-bad" : "");
     part("open").hidden = Boolean(key) || !can || !worth() || !form.hidden;
     part("lock").hidden = part("reset").hidden = !key;
@@ -403,8 +406,9 @@ export function mountKeep({ talk, aside = false, snapshot, worth, custom, idle, 
   const isLong = () => form.dataset.kind === "password";
   function step(again = "") {
     first = again;
-    title.textContent = isLong() ? again ? "Type the password once more" : "Choose a password" : again ? "Type the six digits once more" : "Choose six digits";
-    form.querySelector(".try-password button").textContent = again ? "Keep" : "Next";
+    title.textContent = t(isLong() ? again ? mark("Type the password once more") : mark("Choose a password")
+      : again ? mark("Type the six digits once more") : mark("Choose six digits"));
+    form.querySelector(".try-password button").textContent = t(again ? mark("Keep") : mark("Next"));
     field.clear();
   }
 
@@ -419,7 +423,7 @@ export function mountKeep({ talk, aside = false, snapshot, worth, custom, idle, 
   const field = secretField(form, async (secret) => {
     if (!first) {
       if (isLong() ? secret.length < LONG : easy(secret)) {
-        setText(out, isLong() ? `Use at least ${LONG} characters.` : "That code is easy to guess. Choose another.", "is-bad");
+        setText(out, isLong() ? t("Use at least {n} characters.", { n: LONG }) : t("That code is easy to guess. Choose another."), "is-bad");
         if (!isLong()) field.clear();
         return;
       }
@@ -429,10 +433,10 @@ export function mountKeep({ talk, aside = false, snapshot, worth, custom, idle, 
     }
     if (secret !== first) {
       step();
-      setText(out, "The two were different. Choose again.", "is-bad");
+      setText(out, t("The two were different. Choose again."), "is-bad");
       return;
     }
-    setWaiting(out, "Locking it on this device...");
+    setWaiting(out, t("Locking it on this device..."));
     try {
       await begin(secret);
       end();
@@ -441,7 +445,7 @@ export function mountKeep({ talk, aside = false, snapshot, worth, custom, idle, 
       if (hasKeys()) talk.field.focus({ preventScroll: true });
     } catch (error) {
       step();
-      setText(out, error?.said ?? "This browser does not let the page keep anything on the device.", "is-bad");
+      setText(out, error?.words?.() ?? t("This browser does not let the page keep anything on the device."), "is-bad");
     }
   });
 
@@ -457,7 +461,7 @@ export function mountKeep({ talk, aside = false, snapshot, worth, custom, idle, 
       await record((kept) => (kept?.owner === me ? null : kept));
       throw error;
     }
-    if (found.owner !== me) throw Object.assign(new Error(), { said: "Another tab has kept something on this device already. Reload this page to open it." });
+    if (found.owner !== me) throw failure("Another tab has kept something on this device already. Reload this page to open it.");
     // A page that is loaded anew begins at its lock, and not where it was left.
     history.scrollRestoration = "manual";
     key = lock;
@@ -504,7 +508,7 @@ export function mountKeep({ talk, aside = false, snapshot, worth, custom, idle, 
     await wipe();
     history.replaceState(null, "", location.pathname);
     leave();
-  }, () => setText(part("confirm-text"), "It could not be deleted here. Clear this site's data in the browser's settings.", "is-bad")));
+  }, () => setText(part("confirm-text"), t("It could not be deleted here. Clear this site's data in the browser's settings."), "is-bad")));
 
   if (key) watch();
   refresh();
