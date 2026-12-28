@@ -55,6 +55,11 @@ export function wordsOf(post) {
 
 const element = (tag, className, props = {}) => Object.assign(document.createElement(tag), { className, ...props });
 const clock = (at) => new Date(at * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+// A line from another day says which.
+function moment(at) {
+  const day = new Date(at * 1000);
+  return (day.toDateString() === new Date().toDateString() ? "" : day.toLocaleDateString("en-GB", { day: "numeric", month: "short" }) + ", ") + clock(at);
+}
 
 // What can be seen of the page, measured as getBoundingClientRect() measures. With a phone's keyboard up, Safari counts from
 // the top of what is seen, and other browsers from the top of the page behind the keyboard. There the page's own root lies as
@@ -163,13 +168,15 @@ export function makeTalk({ id, name, placeholder = "Write a message", onSend, ca
     return line;
   }
 
-  function add({ mine = false, who = "", text, how = "", at = Date.now() / 1000, answer = null, hidden = false }) {
+  // whole is a line that comes back as it was shown, so its words are not cut again.
+  function add({ mine = false, who = "", text, how = "", at = Date.now() / 1000, answer = null, hidden = false, whole = false }) {
     const line = element("div", mine ? "is-mine" : "is-theirs", { hidden });
     const value = String(text ?? "");
     const words = element("div", "try-talk-words", {
-      textContent: value.length > LONGEST_TEXT ? `${value.slice(0, LONGEST_TEXT)} ... (${value.length - LONGEST_TEXT} more characters)` : value,
+      textContent: value.length > LONGEST_TEXT && !whole ? `${value.slice(0, LONGEST_TEXT)} ... (${value.length - LONGEST_TEXT} more characters)` : value,
     });
-    const meta = element("span", "try-talk-how", { textContent: clock(at) });
+    line.said = { mine, who, text: words.textContent, how, at };
+    const meta = element("span", "try-talk-how", { textContent: moment(at) });
     line.by = element("span", "try-talk-by", { textContent: mine ? "You" : who });
     meta.append(" · ", line.by);
     if (how) meta.append(element("span", "try-talk-detail", { textContent: " · " + how }));
@@ -236,12 +243,17 @@ export function makeTalk({ id, name, placeholder = "Write a message", onSend, ca
   return {
     element: box, field, form, out, latest, settle, jump, holdField, say, add,
     wait: (text) => setWaiting(out, text),
-    note: (text) => append(element("div", "is-note", { textContent: text })),
+    note: (text) => append(element("div", "is-note", { textContent: text, said: { note: text } })),
     lines: () => [...log.children],
     // Where the newest words are, for telling whether they can be seen.
     tail,
     // What has to be seen of the box, where there is no room for all of it: the newest words, and the field.
     ends: () => [tail(), form].filter((part) => !part.hidden),
+    // What is written to each recipient and not sent. fill() puts it back, for whoever the field writes to next.
+    drafts: () => [...drafts].map(([to, { text }]) => [to, text]).concat(recipient.id && field.value ? [[recipient.id, field.value]] : []),
+    fill(list) {
+      for (const [to, text] of list) drafts.set(to, { recipient: fresh(to), text });
+    },
     clear() {
       log.replaceChildren();
       jump();

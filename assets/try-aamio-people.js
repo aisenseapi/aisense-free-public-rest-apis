@@ -1,6 +1,6 @@
 // A label travels with a key. Only the full key or address ever selects a draft or a destination.
 import { sha256hex } from "aamio";
-import { draftId } from "./try-aamio-talk.js?v=20261226c";
+import { draftId } from "./try-aamio-talk.js?v=20261228a";
 
 const names = ["Hugin", "Munin", "Mimir", "Heimdall", "Bifrost", "Vala", "Norn", "Tyr", "Brage", "Balder", "Idun", "Skadi", "Saga", "Freya"];
 
@@ -35,13 +35,9 @@ export function makePeople({ talk, own, select }) {
   const receipt = document.createElement("p");
   receipt.id = "talk-receipt";
   keys.append(summary, compare, receipt);
-  const session = document.createElement("span");
-  session.textContent = "Closing or reloading this tab clears your messages and drafts.";
-  session.className = "try-session";
   talk.element.querySelector(".try-talk-box").before(row);
   talk.form.before(hint);
   talk.element.append(keys);
-  talk.element.append(session);
   const title = talk.element.querySelector("#talk-name");
   const whom = talk.element.querySelector("#talk-with");
   const send = talk.form.querySelector('[type="submit"]');
@@ -205,6 +201,11 @@ export function makePeople({ talk, own, select }) {
   return {
     received, show, label,
     latest: party => records.get(draftId(party))?.party || party,
+    list: () => [...records.values()].map(({ party, count }) => ({ party, count })),
+    put(party, count) {
+      remember(party);
+      records.get(draftId(party)).count = count;
+    },
     clear() {
       records.clear();
       labels.clear();

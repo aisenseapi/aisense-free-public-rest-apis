@@ -4,8 +4,9 @@
 // contact card, or scan one. The six views stay mounted in the same document
 // in Custom. Links, including old QR codes, only select a view and
 // prepare fields. They never send or open an inbox.
-// Each visitor keeps their private keys in this tab. Use textContent for
-// all fields that can come from a partner, a model or a service.
+// Each visitor keeps their private keys in this tab, and on the device only
+// when they ask for it (try-aamio-keep.js). Use textContent for all fields
+// that can come from a partner, a model or a service.
 //
 // The proof of work runs on the page itself rather than in a Web Worker.
 // aamio asks its solver for a nonce and expects the answer at once, so a
@@ -28,21 +29,23 @@ import {
   expectedSeconds,
   describeSeconds,
   hashPrefix,
+  hex,
   verify,
   scopeAddress,
 } from "aamio";
 import * as aamioFiles from "./try-aamio-files.js?v=20261225a";
 import { makeCard, readCard, usableCard, usableKey, decodedBytes, decodedText, makeDevicePacket, readDevicePacket, meterValue, toneState, randomScopeKey, wavFromChunks, checkCard, proofBand, pokeFields,
   firstAnswer, PROOF_PREFIX, CARD_SLACK_SECONDS, CONTACT_TEXT, CONTACT_SECONDS, CONTACT_FRAGMENT, contactFragment, readContactFragment } from "./try-aamio-earshot.js?v=20261225a";
-import { makeTalk, seen, partyOf, sameParty, nextPeer, draftId, wordsOf, HEARD_TITLE } from "./try-aamio-talk.js?v=20261226c";
-import { makePeople } from "./try-aamio-people.js?v=20261226c";
-import { makeAttachments } from "./try-aamio-attachments.js?v=20261225a";
-import { mountEmoji } from "./try-aamio-emoji.js?v=20261226c";
-import { makeDecisions } from "./try-aamio-decision-ui.js?v=20261226a";
-import { questionOf, mountQuestion } from "./try-aamio-question.js?v=20261226q";
+import { makeTalk, seen, partyOf, sameParty, nextPeer, draftId, wordsOf, HEARD_TITLE } from "./try-aamio-talk.js?v=20261228a";
+import { makePeople } from "./try-aamio-people.js?v=20261228a";
+import { makeAttachments } from "./try-aamio-attachments.js?v=20261228a";
+import { mountEmoji } from "./try-aamio-emoji.js?v=20261228a";
+import { makeDecisions } from "./try-aamio-decision-ui.js?v=20261228a";
+import { questionOf, mountQuestion } from "./try-aamio-question.js?v=20261228a";
 import { openCamera } from "./try-aamio-camera.js?v=20261223b";
-import { initDesk, draw as drawCode } from "./try-aamio-desk.js?v=20261226c";
-import { mountPoke, parsePartner } from "./try-aamio-poke.js?v=20261226c";
+import { initDesk, draw as drawCode } from "./try-aamio-desk.js?v=20261228a";
+import { mountPoke, parsePartner } from "./try-aamio-poke.js?v=20261228a";
+import { unlock, mountKeep } from "./try-aamio-keep.js?v=20261228a";
 
 window.__tryAamioLoaded = true;
 
@@ -51,9 +54,13 @@ const PAGE = "https://aisense.no/try-aamio";
 const TABS = ["another-device", "earshot", "files", "ask-a-model", "live-desk", "inside"];
 const LAB = ["proof-of-work", "round-trip", "receipts"];
 const ADDRESS = /^[a-z2-7]{20}$/;
+// What someone asked this page to keep on their device waits behind its lock. Nothing here starts, and there is no key, before
+// it has been opened, left alone or deleted.
+const kept = await unlock({ setText, setWaiting });
 // One key for the whole tab, as aamio has one key per agent: every inbox, the card, the answers, first contact and
-// the file test sign with it, and it ends when the tab closes. The round trip and Ask a model make their own keys.
-const tabKeys = Keys.generate();
+// the file test sign with it, and it ends when the tab closes, unless the visitor keeps it. The round trip and Ask a model
+// make their own keys.
+const tabKeys = kept.state ? Keys.fromSeedHex(kept.state.seed) : Keys.generate();
 
 // aamio.at keeps nothing of an inbox that was closed, or that ran out some minutes ago. A message to its address opens a
 // new inbox there, which nobody reads, and is answered like any other. So this tab looks for the inbox before each message.
@@ -1104,6 +1111,8 @@ function showPeer({ draft = "", help = "", same = false, newcomer } = {}) {
   people.show(peer, custom, newcomer);
   decisions.refresh();
   attachments.refresh();
+  keeping.refresh();
+  keeping.changed();
 }
 
 // Start with someone, or go on: the box comes to that place, and the field writes to them once they can be reached.
@@ -1124,6 +1133,19 @@ function readyToWrite(box) {
   if (!compact.matches && !box.form.hidden) box.field.focus({ preventScroll: true });
 }
 
+// The answer goes to whoever asked, and never by way of the field. So the line needs no button that leads there.
+function poseQuestion(line, party, question) {
+  line.answer.remove();
+  mountQuestion({ ...question, line, settle: talk.settle, setWaiting, describe,
+    answer: question.answerDecision || ((reply) => sendControl(party, { text: reply })) });
+  if (!question.answerDecision) return;
+  const notice = document.createElement("div");
+  notice.className = "try-decision-privacy";
+  notice.textContent = "They can save your signed answer.";
+  line.querySelector(".try-question").before(notice);
+  talk.settle();
+}
+
 // A line from someone else goes into the conversation, and the conversation into sight.
 function heardLine({ who, text, how, at, party = null, post = null, id, attachment = false, question = null }) {
   // Someone who alone has this inbox's address is who writes to it, also from an address or a key not seen before.
@@ -1135,19 +1157,7 @@ function heardLine({ who, text, how, at, party = null, post = null, id, attachme
   line.party = party;
   if (party?.sealed && !party.post) line.classList.add("is-private");
   emoji.bind(line, party, id);
-  if (question) {
-    // The answer goes to whoever asked, and never by way of the field. So the line needs no button that leads there.
-    line.answer.remove();
-    mountQuestion({ ...question, line, settle: talk.settle, setWaiting, describe,
-      answer: question.answerDecision || ((reply) => sendControl(party, { text: reply })) });
-    if (question.answerDecision) {
-      const notice = document.createElement("div");
-      notice.className = "try-decision-privacy";
-      notice.textContent = "They can save your signed answer.";
-      line.querySelector(".try-question").before(notice);
-      talk.settle();
-    }
-  }
+  if (question) poseQuestion(line, party, question);
   const same = Boolean(peer) && chosen !== peer;
   if (chosen !== peer) talk.say("");
   const newcomer = people.received(party, chosen, peer);
@@ -1515,12 +1525,16 @@ function inboxEnded(session, why = "") {
   else setText($("recv-state"), text + " Open a new one to go on.", why ? "is-bad" : "");
   // A box nobody wrote in has nothing left to show.
   placeTalk();
+  keeping.changed();
 }
 
 async function listenTo(session) {
   try {
-    for await (const message of session.client.listen(session.inbox, { wait: 25, signal: session.stop.signal })) {
+    for await (const message of session.client.listen(session.inbox, { after: session.after, wait: 25, signal: session.stop.signal })) {
       if (mine !== session) return;
+      // What is kept on the device goes on after this message. Its line is there before anything is saved.
+      session.after = message.seq;
+      keeping.changed();
       const party = partyOf(message);
       if (decisions.receive(message, party, (question) => {
         tabClient.heardFrom(party.w, message.json);
@@ -1556,8 +1570,7 @@ function listening() {
 // Every way to open the inbox ends here, inside the exclusive lock its button already holds. Open an inbox gives ten
 // minutes and starts a new conversation. Play a card and the first line to someone keep the conversation there is.
 const INBOX_SECONDS = 600;
-async function startInbox(seconds = INBOX_SECONDS, { keep = false } = {}) {
-  const client = tabClient;
+async function startInbox(seconds = INBOX_SECONDS, { keep = false, show = !keep } = {}) {
   const inbox = await openInbox(seconds, { signedOnly: false, gate: { advise: { pow: { bits: 16 } } } });
   $("recv-confirm").hidden = true;
   clearInboxQr();
@@ -1580,20 +1593,25 @@ async function startInbox(seconds = INBOX_SECONDS, { keep = false } = {}) {
     dismiss("talk-other");
   }
   // An inbox opened for one person's answer is known to that person only, until its address goes elsewhere too.
-  mine = { client, inbox, stop: new AbortController(), ended: false, given: new Set(keep ? [] : ["anyone"]) };
+  attend({ inbox, given: show ? ["anyone"] : [], after: 0 }, show);
+}
+
+// The tab listens to an inbox: one it has just opened, or the one that was open when what is kept here was locked.
+function attend({ inbox, given, after }, show) {
+  mine = { client: tabClient, inbox, stop: new AbortController(), ended: false, given: new Set(given), after };
   $("recv-w").textContent = inbox.w;
   $("recv-copy").textContent = "Copy address";
   $("recv-copy").disabled = false;
-  $("recv-key").textContent = short(client.keys.public);
+  $("recv-key").textContent = short(tabKeys.public);
   $("recv-box").hidden = false;
-  $("recv-way").open = !keep;
+  $("recv-way").open = show;
   $("recv-open").textContent = "Open a new inbox";
   $("recv-open").className = "try-small-button";
   setText($("recv-state"), "");
   talk.listening("Waiting for messages...", inbox.expireAt);
   startCountdown(inbox.expireAt);
   renderCode();
-  if (!keep) syncInboxQr();
+  if (show) syncInboxQr();
   listenTo(mine);
   showPeer();
   placeTalk();
@@ -1602,7 +1620,8 @@ async function startInbox(seconds = INBOX_SECONDS, { keep = false } = {}) {
 const openNew = exclusive(async () => {
   home = "inbox";
   loadReader();
-  await startInbox();
+  // Someone who keeps their contacts and messages keeps them here as well.
+  await startInbox(INBOX_SECONDS, { keep: keeping.on(), show: true });
 }, (error) => {
   setText($("recv-state"), "Could not open a new inbox. " + describe(error), "is-bad");
 });
@@ -1610,6 +1629,7 @@ const openNew = exclusive(async () => {
 $("recv-open").addEventListener("click", () => {
   if (!listening()) { openNew(); return; }
   $("recv-confirm-w").textContent = mine.inbox.w;
+  $("recv-confirm-clears").hidden = keeping.on();
   $("recv-confirm").hidden = false;
   $("recv-confirm-no").focus();
 });
@@ -3544,10 +3564,12 @@ document.addEventListener("visibilitychange", () => {
     setText(startOut, "Listening stopped when you left the page.");
   }
 });
+// What goes with the tab whatever is kept on the device.
+const going = () => Boolean(contact || desk.isOpen() || fileRun || askRun || (keeping.on() && attachments.holds()));
 // A tab that is closed or loaded anew loses its messages and drafts, and nobody can answer it any more. So the browser asks
 // first, in its own words, for as long as anything is open here. Safari on an iPhone has no such question.
 window.addEventListener("beforeunload", (event) => {
-  if (!(listening() || contact || desk.isOpen() || fileRun || askRun)) return;
+  if (keeping.leaving() || !(going() || (listening() && !keeping.safe()))) return;
   event.preventDefault();
   event.returnValue = true;
 });
@@ -3616,13 +3638,86 @@ function followHash({ scroll }) {
   catchUp();
 }
 
+// ------------------------------------------------------------------- kept --
+//
+// What a visitor keeps on the device: the key, whom they have met, the lines, what they have written and not sent, and the
+// inbox for the minutes it has left. A line says itself what belongs to it beside its words. Notes about an inbox that has
+// come and gone are left out.
+
+const known = (party) => (party?.w ? { key: party.key, w: party.w, sealed: party.sealed } : null);
+
+function snapshot() {
+  const { id, w, expireAt, allow, clockOffset, instance } = mine?.inbox ?? {};
+  return {
+    version: 1,
+    seed: hex(tabKeys.seed),
+    people: people.list().filter(({ party }) => known(party))
+      .map(({ party, count }) => ({ party: known(party), count, theirs: tabClient.theirs.has(party.w) || Boolean(party.device) })),
+    peer: known(peer),
+    home: PLACES[home] === "earshot" ? home : "inbox",
+    lines: talk.lines().filter((line) => !line.sessionNote).map((line) => ({ ...line.said, party: known(line.party),
+      sealed: line.classList.contains("is-private"), delivery: line.delivery, marks: emoji.marks(line), ...line.extra?.() })),
+    drafts: talk.drafts(),
+    inbox: listening() ? { inbox: { id, w, expireAt, allow, clockOffset, instance }, given: [...mine.given], after: mine.after } : null,
+  };
+}
+
+function relive({ party, sealed, delivery, marks, question, decision, asked, file, ...said }) {
+  if (said.note) return void (talk.note(said.note).party = party);
+  const line = talk.add({ ...said, whole: true, answer: party && !said.mine ? () => choosePeer(party) : null });
+  line.party = party;
+  line.delivery = delivery;
+  line.classList.toggle("is-private", sealed);
+  emoji.bind(line, party, marks?.id, marks);
+  if (question) poseQuestion(line, party, { ...(decision ? decisions.again.received(party, decision) : question), was: question });
+  if (asked) decisions.again.asked(line, asked);
+  if (file) attachments.again(line, file);
+}
+
+function comeBack({ people: met, peer: last, lines, drafts, inbox, home: place }) {
+  home = place;
+  // On the page first: a question that waits for its answer is given up when its line is not there.
+  document.querySelector('[data-talk="start"]').append(talk.element);
+  for (const { party, count, theirs } of met) {
+    people.put(party, count);
+    if (theirs) tabClient.theirs.add(party.w);
+  }
+  talk.fill(drafts);
+  peer = last && people.latest(last);
+  // The inbox comes first, since a question that is still open goes on in it.
+  if (inbox && inbox.inbox.expireAt > Date.now() / 1000) attend(inbox, false);
+  for (const line of lines) {
+    // One line that cannot be shown here does not keep the others away.
+    try { relive(line); } catch { /* It is left out. */ }
+  }
+  if (!listening() && lines.length) {
+    talk.note("Inboxes last for minutes, so yours has closed. Show or scan a contact card to go on.").sessionNote = true;
+  }
+  showPeer();
+  startStep(listening() ? "talk" : "choose");
+}
+
+const keeping = mountKeep({ talk, aside: kept.aside, snapshot, exclusive, bring, setText, setWaiting,
+  worth: () => people.list().length > 0,
+  custom: () => $("start").hidden,
+  idle: () => !(busy || listening() || going()),
+  close: async () => { if (listening()) await tabClient.close(mine.inbox).catch(() => {}); } });
+if (kept.state) comeBack(kept.state);
+
 // On arrival, and when a link on the page or the back button changes the
 // fragment without loading the page again.
 const initialHash = /^#poke[&?%]/i.test(location.hash) ? "" : location.hash;
 followHash({ scroll: true });
+// Whoever opened what is kept here sees it, unless a link they came by asks for something first.
+if (kept.state && talk.lines().length && $("start-review").hidden && shown(talk.element)) {
+  bringTalk(talk);
+  readyToWrite(talk);
+}
 // Native fragment scrolling on a cold load can run after the module, and what stands above the tabs can still change its
 // height. The tabs keep their place below the site header until the visitor does something.
 function alignTabs() {
+  // Someone who has opened a lock is at their messages by now.
+  if (kept.state) return;
   const auto = !initialHash || initialHash === "#start";
   if (!auto && ![...TABS, ...LAB, "qrcast", "messages", "desk"].includes(initialHash.slice(1).split("&")[0])) return;
   requestAnimationFrame(() => {

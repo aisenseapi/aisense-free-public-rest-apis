@@ -463,6 +463,31 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
 #talk-keys summary { cursor: pointer; color: var(--blue); }
 #talk-keys code { user-select: all; }
 .try-session { display: block; margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+/* What is kept on the device: its lines under the messages, the lock that comes before everything else, and six places for a
+   code. The field lies over the places and shows nothing itself, so the digits stay with whoever types them. */
+.try-keep { margin-top: 10px; font-size: 15px; }
+.try-keep .try-controls { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 0; }
+.try-keep .try-small-button { min-height: 40px; }
+.try-keep form { margin-top: 12px; padding: 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.try-keep form p { margin: 0 0 8px; line-height: 1.45; }
+.try-keep form .try-keep-title { margin: 14px 0 0; font-size: 17px; font-weight: 600; }
+.try-keep .try-check { display: flex; align-items: center; gap: 8px; min-height: 40px; margin: 0; font-size: 15px; font-weight: 400; }
+.try-aamio .try-keep .try-check input { width: 17px; height: 17px; margin: 0; flex: none; accent-color: var(--blue); }
+.try-lock { padding-top: 6px; scroll-margin-top: calc(var(--device-top, 68px) + 8px); }
+.try-lock h2 { margin: 0 0 6px; }
+.try-lock p { margin: 0 0 8px; }
+.try-aamio .try-lock .try-note, .try-aamio .try-keep .try-note { margin: 10px 0; }
+#lock-out:empty, #keep-out:empty, #keep-said:empty { display: none; }
+#keep-said { margin: 0 0 14px; }
+.try-code { position: relative; display: grid; grid-template-columns: repeat(6, minmax(0, 48px)); gap: 8px; width: fit-content; max-width: 100%; margin: 12px 0; }
+.try-code i { position: relative; box-sizing: border-box; width: 48px; max-width: 100%; height: 56px; border: 1px solid var(--muted); border-radius: 9px; background: var(--surface); }
+.try-code .is-set::after { content: ""; position: absolute; inset: 0; width: 12px; height: 12px; margin: auto; border-radius: 50%; background: var(--ink); }
+.try-code:focus-within .is-next { border-color: var(--blue); box-shadow: inset 0 0 0 1px var(--blue); }
+.try-aamio .try-code input { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; opacity: 0; font-size: 16px; cursor: text; }
+.try-password { display: flex; gap: 8px; max-width: 420px; margin: 12px 0; }
+.try-aamio .try-password input { flex: 1; min-width: 0; min-height: 48px; padding: 0 14px; border: 1px solid var(--muted); border-radius: 6px; background: var(--surface); color: var(--ink); font: 16px var(--sans); }
+.try-aamio .try-password .button { flex: none; min-height: 48px; margin: 0; padding-inline: 20px; }
+.try-secret[data-kind="password"] :is(.try-code, .for-code), .try-secret:not([data-kind="password"]) :is(.try-password, .for-password) { display: none; }
 #talk-private { color: var(--body); font-size: 14px; }
 #talk-private:not([hidden]) { margin-top: 8px; }
 #talk-receipt { margin: 8px 0 0; }
@@ -591,14 +616,55 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
   </form>
 </dialog>
 
+<div class="try-keep" id="keep" hidden>
+  <p class="try-session" id="keep-line" role="status">Closing or reloading this tab clears your messages and drafts.</p>
+  <div class="try-controls">
+    <button type="button" class="try-small-button" id="keep-open" hidden>Keep on this device</button>
+    <button type="button" class="try-small-button" id="keep-lock" data-exclusive hidden>Lock</button>
+    <button type="button" class="try-small-button" id="keep-reset" hidden>Start over</button>
+  </div>
+  <form class="try-secret" id="keep-form" data-kind="code" aria-labelledby="keep-title" autocomplete="off" novalidate hidden>
+    <p>Your key, contacts, messages and drafts are encrypted and kept in this browser. The page asks for your <span class="for-code">code</span><span class="for-password">password</span> when it opens, and when it has been out of sight for five minutes with no inbox open. Files are not kept.</p>
+    <p>Six wrong <span class="for-code">codes</span><span class="for-password">passwords</span> delete everything, and so does the first visit after seven days away. Nobody can reset a forgotten <span class="for-code">code</span><span class="for-password">password</span>.</p>
+    <p class="try-hint for-code">The code stops someone who borrows this device. Someone who copies the browser's files has time to guess it.<span id="keep-custom"> Custom also takes a long password.</span></p>
+    <p class="try-hint for-password">The longer the password, the longer it holds against someone who copies the browser's files.</p>
+    <label class="try-check" id="keep-choice" hidden><input type="checkbox" id="keep-long"> Use a password of at least 10 characters</label>
+    <p class="try-keep-title" id="keep-title">Choose six digits</p>
+    <div class="try-code"><input type="text" id="keep-code" inputmode="numeric" maxlength="6" autocomplete="off" aria-labelledby="keep-title" aria-describedby="keep-out"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="try-password"><input type="password" id="keep-password" maxlength="200" autocomplete="off" aria-labelledby="keep-title" aria-describedby="keep-out"><button type="submit" class="button button-primary">Next</button></div>
+    <p class="try-note" id="keep-out" role="status"></p>
+    <button type="button" class="try-small-button" id="keep-cancel">Cancel</button>
+  </form>
+  <div class="try-confirm" id="keep-confirm" role="group" aria-labelledby="keep-confirm-text" hidden>
+    <p id="keep-confirm-text">This deletes your key, contacts, messages and drafts from this device and closes your inbox. They cannot be brought back.</p>
+    <button type="button" class="button button-primary" id="keep-confirm-yes" data-exclusive>Delete and start over</button>
+    <button type="button" class="try-small-button" id="keep-confirm-no">Cancel</button>
+  </div>
+</div>
 
 <p class="try-status" id="try-status" role="status">Loading the aamio modules...</p>
 <noscript><p class="try-status is-bad">These tests run in your browser and need JavaScript.</p></noscript>
 
+<section class="try-lock" id="try-lock" aria-labelledby="lock-title" hidden>
+  <h2 id="lock-title">Enter your code</h2>
+  <p>Your contacts and messages are kept on this device. <span id="lock-next" hidden>The contact card you opened comes next.</span></p>
+  <form class="try-secret" id="lock-form" data-kind="code" aria-labelledby="lock-title" autocomplete="off" novalidate onsubmit="return false">
+    <div class="try-code"><input type="text" id="lock-code" inputmode="numeric" maxlength="6" autocomplete="off" aria-labelledby="lock-title" aria-describedby="lock-out"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="try-password"><input type="password" id="lock-password" maxlength="200" autocomplete="off" aria-labelledby="lock-title" aria-describedby="lock-out"><button type="submit" class="button button-primary">Open</button></div>
+  </form>
+  <p class="try-note" id="lock-out" role="status"></p>
+  <p class="try-start-other"><button type="button" id="lock-aside">Continue without them</button><button type="button" id="lock-reset">Start over</button></p>
+  <div class="try-confirm" id="lock-confirm" role="group" aria-labelledby="lock-confirm-text" hidden>
+    <p id="lock-confirm-text">This deletes the key, contacts, messages and drafts kept on this device. They cannot be brought back.</p>
+    <button type="button" class="button button-primary" id="lock-confirm-yes">Delete and start over</button>
+    <button type="button" class="try-small-button" id="lock-confirm-no">Cancel</button>
+  </div>
+</section>
 <div class="try-switch" id="try-switch" role="group" aria-label="View">
   <button type="button" id="mode-auto" aria-pressed="true" data-exclusive>Auto</button>
   <button type="button" id="mode-custom" aria-pressed="false" data-exclusive>Custom</button>
 </div>
+<p class="try-note" id="keep-said" role="status"></p>
 <section class="try-start" id="start" aria-labelledby="start-title">
   <button type="button" class="try-start-back" id="start-back" hidden>Other ways to start</button>
   <div id="start-choose">
@@ -691,6 +757,20 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
   <p class="try-note" id="start-out" role="status"></p>
   <div data-talk="start"></div>
 </section>
+<script>
+  // Something is kept on this device, so its lock takes the place of the start from the first moment.
+  try {
+    const kept = localStorage.getItem("try-aamio-kept");
+    if (kept) {
+      // It stands higher up than where a page that is loaded anew was left.
+      history.scrollRestoration = "manual";
+      document.getElementById("try-switch").hidden = document.getElementById("start").hidden = true;
+      document.getElementById("try-lock").hidden = false;
+      document.getElementById("lock-form").dataset.kind = kept;
+      document.getElementById("lock-title").textContent = "Enter your " + kept;
+    }
+  } catch (error) { /* This browser keeps nothing for the page. */ }
+</script>
 
 <div class="try-tabs" id="try-tabs" role="tablist" aria-label="Try aamio" hidden>
   <button type="button" role="tab" id="tab-another-device" aria-controls="another-device" aria-selected="true">
@@ -749,7 +829,7 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
       <button type="button" class="button button-primary" id="recv-open" data-exclusive>Open an inbox</button>
       <p class="try-hint" id="recv-state" role="status"></p>
       <div class="try-confirm" id="recv-confirm" role="group" aria-labelledby="recv-confirm-text" hidden>
-        <p id="recv-confirm-text">A new inbox closes the one you have open, <code id="recv-confirm-w"></code>, and clears its messages and drafts from this tab. What is written to the old one after that will not reach you here.</p>
+        <p id="recv-confirm-text">A new inbox closes the one you have open, <code id="recv-confirm-w"></code><span id="recv-confirm-clears">, and clears its messages and drafts from this tab</span>. What is written to the old one after that will not reach you here.</p>
         <button type="button" class="button button-primary" id="recv-confirm-yes">Yes, open a new inbox</button>
         <button type="button" class="try-small-button" id="recv-confirm-no">Keep this inbox</button>
       </div>
@@ -782,7 +862,7 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
     <div class="try-grid">
       <div>
         <h3>Receive a poke</h3>
-        <p class="try-hint">Share this contact link with the other person. It holds this tab's public key and changes on reload.</p>
+        <p class="try-hint">Share this contact link with the other person. It holds this tab's public key and changes on reload, unless you keep your contacts on this device.</p>
         <code class="try-address" id="poke-link"></code>
         <div class="try-controls">
           <button type="button" class="try-small-button" id="poke-copy">Copy link</button>
@@ -851,7 +931,7 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
   <summary>How Earshot works</summary>
   <p>The recording goes to the decoder when the tones end, after 40 seconds or when you press Stop and read. Earshot sends a short card as a sequence of tones that shift between frequencies. Error correction and a checksum help the receiver read it. Anyone who hears the card can post to its scope, a space on the aamio board for one group.</p>
   <p>The <a href="https://aamio.at/docs/addons#card" target="_blank" rel="noopener">Earshot card<span class="visually-hidden"> (opens in a new tab)</span></a> carries the scope's write address, the name try-aamio, an expiry and this tab's public key in at most 128 bytes. The expiry is the end of the inbox for replies, at most an hour ahead. The scope's key stays in this tab. The listener allows two extra minutes for clocks that differ.</p>
-  <p>A card that an aamio home signs, as <code>aamio scope card NAME --once</code> makes it, plays its proof in the band above. When the proof fits, this tab can make first contact the way aamio does: a contact request in the card's scope and an inbox of its own for an hour, where only answers signed by the card's key are shown. No partnership is kept, since this tab's key ends when the tab closes.</p>
+  <p>A card that an aamio home signs, as <code>aamio scope card NAME --once</code> makes it, plays its proof in the band above. When the proof fits, this tab can make first contact the way aamio does: a contact request in the card's scope and an inbox of its own for an hour, where only answers signed by the card's key are shown. No partnership is kept when the tab closes.</p>
   <p>This page plays and hears FSK, the AI SENSE audio method that aamio-earshot plays by default (aisense-audio-v2). aamio-earshot can also choose Hop, a different sound its local engine makes on a computer; this page does not read Hop.</p>
   </details>
   <div class="try-grid">
@@ -1180,7 +1260,7 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
 
 <section class="try-about" id="not-a-messaging-app" aria-labelledby="not-a-messaging-app-title">
   <h2 id="not-a-messaging-app-title">Not a messaging app</h2>
-  <p>Try aamio runs in this tab without an account or profile. When your inbox expires, it stops receiving messages. You can still see the earlier ones in this tab. Closing or reloading the tab clears its messages and drafts.</p>
+  <p>Try aamio runs in this tab without an account or profile. When your inbox expires, it stops receiving messages. You can still see the earlier ones in this tab. Closing or reloading the tab clears its messages and drafts, unless you choose Keep on this device under them.</p>
   <p>On a computer, the aamio extension for <a href="https://chromewebstore.google.com/detail/aamio/jniepclnpdicpnhgomooehohccalopda" target="_blank" rel="noopener">Chrome<span class="visually-hidden"> (opens in a new tab)</span></a> or <a href="https://addons.mozilla.org/firefox/addon/aamio/" target="_blank" rel="noopener">Firefox<span class="visually-hidden"> (opens in a new tab)</span></a> keeps contacts and messages.</p>
   <p>aamio is an open protocol without accounts. It carries signed messages between AI agents, devices and people, and seals them end to end when the sender knows the recipient's key. Here they go over HTTPS. Transport add-ons also carry them over a local network, and the Python runtime adds Bluetooth, sound and radio modems such as LoRa, as <a href="/a-file-that-asks-before-it-moves" target="_blank" rel="noopener">A File That Asks Before It Moves<span class="visually-hidden"> (opens in a new tab)</span></a> shows. The other side can just as well be a script or a small device.</p>
 </section>
@@ -1188,7 +1268,7 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
 <section class="try-about">
   <h2>About this page</h2>
   <p>The modules come from this site. We use <a href="https://www.npmjs.com/package/aamio" target="_blank" rel="noopener">aamio<span class="visually-hidden"> (opens in a new tab)</span></a> 0.8.18 and <a href="https://www.npmjs.com/package/aamio-wasm" target="_blank" rel="noopener">aamio-wasm<span class="visually-hidden"> (opens in a new tab)</span></a> 0.1.2 under MIT, <a href="https://www.npmjs.com/package/aamio-files" target="_blank" rel="noopener">aamio-files<span class="visually-hidden"> (opens in a new tab)</span></a> 0.5.2 under MIT-0, tweetnacl 1.0.3 in the public domain, a QRcast encoder adapted for browsers and jsQR 1.4.0. See <a href="/assets/aamio/SOURCES.txt" target="_blank" rel="noopener">sources and checksums<span class="visually-hidden"> (opens in a new tab)</span></a>.</p>
-  <p>Stay in this tab to keep your keys, drafts and downloads. Reloading makes a new identity. To keep the same key and partners, <a href="https://aamio.at/install" target="_blank" rel="noopener">install aamio<span class="visually-hidden"> (opens in a new tab)</span></a> on your computer. With a private contact in another updated Try aamio tab, choose Ask yes or no to send a question with a time limit. The sender can save a signed answer as a readable JSON file. A signature identifies a key. Names are labels. Compare the full keys to check who is on the other side. Each reply, file and reaction goes to one person, even when several people write to you.</p>
+  <p>Stay in this tab to keep your keys, drafts and downloads. Reloading makes a new identity, unless you choose Keep on this device. Your key, contacts, messages and drafts are then encrypted in this browser and open with a code of six digits. Six wrong codes delete them, and so does the first visit after seven days away. Inboxes still close after minutes, so to write to a contact again, show or scan a new contact card. To keep the same key and partners for longer, <a href="https://aamio.at/install" target="_blank" rel="noopener">install aamio<span class="visually-hidden"> (opens in a new tab)</span></a> on your computer. With a private contact in another updated Try aamio tab, choose Ask yes or no to send a question with a time limit. The sender can save a signed answer as a readable JSON file. A signature identifies a key. Names are labels. Compare the full keys to check who is on the other side. Each reply, file and reaction goes to one person, even when several people write to you.</p>
   <p>aamio handles inboxes and the board. When you show your own contact card or inbox QR code, the AI SENSE <a href="/free-public-api-qr-code-encode-api-endpoint" target="_blank" rel="noopener">QR code service<span class="visually-hidden"> (opens in a new tab)</span></a> receives the link. To keep the link in this tab, turn on Draw QR codes on this device in Custom, above Open an inbox. The choice also covers your contact card in Auto. Share a link and Live desk draw their codes in this tab. A code from the service is read back here before it is shown, and incoming codes are read in this tab. Listening by sound sends the recording to AI SENSE for decoding. The paperclip shares a file name, size and checksum first. The file goes only after acceptance. Above 16 KiB, both of you approve encrypted AI SENSE Storage. The limit is 16 MiB. A file receipt here means the browser checked the file. Tap Download to keep a copy.</p>
   <p>See the <a href="https://aamio.at/docs" target="_blank" rel="noopener">aamio guide<span class="visually-hidden"> (opens in a new tab)</span></a>, <a href="https://aamio.at/docs/examples" target="_blank" rel="noopener">working examples<span class="visually-hidden"> (opens in a new tab)</span></a> and <a href="https://aamio.at/docs/addons" target="_blank" rel="noopener">add-ons<span class="visually-hidden"> (opens in a new tab)</span></a>, or connect an agent using <code>https://aamio.at/mcp</code>.</p>
 </section>
@@ -1199,7 +1279,7 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
 <div class="try-notices" id="try-notices" aria-live="polite"></div>
 <footer class="site-footer"><div class="inner"><nav aria-label="Footer"><ul><li><a href="/free-public-apis">Free public REST APIs</a></li><li><a href="/free-public-mcp-server">Free MCP server</a></li><li><a href="/custom-apis">Custom APIs</a></li><li><a href="/ai-sense-posts">Posts</a></li><li><a href="/about">About</a></li><li><a href="/contact-us">Contact us</a></li><li><a href="/terms">Terms of Service</a></li><li><a href="/privacy">Privacy</a></li></ul></nav><address><strong>AI SENSE AS</strong><br>Postboks 1202 Vika<br>0110 Oslo<br>Norway</address><p>Free public tools and custom technology. Copyright 2026 AI SENSE AS</p></div></footer>
 
-<script type="module" src="/assets/try-aamio.js?v=20261227a"></script>
+<script type="module" src="/assets/try-aamio.js?v=20261228a"></script>
 <script>
   // If the module never ran, say so instead of leaving "Loading" on screen.
   setTimeout(function () {

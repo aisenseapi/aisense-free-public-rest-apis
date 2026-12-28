@@ -99,19 +99,36 @@ export function makeDecisions({ readable, brief, talk, keys, newId, verify, curr
     words.value = "";
   });
 
+  // The line of a question asked here says what has become of it.
+  function follow(line, q, own, end, words) {
+    const result = el("div", "try-decision-result", words);
+    const count = el("span", "try-left", "");
+    count.setAttribute("aria-live", "off");
+    result.setAttribute("role", "status");
+    result.append(" ", count);
+    line.append(result);
+    const entry = { q, line, session: own, result, count, end, receipt: null };
+    line.extra = () => ({ asked: { q, over: waiting.get(q.to) === entry ? "" : result.textContent, receipt: entry.receipt } });
+    return entry;
+  }
+
+  function close(entry, message, receipt) {
+    entry.result.replaceChildren(message);
+    entry.receipt = receipt;
+    if (!receipt) return;
+    const button = el("button", "try-small-button try-decision-download", "Download receipt");
+    button.type = "button";
+    button.title = "Plain JSON with the question, answer, public keys and signatures";
+    button.addEventListener("click", () => download(receipt));
+    entry.line.append(button);
+  }
+
   function finish(entry, message, receipt = null) {
-    const { q, result, line } = entry;
+    const { q, line } = entry;
     if (waiting.get(q.to) !== entry) return;
     waiting.delete(q.to);
     clearInterval(entry.clock);
-    result.replaceChildren(message);
-    if (receipt) {
-      const button = el("button", "try-small-button try-decision-download", "Download receipt");
-      button.type = "button";
-      button.title = "Plain JSON with the question, answer, public keys and signatures";
-      button.addEventListener("click", () => download(receipt));
-      line.append(button);
-    }
+    close(entry, message, receipt);
     refresh();
     if (line.isConnected) {
       talk.settle();
@@ -161,18 +178,9 @@ export function makeDecisions({ readable, brief, talk, keys, newId, verify, curr
     const q = ask(keys, newId(), to.key, text, issued, ttl);
     dialog.close();
     // Register before sending. A quick reply can arrive ahead of the HTTP acknowledgement.
-    const line = add(to, text);
-    const result = el("div", "try-decision-result", "Sending");
-    const count = el("span", "try-left", "");
-    count.setAttribute("aria-live", "off");
-    result.setAttribute("role", "status");
-    result.append(" ", count);
-    line.append(result);
-    const entry = { q, line, session: own, result, count, end: performance.now() + ttl * 1000 };
-    waiting.set(q.to, entry);
-    entry.clock = setInterval(() => tick(entry), 500);
-    tick(entry);
-    refresh();
+    const entry = follow(add(to, text), q, own, performance.now() + ttl * 1000, "Sending");
+    const { result } = entry;
+    expect(entry);
     talk.settle();
     try {
       await send(to, { format: FORMAT, question: q }, () => waiting.get(q.to) === entry && tick(entry));
@@ -185,6 +193,13 @@ export function makeDecisions({ readable, brief, talk, keys, newId, verify, curr
     }
   }
 
+  function expect(entry) {
+    waiting.set(entry.q.to, entry);
+    entry.clock = setInterval(() => tick(entry), 500);
+    tick(entry);
+    refresh();
+  }
+
   const sendOne = exclusive(request, (error) => {
     if (dialog.open) reason.textContent = describe(error);
     else talk.say(describe(error), "is-bad");
@@ -193,6 +208,35 @@ export function makeDecisions({ readable, brief, talk, keys, newId, verify, curr
     event.preventDefault();
     sendOne();
   });
+
+  // A signed question to this tab, as its line shows it. The answer is signed once and can only be sent again as it is.
+  function pose(q, party, own, signed = null) {
+    const until = q.until - TRAVEL_SECONDS;
+    const end = performance.now() + Math.min((until - q.issued) * 1000, until * 1000 - Date.now() - offset(own));
+    const valid = () => Boolean(own) && session() === own && now(own) < until && performance.now() < end;
+    return { words: q.words, until: until - offset(own) / 1000, closed: () => !valid(), extra: () => ({ decision: { q, signed } }),
+      answerDecision: async (choice) => {
+        if (!valid()) throw Object.assign(new Error("Question closed."), { status: 410 });
+        signed ??= answer(keys, q, choice, Math.max(q.issued, now(own)));
+        if (signed.choice !== choice) throw new Error("Only the original answer can be sent again.");
+        await send(party, { format: FORMAT, answer: signed }, valid);
+      } };
+  }
+
+  // Lines that were kept on this device. A question goes on while its time and the inbox it is answered in last.
+  const again = {
+    asked(line, { q, over, receipt }) {
+      const own = session();
+      const entry = follow(line, q, own, performance.now() + q.until * 1000 - Date.now() - offset(own), "Waiting");
+      over ||= !own ? "Inbox closed" : q.until <= now(own) ? "Time expired" : "";
+      if (over) close(entry, over, receipt);
+      else expect(entry);
+    },
+    received(party, { q, signed }) {
+      received.set(q.from + "/" + q.id, q.until);
+      return pose(q, party, session(), signed);
+    },
+  };
 
   function receive(message, party, hear) {
     // Other clients may legitimately send a field named decision alongside ordinary text.
@@ -206,16 +250,7 @@ export function makeDecisions({ readable, brief, talk, keys, newId, verify, curr
       for (const [key, until] of received) if (until <= now(own)) received.delete(key);
       if (received.has(id) || received.size >= 200) return true;
       received.set(id, q.until);
-      const until = q.until - TRAVEL_SECONDS;
-      const end = performance.now() + Math.min((until - q.issued) * 1000, until * 1000 - Date.now() - offset(own));
-      const valid = () => session() === own && now(own) < until && performance.now() < end;
-      let signed = null;
-      hear({ words: q.words, until: until - offset(own) / 1000, closed: () => !valid(), answerDecision: async (choice) => {
-        if (!valid()) throw Object.assign(new Error("Question closed."), { status: 410 });
-        signed ??= answer(keys, q, choice, Math.max(q.issued, now(own)));
-        if (signed.choice !== choice) throw new Error("Only the original answer can be sent again.");
-        await send(party, { format: FORMAT, answer: signed }, valid);
-      } });
+      hear(pose(q, party, own));
     } else {
       const entry = waiting.get(party?.key);
       if (!entry || !tick(entry)) return true;
@@ -234,5 +269,5 @@ export function makeDecisions({ readable, brief, talk, keys, newId, verify, curr
   }
 
   refresh();
-  return { refresh, receive, ended };
+  return { refresh, receive, ended, again };
 }
