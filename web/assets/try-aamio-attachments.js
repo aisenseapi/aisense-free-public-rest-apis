@@ -24,7 +24,8 @@ function summary({ name, size }) {
 // A download always needs a tap. No HTML or other incoming file is opened or rendered by the conversation.
 function download(name, bytes) {
   const file = new Blob([bytes], { type: "application/octet-stream" });
-  return button("Download", () => {
+  const press = button("Download", () => {
+    press.dataset.taken = "true";
     const href = URL.createObjectURL(file);
     const link = item("a", "", { href, download: name, hidden: true });
     document.body.append(link);
@@ -32,6 +33,7 @@ function download(name, bytes) {
     link.remove();
     setTimeout(() => URL.revokeObjectURL(href), 60_000);
   }, "try-file-download");
+  return press;
 }
 
 export function makeAttachments({ talk, current, label, send, add }) {
@@ -249,6 +251,9 @@ export function makeAttachments({ talk, current, label, send, add }) {
       stop: new AbortController(), wire: files.protocol(offer.size) };
     active.set(job.id, job);
     seen.add(job.id);
+    // Neither the bytes nor a transfer outlive the page.
+    line.extra = () => ({ file: active.has(job.id) ? "The transfer stopped when the page closed."
+      : downloads.has(status) ? "File checked. Files are not kept here, so ask for it again." : status.textContent });
     return job;
   }
   const control = (job, kind) => send(job.party, files.message(job.wire.control(kind, job.offer)));
@@ -388,6 +393,13 @@ export function makeAttachments({ talk, current, label, send, add }) {
 
   return {
     refresh, offer, receive,
+    // A file's line that was kept says how the transfer ended.
+    again(line, words) {
+      line.querySelector(".try-talk-words").after(item("div", "try-file-status", { textContent: words }));
+      line.extra = () => ({ file: words });
+    },
+    // A file that waits to be sent or downloaded, or is on its way, goes with the page.
+    holds: () => drafts.size + active.size > 0 || [...downloads.values()].some(({ actions }) => actions.querySelector(".try-file-download:not([data-taken])")),
     hasDraft: () => privateLine(current()) && drafts.has(current().key),
     clear() {
       for (const job of active.values()) finish(job, "Stopped.");

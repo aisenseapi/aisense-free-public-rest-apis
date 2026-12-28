@@ -24,8 +24,9 @@ export function questionOf(message, party, now = Date.now() / 1000) {
 }
 
 // line is the question's line in the box. answer(text) sends one answer and resolves once it is delivered. ended is told
-// the choice, or nothing when the time ran out.
-export function mountQuestion({ line, words, code = "", until, answer, settle, setWaiting, describe, closed = () => false, ended = () => {} }) {
+// the choice, or nothing when the time ran out. was is how it stood when the line was kept on this device, and extra() what
+// else belongs to it there.
+export function mountQuestion({ line, words, code = "", until, answer, settle, setWaiting, describe, closed = () => false, ended = () => {}, was = {}, extra = () => ({}) }) {
   const came = performance.now();
   const text = line.querySelector(".try-talk-words");
   const status = item("div", "try-file-status", { tabIndex: -1 });
@@ -33,7 +34,9 @@ export function mountQuestion({ line, words, code = "", until, answer, settle, s
   const left = item("span", "try-left");
   const buttons = ["Yes", "No"].map((choice) => item("button", "try-small-button", { type: "button", textContent: choice, onclick: () => press(choice) }));
   let open = true;
-  let tried = false;
+  let tried = was.tried || "";
+  let over = was.over || null;
+  let clock = null;
   // The answer is to every word, so all of them are shown, also where the box would have cut an ordinary message short.
   text.textContent = words;
   text.id = "question-" + ++count;
@@ -52,11 +55,22 @@ export function mountQuestion({ line, words, code = "", until, answer, settle, s
     settle();
   }
 
+  // The words, and more of them for those who look at the details.
+  const last = ([said, detail]) => [said, ...(detail ? [item("span", "try-talk-detail", { textContent: detail })] : [])];
   function end(choice, ...said) {
     clearInterval(clock);
     open = false;
-    show(false, ...said);
+    over = said;
+    show(false, ...last(said));
     ended(choice);
+  }
+
+  // Once an answer may have arrived, only the same one can be sent again.
+  function only(choice) {
+    const [mine, other] = choice === "Yes" ? buttons : [...buttons].reverse();
+    tried = choice;
+    other.remove();
+    return mine;
   }
 
   function tick() {
@@ -71,9 +85,7 @@ export function mountQuestion({ line, words, code = "", until, answer, settle, s
     tick();
     if (!open || performance.now() - came < TOO_SOON_MS) return;
     open = false;
-    tried = true;
-    const [mine, other] = choice === "Yes" ? buttons : [...buttons].reverse();
-    other.remove();
+    const mine = only(choice);
     show(false);
     setWaiting(status, "Sending your answer...");
     settle();
@@ -91,10 +103,16 @@ export function mountQuestion({ line, words, code = "", until, answer, settle, s
     }
     // The workflow stops waiting when the clock here runs out, so an answer that took longer may have come too late.
     if (Date.now() / 1000 >= until) return end(undefined, OVER);
-    end(choice, `You answered ${choice}.`, code && item("span", "try-talk-detail", { textContent: ` Sent as ${reply}.` }));
+    end(choice, `You answered ${choice}.`, code && ` Sent as ${reply}.`);
   }
 
-  const clock = setInterval(tick, 1000);
+  line.extra = () => ({ question: { words, code, until, tried, over }, ...extra() });
+  if (over) return show(false, ...last(over));
+  if (tried) {
+    only(tried).textContent = `Send ${tried} again`;
+    show(true, "Could not confirm your answer. It may have arrived, so only the same answer can be sent again.");
+  }
+  clock = setInterval(tick, 1000);
   tick();
   settle();
 }

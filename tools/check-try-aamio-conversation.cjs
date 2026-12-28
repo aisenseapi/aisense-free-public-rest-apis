@@ -18,7 +18,6 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const web = path.resolve(__dirname, '../web');
 const origin = 'https://two-devices.invalid';
 const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*, authorization', 'access-control-allow-methods': 'GET, PUT, POST, DELETE' };
-const now = () => Math.floor(Date.now() / 1000);
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const base32 = (bytes) => {
   const bits = [...bytes].map((n) => n.toString(2).padStart(8, '0')).join('');
@@ -78,8 +77,10 @@ function world() {
   const uploads = [];
   const posts = [];
   const log = [];
-  // The life an inbox is given in place of the one it was asked for, and how long the service takes to open it.
-  const rules = { life: 0, slow: 0 };
+  // The life an inbox is given in place of the one it was asked for, how long the service takes to open it, and the days
+  // that have gone by.
+  const rules = { life: 0, slow: 0, days: 0 };
+  const now = () => Math.floor(Date.now() / 1000 + rules.days * 86400);
   const qr = { calls: 0, fail: false, payloads: [], image: qrPng };
   let card = null;
   const put = (w, body, headers = {}) => {
@@ -202,11 +203,26 @@ const SCREENS = { computer: [1280, 800], phone: [390, 660], small: [320, 568], s
 
 async function device(browser, aamio, screen, hash) {
   const [width, height] = SCREENS[screen];
-  const page = await browser.newPage({ viewport: { width, height }, serviceWorkers: 'block', permissions: ['microphone'], reducedMotion: 'reduce' });
+  return tab(await browser.newContext({ viewport: { width, height }, serviceWorkers: 'block', permissions: ['microphone'], reducedMotion: 'reduce' }), aamio, hash);
+}
+
+// One more tab of the same browser has the same storage.
+async function tab(context, aamio, hash) {
+  const page = await context.newPage();
   page.setDefaultTimeout(9000);
   page.problems = [];
+  page.aamio = aamio;
   page.on('pageerror', (error) => page.problems.push(error.message));
   await page.addInitScript(() => {
+    // A visit that comes days later, for what the browser keeps.
+    const days = location.protocol === 'https:' && Number(localStorage.getItem('test-later'));
+    if (days) {
+      const wall = Date.now.bind(Date);
+      window.Date = class extends Date {
+        constructor(...given) { super(...(given.length ? given : [wall() + days])); }
+        static now() { return wall() + days; }
+      };
+    }
     // Playwright's routing does not reach the module request of an AudioWorklet, so the page hands it over as a blob.
     const addModule = AudioWorklet.prototype.addModule;
     AudioWorklet.prototype.addModule = async function (url, options) {
@@ -392,6 +408,15 @@ const heard = async (page) => {
 const notice = (page, kind = 'talk') => page.locator(`.try-notice[data-kind=${kind}]`);
 // The page has come to rest. After the wheel or a key the browser goes on moving it for a while, also past a place that the page
 // has gone to meanwhile.
+// A finger that moves the page. It is still there when the page hears of the scroll, also when the machine is slow to say so.
+const finger = (page, by) => page.evaluate((far) => {
+  const here = () => dispatchEvent(new Event('touchmove'));
+  const before = scrollY;
+  here();
+  addEventListener('scroll', here, { once: true, capture: true });
+  scrollTo({ top: before + far, behavior: 'instant' });
+  if (scrollY === before) removeEventListener('scroll', here, true);
+}, by);
 const atRest = (page) => page.evaluate(() => new Promise((done) => {
   let last = NaN;
   let same = 0;
@@ -635,6 +660,57 @@ const buttonsShow = (page, box = '#talk-log') => page.waitForFunction((id) => {
 const questionSays = (page, words) => page.waitForFunction((text) => [...document.querySelectorAll('#talk-log .try-file-status')].pop()?.innerText.startsWith(text), words);
 // The buttons take no press in their first half second and a little more: it was meant for what stood there before.
 const readQuestion = () => pause(700);
+
+// What is kept on the device. The sixth digit sends the code by itself.
+const CODE = '482915';
+async function typeCode(page, code = CODE, at = '#lock-code') {
+  await page.focus(at);
+  await page.keyboard.type(code);
+}
+async function keepHere(page, code = CODE) {
+  await page.click('#keep-open');
+  await typeCode(page, code, '#keep-code');
+  await page.waitForSelector('#keep-title:text-is("Type the six digits once more")');
+  await typeCode(page, code, '#keep-code');
+  await page.waitForSelector('#keep-lock:visible');
+}
+const NOTHING = { names: [], mark: null };
+async function anew(page) {
+  await page.reload();
+  await page.waitForSelector('#try-lock:visible');
+  await page.waitForFunction(() => document.getElementById('try-status').hidden);
+}
+// The next visit, days after this one.
+async function later(page, days) {
+  page.aamio.rules.days = days;
+  await page.evaluate((ms) => localStorage.setItem('test-later', ms), days * 86400e3);
+  await page.reload();
+  await page.waitForFunction(() => window.__tryAamioLoaded && document.getElementById('try-status').hidden);
+}
+async function twoMet(browser, screen) {
+  const aamio = world();
+  const { a, link } = await cardShown(browser, aamio, 'computer');
+  const b = await device(browser, aamio, screen, new URL(link).hash);
+  await b.click('#start-write');
+  await says(b, 'First');
+  await reads(a, 'First');
+  await says(a, 'Hello');
+  await reads(b, 'Hello');
+  return { aamio, a, b, link };
+}
+const shownPeople = (page) => page.evaluate(() => [...document.querySelectorAll('#talk-name, #talk-with, #talk-keys code')].map((item) => item.textContent));
+// The two records the browser holds, and what can be read in them without the code.
+const stored = (page) => page.evaluate(async () => {
+  const names = (await indexedDB.databases()).map(({ name }) => name);
+  if (!names.length) return { names, mark: localStorage.getItem('try-aamio-kept') };
+  const base = await new Promise((done) => { indexedDB.open('try-aamio').onsuccess = (event) => done(event.target.result); });
+  const record = await new Promise((done) => { base.transaction('kept').objectStore('kept').get('profile').onsuccess = (event) => done(event.target.result); });
+  base.close();
+  if (!record) return { names, mark: localStorage.getItem('try-aamio-kept'), empty: true };
+  return { names, mark: localStorage.getItem('try-aamio-kept'), fields: Object.keys(record).sort(), tries: record.tries,
+    words: new TextDecoder('latin1').decode(record.body), size: record.body.byteLength };
+});
+const shownWords = (page) => page.locator('#talk-log > :not([hidden]) .try-talk-words').allInnerTexts();
 
 const myLabel = page => page.textContent('#talk-name .try-person');
 const scenarios = {
@@ -1337,7 +1413,7 @@ const scenarios = {
     const aamio = world();
     const a = await device(browser, aamio, 'phone', '');
     // Auto is Auto (Admin, 22 December 2026): the choice to draw codes here stands in Custom, above Open an inbox.
-    assert.equal(await a.locator('#start input[type="checkbox"], #start .try-qr-choice').count(), 0, 'Auto offers no QR choice');
+    assert.equal(await a.locator('#start input[type="checkbox"]:visible, #start .try-qr-choice').count(), 0, 'Auto offers no QR choice');
     await a.click('#mode-custom');
     await a.check('#recv-local-qr');
     await a.click('#mode-auto');
@@ -2395,7 +2471,7 @@ const scenarios = {
       await b.fill('#talk-text', 'Keep this draft');
       if (keys) await keyboardUp(b, keys.high || 250, keys);
       const byHand = async (by) => {
-        if (keys) await b.evaluate((far) => { dispatchEvent(new Event('touchmove')); scrollTo({ top: scrollY + far, behavior: 'instant' }); }, by);
+        if (keys) await finger(b, by);
         else if (pages && by < -100) for (let left = pages; left; left--) await b.keyboard.press('PageUp', { delay: 200 });
         else {
           // Beside the lines, which would take the wheel for themselves.
@@ -2551,7 +2627,7 @@ const scenarios = {
       await turn(true, { busy: 0 });
       await pause(700);
       await aboveKeyboard(b, ['#talk-write'], `${what}, before the finger`);
-      await b.evaluate(() => { dispatchEvent(new Event('touchmove')); scrollBy({ top: -400, behavior: 'instant' }); });
+      await finger(b, -400);
       const left = await place();
       await pause(1300);
       assert.equal(await place(), left, `${what}: the page stays where the finger left it`);
@@ -2654,6 +2730,597 @@ const scenarios = {
     assert.deepEqual(await asks(b, anew(b)), gone, 'the inbox has expired');
     assert.deepEqual(await asks(a, anew(a), { stay: false }), ['beforeunload', false], 'whoever leaves, leaves');
     return [a, b, c];
+  },
+
+  // What someone keeps on their device is there again after the page has been loaded anew, and the inbox goes on.
+  async kept(browser) {
+    const aamio = world();
+    const { a, link } = await cardShown(browser, aamio, 'computer');
+    const b = await device(browser, aamio, 'small', new URL(link).hash);
+    assert.equal(await b.isVisible('#keep-open'), false, 'there is nobody to keep yet');
+    await b.click('#start-write');
+    await says(b, 'First');
+    await reads(a, 'First');
+    await says(a, 'Hello');
+    await reads(b, 'Hello');
+    await b.locator('.is-theirs .try-react').last().click();
+    await b.locator('#talk-emojis button', { hasText: '👍' }).click();
+    await a.waitForSelector('.try-reactions .is-other:text-is("👍")');
+    assert.deepEqual(await stored(b), NOTHING, 'nothing is stored unasked');
+    await b.click('#keep-open');
+    assert.ok(await b.isHidden('#keep-choice') && await b.isVisible('#keep-custom'), 'Auto offers no other choice');
+    await typeCode(b, '123456', '#keep-code');
+    await b.waitForSelector('#keep-out.is-bad:has-text("easy to guess")');
+    await typeCode(b, CODE, '#keep-code');
+    await typeCode(b, '482916', '#keep-code');
+    await b.waitForSelector('#keep-out.is-bad:has-text("different")');
+    assert.deepEqual(await stored(b), NOTHING, 'nothing is stored before the code is chosen');
+    await b.click('#keep-cancel');
+    await keepHere(b);
+    await inView(b, ['#talk-log > :last-child', '#talk-text', '#keep-line', '#keep-lock']);
+    const who = await shownPeople(b);
+    await b.fill('#talk-text', 'Half written');
+    await pause(700);
+    const { words, ...rest } = await stored(b);
+    assert.deepEqual({ ...rest, size: rest.size > 500 }, { names: ['try-aamio'], mark: 'code', tries: 0, size: true,
+      fields: ['body', 'iv', 'kind', 'owner', 'salt', 'seen', 'tries', 'version'] });
+    assert.doesNotMatch(words, /First|Hello|Half|seed|people|lines/, 'what is kept cannot be read without the code');
+    const opened = aamio.log.filter((what) => what === 'open').length;
+    await anew(b);
+    assert.deepEqual(await Promise.all(['#start', '#try-switch', '#talk', '#try-tabs'].map((id) => b.isVisible(id))), [false, false, false, false], 'only the lock is there');
+    assert.doesNotMatch(await b.innerText('body'), /Hello|Half written/);
+    await inView(b, ['#lock-title', '#lock-code', '#lock-reset']);
+    await says(a, 'While it was locked');
+    await typeCode(b, '482916');
+    await b.waitForSelector('#lock-out.is-bad:text-is("Wrong code. 5 tries left before everything kept here is deleted.")');
+    // A press on the first place, with three digits in: the next one still goes behind them.
+    await typeCode(b, CODE.slice(0, 3));
+    assert.deepEqual(await b.locator('#lock-form .try-code i').evaluateAll((all) => all.map((place) => place.className)), ['is-set', 'is-set', 'is-set', 'is-next', '', '']);
+    await b.click('#lock-code', { position: { x: 3, y: 20 } });
+    await b.keyboard.type(CODE.slice(3));
+    await reads(b, 'While it was locked');
+    assert.equal(await b.inputValue('#lock-code'), '', 'the code does not stay in the page');
+    assert.deepEqual(await shownWords(b), ['First', 'Hello', 'While it was locked'], 'every line is there, and once');
+    assert.deepEqual([await shownPeople(b), await b.inputValue('#talk-text')], [who, 'Half written']);
+    assert.equal(await b.locator('.try-reactions .is-you:visible').innerText(), '👍');
+    assert.equal((await stored(b)).tries, 0, 'the right code clears the count');
+    await b.click('#talk-send');
+    await reads(a, 'Half written');
+    await a.locator('.is-theirs .try-react').first().click();
+    await a.locator('#talk-emojis button', { hasText: '❤️' }).click();
+    await b.waitForSelector('#talk-log .is-mine:has-text("First") .try-reactions .is-other:text-is("❤️")');
+    assert.equal(await a.isVisible('#talk-recipients'), false, 'they are the same contact as before');
+    assert.equal(aamio.log.filter((what) => what === 'open').length, opened, 'the inbox that was open goes on');
+    return [a, b];
+  },
+
+  // Six wrong codes delete it all, however they are spread over visits. A try counts before its answer is known, so nobody
+  // gets one back by closing the page.
+  async keptGuessed(browser) {
+    const { a, b } = await twoMet(browser, 'phone');
+    const before = await b.textContent('#files-mine');
+    await keepHere(b);
+    const wrong = async (left) => {
+      await typeCode(b, '77120' + left);
+      await b.waitForSelector(`#lock-out.is-bad:text-is("Wrong code. ${left === 1 ? 'One try' : left + ' tries'} left before everything kept here is deleted.")`);
+      assert.equal(await b.inputValue('#lock-code'), '', 'the places are empty again');
+    };
+    const stopped = async (code) => {
+      await b.evaluate(() => { crypto.subtle.deriveKey = () => new Promise(() => {}); });
+      const { tries } = await stored(b);
+      await typeCode(b, code);
+      for (let i = 0; i < 40 && (await stored(b)).tries === tries; i++) await pause(50);
+      await b.reload();
+      await b.waitForFunction(() => window.__tryAamioLoaded && document.getElementById('try-status').hidden);
+    };
+    await anew(b);
+    await wrong(5);
+    await stopped('771204');
+    await b.waitForSelector('#lock-out.is-bad:text-is("4 tries left before everything kept here is deleted.")');
+    await wrong(3);
+    await wrong(2);
+    await wrong(1);
+    // Also the right code, when the page is closed before it has opened anything.
+    await stopped(CODE);
+    await b.waitForSelector('#keep-said:has-text("Six wrong tries.")');
+    await inView(b, ['#try-switch', '#keep-said', '#start-show', '#start-scan']);
+    assert.ok(await b.isHidden('#try-lock') && await b.isHidden('#talk'));
+    assert.deepEqual(await stored(b), NOTHING, 'nothing of it is left');
+    assert.notEqual(await b.textContent('#files-mine'), before, 'and the key is new');
+    await b.reload();
+    await b.waitForSelector('#start-show:visible');
+    assert.ok(await b.isHidden('#try-lock') && !await b.textContent('#keep-said'));
+    // Six in a row do it at once.
+    await keepHere(a);
+    await anew(a);
+    for (let i = 5; i >= 0; i--) {
+      await typeCode(a, '77121' + i);
+      await a.waitForFunction((left) => (left ? document.getElementById('lock-out').textContent.includes(left === 1 ? 'One try left' : left + ' tries left')
+        : document.getElementById('keep-said').textContent.startsWith('Six wrong tries.')), i);
+    }
+    assert.deepEqual([await stored(a), await a.isVisible('#start-show'), await a.isVisible('#try-lock')], [NOTHING, true, false]);
+    return [a, b];
+  },
+
+  // Start over is one question away, on the lock and under the messages. There it closes the inbox as well.
+  async keptReset(browser) {
+    const { aamio, a, b, link } = await twoMet(browser, 'phone');
+    const before = await b.textContent('#files-mine');
+    await keepHere(b);
+    await anew(b);
+    await b.click('#lock-reset');
+    await inView(b, ['#lock-confirm-yes', '#lock-confirm-no']);
+    await b.click('#lock-confirm-no');
+    assert.ok(await b.isHidden('#lock-confirm') && (await stored(b)).mark === 'code', 'no is no');
+    await b.click('#lock-reset');
+    await b.click('#lock-confirm-yes');
+    await b.waitForSelector('#start-show:visible');
+    assert.deepEqual([await stored(b), await b.isVisible('#talk'), await b.isVisible('#try-lock')], [NOTHING, false, false]);
+    const fresh = await b.textContent('#files-mine');
+    assert.notEqual(fresh, before);
+    await b.evaluate((hash) => { location.hash = hash; }, new URL(link).hash);
+    await b.click('#start-write');
+    await says(b, 'With a new key');
+    await a.waitForSelector('#talk-recipients button:has-text("1 new")');
+    await keepHere(b);
+    const open = [...aamio.inboxes.keys()];
+    await b.click('#keep-reset');
+    await inView(b, ['#keep-confirm-yes', '#keep-confirm-no']);
+    await b.click('#keep-confirm-no');
+    assert.ok(await b.isHidden('#keep-confirm') && await b.isVisible('#keep-lock'));
+    await b.click('#keep-reset');
+    await Promise.all([b.waitForEvent('load'), b.click('#keep-confirm-yes')]);
+    await b.waitForSelector('#start-show:visible');
+    assert.deepEqual([await stored(b), await b.isVisible('#talk'), await b.isVisible('#try-lock')], [NOTHING, false, false]);
+    assert.equal(open.filter((w) => !aamio.inboxes.has(w)).length, 1, 'its own inbox is closed, and no other');
+    return [a, b];
+  },
+
+  // A card scanned with a phone's camera opens a tab of its own. What is kept goes to the tab where the code was typed
+  // last, and the other one locks. Whoever leaves the lock alone has a tab as before.
+  async keptTabs(browser) {
+    const { aamio, a, b } = await twoMet(browser, 'phone');
+    const me = await shownPeople(b);
+    await keepHere(b);
+    await b.fill('#talk-text', 'A draft that moves along');
+    await b.evaluate(() => putAway(true));
+    await pause(300);
+    const c = await tab(b.context(), aamio, '');
+    assert.ok(await c.isVisible('#try-lock') && await b.isVisible('#talk'), 'a tab that only stands at the lock takes nothing');
+    await typeCode(c);
+    await c.waitForSelector('#keep-lock:visible');
+    await inView(c, ['#talk-log > :last-child', '#talk-text']);
+    await b.waitForSelector('#try-lock:visible');
+    assert.deepEqual([await shownPeople(c), await c.inputValue('#talk-text')], [me, 'A draft that moves along']);
+    await says(a, 'To whichever has it');
+    await reads(c, 'To whichever has it');
+    await c.click('#talk-send');
+    await reads(a, 'A draft that moves along');
+    await typeCode(b);
+    await b.waitForSelector('#keep-lock:visible');
+    await c.waitForSelector('#try-lock:visible');
+    assert.deepEqual(await shownWords(b), ['First', 'Hello', 'To whichever has it', 'A draft that moves along']);
+    const other = await device(browser, aamio, 'computer', '');
+    await other.click('#start-show');
+    await other.waitForSelector('#start-card:visible');
+    const link = await other.textContent('#start-url');
+    await c.click('#lock-aside');
+    await c.waitForSelector('#start-show:visible');
+    await c.evaluate((hash) => { location.hash = hash; }, new URL(link).hash);
+    await c.click('#start-write');
+    await says(c, 'From a tab on its own');
+    await reads(other, 'From a tab on its own');
+    assert.match(await c.textContent('#keep-line'), /clears your messages and drafts\. Reload to open what is kept/);
+    assert.ok(await c.isHidden('#keep-open') && await c.isHidden('#keep-lock'), 'there is one place to keep things');
+    await says(b, 'Still mine');
+    await reads(a, 'Still mine');
+    // Deleted in one tab, it is gone from the lock of another too.
+    await c.close();
+    const d = await tab(b.context(), aamio, '');
+    await b.click('#keep-reset');
+    await Promise.all([b.waitForEvent('load'), b.click('#keep-confirm-yes')]);
+    await typeCode(d);
+    await d.waitForSelector('#keep-said:has-text("no longer in this browser")');
+    assert.ok(await d.isVisible('#start-show') && !await d.isVisible('#try-lock'));
+    d.problems.push(...b.problems);
+    await other.context().close();
+    return [a, d];
+  },
+
+  // Two tabs were at work when the first one kept what it has. The second takes nothing from it, and shows the way to it.
+  async keptTwice(browser) {
+    const { aamio, a, b, link } = await twoMet(browser, 'phone');
+    const c = await tab(b.context(), aamio, new URL(link).hash);
+    await c.click('#start-write');
+    await says(c, 'From another tab');
+    await a.waitForSelector('#talk-recipients button:has-text("1 new")');
+    await keepHere(b);
+    await c.evaluate(() => localStorage.removeItem('try-aamio-kept'));
+    await c.click('#keep-open');
+    for (let i = 0; i < 2; i++) await typeCode(c, '590317', '#keep-code');
+    await c.waitForSelector('#keep-out.is-bad:has-text("Another tab has kept something on this device already.")');
+    assert.ok(await c.isHidden('#keep-lock') && await b.isVisible('#keep-lock') && (await stored(c)).mark === 'code');
+    await anew(c);
+    await typeCode(c);
+    await c.waitForSelector('#keep-lock:visible');
+    assert.deepEqual(await shownWords(c), ['First', 'Hello']);
+    c.problems.push(...b.problems);
+    return [a, c];
+  },
+
+  // In a browser that cannot tell its tabs anything, a tab finds out at its next change. It writes over nothing, and locks.
+  async keptUntold(browser) {
+    const { aamio, a, b } = await twoMet(browser, 'phone');
+    await keepHere(b);
+    await b.addInitScript(() => { window.BroadcastChannel = undefined; });
+    await anew(b);
+    await typeCode(b);
+    await b.waitForSelector('#keep-lock:visible');
+    const c = await tab(b.context(), aamio, '');
+    await typeCode(c);
+    await c.waitForSelector('#keep-lock:visible');
+    await says(c, 'From the second tab');
+    await pause(700);
+    assert.ok(await b.isVisible('#talk'), 'nobody has told it');
+    await b.fill('#talk-text', 'Typed in the first');
+    await b.waitForSelector('#try-lock:visible');
+    await anew(c);
+    await typeCode(c);
+    await c.waitForSelector('#keep-lock:visible');
+    assert.deepEqual([await shownWords(c), await c.inputValue('#talk-text')], [['First', 'Hello', 'From the second tab'], '']);
+    c.problems.push(...b.problems);
+    return [a, c];
+  },
+
+  // The day after both inboxes are gone. A new card from the same contact goes on where they were, on both sides. Six days
+  // after the last visit it is all there, and after seven it is not.
+  async keptDays(browser) {
+    const { aamio, a, b } = await twoMet(browser, 'phone');
+    const [mine, theirs] = await Promise.all([shownPeople(b), shownPeople(a)]);
+    for (const page of [a, b]) await keepHere(page);
+    for (const w of aamio.inboxes.keys()) aamio.sweep(w);
+    aamio.inboxes.clear();
+    await later(b, 1);
+    await typeCode(b);
+    await b.waitForSelector('#talk-log .is-note:last-child:has-text("yours has closed")');
+    await inView(b, ['#talk-log > :last-child', '#talk-text']);
+    assert.deepEqual([await shownWords(b), await shownPeople(b)], [['First', 'Hello'], mine]);
+    assert.match(await b.locator('#talk-log .try-talk-how').first().innerText(), /^\d{1,2} [A-Z][a-z]{2}, \d\d:\d\d · You$/, 'a line from another day says which');
+    const sent = aamio.log.length;
+    await b.fill('#talk-text', 'Anyone there?');
+    await b.click('#talk-send');
+    await b.waitForSelector('#talk-out.is-bad:has-text("Their inbox is closed, so nothing was sent.")');
+    assert.deepEqual([aamio.log.slice(sent), await b.inputValue('#talk-text')], [['open'], 'Anyone there?'], 'the words wait for a new address');
+    await later(a, 1);
+    await typeCode(a);
+    await a.click('#start-show');
+    await a.waitForSelector('#start-card:visible');
+    const c = await tab(b.context(), aamio, new URL(await a.textContent('#start-url')).hash);
+    assert.match(await c.innerText('#try-lock'), /The contact card you opened comes next\./);
+    await typeCode(c);
+    await c.waitForSelector('#start-review:visible');
+    await inView(c, ['#start-write']);
+    await c.click('#start-write');
+    assert.equal(await c.inputValue('#talk-text'), 'Anyone there?', 'the same contact has the same draft');
+    await c.click('#talk-send');
+    await reads(a, 'Anyone there?');
+    await says(a, 'Yes, a day later');
+    await reads(c, 'Yes, a day later');
+    for (const page of [a, c]) {
+      assert.deepEqual(await shownWords(page), ['First', 'Hello', 'Anyone there?', 'Yes, a day later']);
+      assert.ok(await page.isHidden('#talk-recipients'), 'nobody has become two');
+    }
+    assert.deepEqual([await shownPeople(c), await shownPeople(a)], [mine, theirs]);
+    await pause(500);
+    await later(c, 7.9);
+    await typeCode(c);
+    await c.waitForSelector('#keep-lock:visible');
+    assert.equal((await shownWords(c)).length, 4);
+    await later(c, 15);
+    await c.waitForSelector('#keep-said:has-text("after seven days without a visit")');
+    await inView(c, ['#keep-said', '#start-show']);
+    assert.ok(await c.isHidden('#try-lock') && await c.isHidden('#talk'));
+    assert.deepEqual(await stored(c), NOTHING);
+    return [a, c];
+  },
+
+  // Custom takes a long password as well, and keeps what is there when a new inbox opens.
+  async keptPassword(browser) {
+    const { aamio, a, b } = await twoMet(browser, 'phone');
+    await b.click('#mode-custom');
+    await b.click('#keep-open');
+    assert.ok(await b.isVisible('#keep-choice') && await b.isHidden('#keep-custom'));
+    assert.match(await b.innerText('#keep-form'), /asks for your code when.*Six wrong codes delete.*a forgotten code\..*has time to guess it/s);
+    await b.check('#keep-long');
+    assert.ok(await b.isHidden('#keep-code') && await b.isVisible('#keep-password'));
+    assert.match(await b.innerText('#keep-form'), /asks for your password when.*Six wrong passwords delete.*a forgotten password\..*The longer the password/s);
+    assert.doesNotMatch(await b.innerText('#keep-form'), /\bcode/, 'what it says is about the password');
+    const [short, secret] = ['nine char', 'four tripods and Tromsø'];
+    const type = async (at, text) => {
+      await b.fill(at, text);
+      await b.press(at, 'Enter');
+    };
+    await type('#keep-password', short);
+    await b.waitForSelector('#keep-out.is-bad:has-text("at least 10")');
+    await type('#keep-password', secret);
+    await b.waitForSelector('#keep-title:text-is("Type the password once more")');
+    await type('#keep-password', secret);
+    await b.waitForSelector('#keep-line:text-is("Kept on this device. Your password opens it.")');
+    await anew(b);
+    assert.equal(await b.textContent('#lock-title'), 'Enter your password');
+    assert.ok(await b.isHidden('#lock-code'));
+    await inView(b, ['#lock-title', '#lock-password', '#lock-form button']);
+    await type('#lock-password', short);
+    await b.waitForSelector('#lock-out.is-bad:has-text("Wrong password. 5 tries left")');
+    await type('#lock-password', secret);
+    await reads(b, 'Hello');
+    assert.equal(await b.getAttribute('#mode-custom', 'aria-pressed'), 'true', 'the view is the one that was left');
+    assert.match(await b.innerText('#talk-log'), /You · sealed/);
+    await b.click('#recv-open');
+    assert.doesNotMatch(await b.innerText('#recv-confirm'), /clears/, 'nothing is cleared');
+    await b.click('#recv-confirm-yes');
+    await b.waitForSelector('#recv-qr:visible');
+    assert.deepEqual(await shownWords(b), ['First', 'Hello']);
+    await says(b, 'From the new inbox');
+    await reads(a, 'From the new inbox');
+    await says(a, 'It arrives there');
+    await reads(b, 'It arrives there');
+    assert.ok(await a.isHidden('#talk-recipients'));
+    return [a, b];
+  },
+
+  // A question goes on after the lock while its time lasts, on both sides, and what has become of it stays: the answer, the
+  // receipt with both signatures, and that only the same answer can be sent again.
+  async keptQuestions(browser) {
+    const { aamio, a, b, link } = await twoMet(browser, 'phone');
+    for (const page of [a, b]) await keepHere(page);
+    const open = async (page) => {
+      await pause(700);
+      await anew(page);
+      await typeCode(page);
+      await page.waitForSelector('#keep-lock:visible');
+    };
+    const ask = async (words) => {
+      await a.click('#talk-decision');
+      await a.fill('#decision-words', words);
+      await a.press('#decision-words', 'Enter');
+      await b.getByRole('group', { name: words, exact: true }).waitFor();
+    };
+    const result = a.locator('#talk-log .try-decision-result');
+    await ask('Reserve four tripods?');
+    await Promise.all([open(a), open(b)]);
+    assert.match(await result.innerText(), /^Waiting \d:\d\d left$/);
+    assert.ok(await a.isDisabled('#talk-decision'), 'one question at a time');
+    await buttonsShow(b);
+    assert.match(await b.innerText('.try-decision-privacy'), /save your signed answer/);
+    await readQuestion();
+    await answerButtons(b).first().click();
+    await questionSays(b, 'You answered Yes.');
+    await result.filter({ hasText: 'Yes · Signature verified' }).waitFor();
+    await ask('Four more on Friday?');
+    await Promise.all([open(a), open(b)]);
+    assert.deepEqual(await result.allInnerTexts().then(([one, two]) => [one, two.slice(0, 7)]), ['Yes · Signature verified', 'Waiting']);
+    assert.deepEqual(await answerButtons(b).allTextContents(), ['Yes', 'No'], 'the first one is answered');
+    const [file] = await Promise.all([a.waitForEvent('download'), a.click('#talk-log .try-decision-download')]);
+    const cli = require('node:child_process').spawnSync(process.execPath, [path.join(__dirname, 'verify-decision.cjs'), await file.path(),
+      '--responder', await b.textContent('#files-mine')], { encoding: 'utf8' });
+    assert.ok(cli.stdout.includes('Both signatures verified. Answer YES'), 'the receipt is whole: ' + cli.stderr);
+    // The time runs out behind the lock.
+    await pause(700);
+    for (const page of [a, b]) await later(page, 1 / 12);
+    for (const page of [a, b]) await typeCode(page);
+    await questionSays(b, 'The time to answer is over.');
+    assert.equal(await answerButtons(b).count(), 0);
+    await a.waitForSelector('#keep-lock:visible');
+    assert.deepEqual(await result.allInnerTexts(), ['Yes · Signature verified', 'Inbox closed']);
+    assert.ok(await a.isEnabled('#talk-decision'));
+    await b.context().close();
+    await pause(700);
+    // A workflow, with one answer that arrives and one that may have.
+    await later(a, 0);
+    await typeCode(a);
+    await a.click('#start-show');
+    await a.waitForSelector('#start-card:visible');
+    const flow = await workflow(browser, aamio, await a.textContent('#start-url'));
+    const first = await flow.ask('Check the second warehouse?');
+    await a.waitForSelector('#talk-recipients button:has-text("1 new")');
+    await a.click('#talk-recipients button:has-text("1 new")');
+    await reads(a, 'Check the second warehouse?');
+    await open(a);
+    await readQuestion();
+    await answerButtons(a).nth(1).click();
+    await questionSays(a, 'You answered No.');
+    assert.deepEqual(await flow.answers(first.w), ['NO', 1]);
+    const { w } = await flow.ask('And the third?');
+    await reads(a, 'And the third?');
+    await a.route('https://aamio.at/' + w, async (route) => {
+      const request = route.request();
+      if (request.method() !== 'POST') return route.fallback();
+      aamio.put(w, request.postData(), request.headers());
+      return route.abort();
+    });
+    await readQuestion();
+    await answerButtons(a).first().click();
+    await questionSays(a, 'Could not confirm your answer.');
+    await a.unroute('https://aamio.at/' + w);
+    await open(a);
+    await questionSays(a, 'Could not confirm your answer.');
+    assert.deepEqual(await answerButtons(a).allTextContents(), ['Send Yes again']);
+    await readQuestion();
+    await answerButtons(a).click();
+    await questionSays(a, 'You answered Yes.');
+    assert.deepEqual(await flow.answers(w), ['YES', 2]);
+    return [a, flow.page];
+  },
+
+  // Five minutes out of sight lock it, once no inbox is open. Until then what comes is taken in and kept.
+  async keptAway(browser) {
+    const { aamio, a, b } = await twoMet(browser, 'phone');
+    // The page looks three times a minute, and here it looks more often.
+    await b.addInitScript(() => {
+      const real = window.setInterval;
+      window.setInterval = (run, ms, ...rest) => real(run, ms === 20_000 ? 100 : ms, ...rest);
+    });
+    await keepHere(b);
+    await anew(b);
+    await typeCode(b);
+    await reads(b, 'Hello');
+    const goBy = (minutes) => b.evaluate((ms) => { const real = Date.now; Date.now = () => real() + ms; }, minutes * 60e3);
+    await b.evaluate(() => putAway(true));
+    await goBy(6);
+    await says(a, 'While you were away');
+    await b.waitForFunction(() => document.getElementById('talk-log').textContent.includes('While you were away'));
+    await pause(400);
+    assert.ok(await b.isHidden('#try-lock'), 'an open inbox still takes messages');
+    await b.evaluate(() => putAway(false));
+    await pause(200);
+    assert.ok(await b.isVisible('#talk'));
+    await expireInbox(b, aamio);
+    await b.evaluate(() => putAway(true));
+    await goBy(4);
+    await pause(400);
+    await b.evaluate(() => putAway(false));
+    await pause(200);
+    assert.ok(await b.isVisible('#talk'), 'four minutes are nothing');
+    await b.evaluate(() => putAway(true));
+    await goBy(6);
+    await b.waitForSelector('#try-lock:visible');
+    await b.waitForFunction(() => document.getElementById('try-status').hidden);
+    assert.doesNotMatch(await b.innerText('body'), /While you were away/);
+    await typeCode(b);
+    await b.waitForSelector('#keep-lock:visible');
+    assert.deepEqual(await shownWords(b), ['First', 'Hello', 'While you were away']);
+    // The button locks at once, with the inbox open as well.
+    await says(b, 'Going for lunch');
+    await b.click('#keep-lock');
+    await b.waitForSelector('#try-lock:visible');
+    return [a, b];
+  },
+
+  // Files are not kept, and their lines say so. Before one that waits to be downloaded goes with the page, the browser asks.
+  async keptFiles(browser) {
+    const { a, b } = await twoMet(browser, 'phone');
+    await keepHere(b);
+    const send = async (name) => {
+      await attach(a, { name, mimeType: 'text/plain', buffer: Buffer.from('private') });
+      await a.click('#talk-send');
+      await b.waitForSelector('.try-file-accept');
+    };
+    await send('list.txt');
+    await b.click('.try-file-accept');
+    await b.waitForSelector('.try-file-download');
+    await send('other.txt');
+    await b.evaluate(() => { window.showDirectoryPicker = undefined; });
+    const asked = async () => {
+      let kind = '';
+      const answer = (dialog) => { kind = dialog.type(); dialog.dismiss(); };
+      b.on('dialog', answer);
+      await b.evaluate(() => { setTimeout(() => location.reload()); });
+      await pause(900);
+      b.off('dialog', answer);
+      return kind;
+    };
+    assert.equal(await asked(), 'beforeunload', 'two files would be lost');
+    await b.click('.try-file-decline');
+    assert.equal(await asked(), 'beforeunload', 'and now one');
+    await Promise.all([b.waitForEvent('download'), b.click('.try-file-download')]);
+    assert.equal(await asked(), '', 'an open inbox is no reason to ask, since it goes on');
+    await b.waitForSelector('#try-lock:visible');
+    await typeCode(b);
+    await b.waitForSelector('#keep-lock:visible');
+    const lines = await b.locator('#talk-log .is-theirs:has(.try-file-status)').allInnerTexts();
+    assert.match(lines[0], /list\.txt[^]*File checked\. Files are not kept here, so ask for it again\./);
+    assert.match(lines[1], /other\.txt/);
+    assert.equal(await b.locator('#talk-log button:visible:not(.try-react)').count(), 0, 'no button is left without its file');
+    await send('third.txt');
+    await b.click('.try-file-accept');
+    await b.waitForSelector('.try-file-download');
+    return [a, b];
+  },
+
+  // Several contacts have their own words, drafts and counts, and each is there when it is chosen.
+  async keptContacts(browser) {
+    const { aamio, a, b, link } = await twoMet(browser, 'phone');
+    const c = await device(browser, aamio, 'small', new URL(link).hash);
+    await keepHere(a);
+    await a.fill('#talk-text', 'For the first');
+    await c.click('#start-write');
+    await says(c, 'Second here');
+    const news = '#talk-recipients button:has-text("1 new")';
+    await a.waitForSelector(news);
+    const again = async () => {
+      await pause(700);
+      await anew(a);
+      await typeCode(a);
+      await a.waitForSelector('#keep-lock:visible');
+    };
+    await again();
+    assert.deepEqual([await shownWords(a), await a.inputValue('#talk-text'), await a.locator(news).count()], [['First', 'Hello'], 'For the first', 1]);
+    await a.click(news);
+    assert.deepEqual([await shownWords(a), await a.inputValue('#talk-text')], [['Second here'], '']);
+    await a.fill('#talk-text', 'For the second');
+    await again();
+    assert.deepEqual([await shownWords(a), await a.inputValue('#talk-text'), await a.locator(news).count()], [['Second here'], 'For the second', 0]);
+    await a.click('#talk-send');
+    await reads(c, 'For the second');
+    await a.click('#talk-recipients button[aria-pressed=false]');
+    assert.deepEqual([await shownWords(a), await a.inputValue('#talk-text')], [['First', 'Hello'], 'For the first']);
+    await a.click('#talk-send');
+    await reads(b, 'For the first');
+    assert.equal(await c.locator('#talk-log .is-theirs').count(), 1, 'nothing goes to the other one');
+    return [a, b, c];
+  },
+
+  // A browser that does not let the page keep anything says so, and so does one that stops doing it. Then the tab is asked
+  // about before it closes, as one where nothing is kept.
+  async keptRefused(browser) {
+    const { a, b } = await twoMet(browser, 'phone');
+    const full = (yes) => b.evaluate((on) => {
+      const put = window.realPut ||= IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = on ? function (...given) {
+        const asked = put.apply(this, given);
+        this.transaction.abort();
+        return asked;
+      } : put;
+    }, yes);
+    await full(true);
+    await b.click('#keep-open');
+    for (let i = 0; i < 2; i++) await typeCode(b, CODE, '#keep-code');
+    await b.waitForSelector('#keep-out.is-bad:has-text("does not let the page keep anything")');
+    const { mark, empty } = await stored(b);
+    assert.ok(await b.isHidden('#keep-lock') && !mark && empty, 'nothing half done is left');
+    await b.click('#keep-cancel');
+    await full(false);
+    await keepHere(b);
+    const asked = async (typed = '') => {
+      let kind = '';
+      b.once('dialog', (dialog) => { kind = dialog.type(); dialog.dismiss(); });
+      await b.evaluate((words) => {
+        const field = document.querySelector('#talk-text');
+        if (words) Object.assign(field, { value: words }).dispatchEvent(new Event('input', { bubbles: true }));
+        setTimeout(() => location.reload());
+      }, typed);
+      await pause(900);
+      return kind;
+    };
+    await full(true);
+    await says(b, 'Not kept');
+    await b.waitForSelector('#keep-line.is-bad:has-text("could not be saved on this device")');
+    assert.equal(await asked(), 'beforeunload');
+    await b.click('#keep-lock');
+    await pause(300);
+    assert.ok(await b.isHidden('#try-lock') && await b.isVisible('#talk'), 'nothing is locked away unsaved');
+    await full(false);
+    await says(b, 'Kept again');
+    await b.waitForSelector('#keep-line:not(.is-bad):has-text("Kept on this device")');
+    await pause(700);
+    // What was typed a moment ago is not there yet, so the browser asks. A moment later there is nothing to ask about.
+    assert.equal(await asked('Typed at the last moment'), 'beforeunload');
+    await anew(b);
+    await typeCode(b);
+    await b.waitForSelector('#keep-lock:visible');
+    assert.deepEqual([await shownWords(b), await b.inputValue('#talk-text')], [['First', 'Hello', 'Not kept', 'Kept again'], 'Typed at the last moment']);
+    return [a, b];
   },
 
   // Someone opens a new inbox while others still have the address of the old one. aamio.at answers a message there like
@@ -3451,7 +4118,7 @@ const scenarios = {
         for (const page of pages) {
           assert.deepEqual(page.problems, [], name + ': no errors on the page');
           assert.doesNotMatch(await page.innerText('body'), /Stopped (listening|watching)/, name + ': both sides still listen');
-          await page.close();
+          await page.context().close();
         }
         console.log('OK: ' + name);
       }

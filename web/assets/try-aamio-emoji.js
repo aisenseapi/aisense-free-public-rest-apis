@@ -1,4 +1,4 @@
-import { seen } from "./try-aamio-talk.js?v=20261226c";
+import { seen } from "./try-aamio-talk.js?v=20261228a";
 
 // Emoji in a draft are ordinary text. A reaction is a separate sealed message to the other person
 // on that particular line, even when the field now writes to someone else.
@@ -181,7 +181,7 @@ export function mountEmoji({ talk, button, send, describe }) {
     badge.setAttribute("aria-label", who + " " + emoji);
     if (badge.isConnected && !badge.parentElement.closest("[hidden]")) talk.settle();
   }
-  function bind(line, party, id) {
+  function bind(line, party, id, marks = {}) {
     if (!valid(party, id) || find(party, id)) return;
     const trigger = document.createElement("button");
     trigger.type = "button";
@@ -207,7 +207,9 @@ export function mountEmoji({ talk, button, send, describe }) {
     row.append(mine, other);
     line.append(trigger, row);
     line.classList.add("can-react");
-    states.set(line, { id, key: party.key, other });
+    states.set(line, { id, key: party.key, mine, other });
+    if (marks.mine) display(mine, marks.mine, "Your reaction");
+    if (marks.other) display(other, marks.other, "Their reaction");
     function open() {
       if (trigger.hasAttribute("aria-disabled")) return;
       pick(trigger, REACTIONS, async (choice) => {
@@ -236,5 +238,10 @@ export function mountEmoji({ talk, button, send, describe }) {
     display(state.other, reaction.emoji, "Their reaction");
     return true;
   }
-  return { bind, receive, close };
+  // What a line needs to take reactions again, and the two it has.
+  function marks(line) {
+    const state = states.get(line);
+    return state && { id: state.id, mine: state.mine.textContent, other: state.other.textContent };
+  }
+  return { bind, receive, close, marks };
 }
