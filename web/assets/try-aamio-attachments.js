@@ -1,30 +1,31 @@
 // Files in an open conversation. The existing sealed inbox carries aamio-files offers and answers.
 // No new presence, folder permission or storage request is needed to see an offer.
 import * as files from "./try-aamio-files.js?v=20261225a";
+import { failure, mark, region, t, together } from "./try-aamio-words.js?v=20261228b";
 
 const WAIT = 180_000;
 const MAX_ACTIVE = 4; // per direction, in particular on a phone with several senders
 const CACHE_BYTES = 4 * files.MAX_BYTES;
-const STORAGE = "AI SENSE Storage sees IP addresses, sizes and times. It keeps the encrypted file for up to 24 hours or 3 downloads.";
-const REMOVES = " This tab deletes it as soon as your partner has it.";
-const DIRECT = "Direct by encrypted message.";
+const STORAGE = mark("AI SENSE Storage sees IP addresses, sizes and times. It keeps the encrypted file for up to 24 hours or 3 downloads.");
+const REMOVES = mark("This tab deletes it as soon as your partner has it.");
+const DIRECT = mark("Direct by encrypted message.");
 const privateLine = (to) => Boolean(to?.key && to.sealed && files.ADDRESS.test(to.w));
 const item = (tag, className, props = {}) => Object.assign(document.createElement(tag), { className, ...props });
 const button = (textContent, onclick, extra = "") => item("button", "try-small-button " + extra, { type: "button", textContent, onclick });
 
 function summary({ name, size }) {
-  if (size < 1024) return `${name} · ${size} ${size === 1 ? "byte" : "bytes"}`;
+  if (size < 1024) return `${name} · ${size === 1 ? t("1 byte") : t("{n} bytes", { n: size })}`;
   const mib = size >= 1024 * 1024;
   const amount = size / (mib ? 1024 * 1024 : 1024);
   // Keep a file just over the direct limit distinct from one of exactly 16 KiB.
   const digits = !mib && size > files.LIMIT && amount < 16.1 ? 3 : 1;
-  return `${name} · ${amount.toLocaleString("en", { maximumFractionDigits: digits })} ${mib ? "MiB" : "KiB"}`;
+  return `${name} · ${amount.toLocaleString(region(), { maximumFractionDigits: digits })} ${mib ? "MiB" : "KiB"}`;
 }
 
 // A download always needs a tap. No HTML or other incoming file is opened or rendered by the conversation.
 function download(name, bytes) {
   const file = new Blob([bytes], { type: "application/octet-stream" });
-  const press = button("Download", () => {
+  const press = button(t("Download"), () => {
     press.dataset.taken = "true";
     const href = URL.createObjectURL(file);
     const link = item("a", "", { href, download: name, hidden: true });
@@ -36,12 +37,12 @@ function download(name, bytes) {
   return press;
 }
 
-export function makeAttachments({ talk, current, label, send, add }) {
+export function makeAttachments({ talk, current, label, send, add, describe }) {
   const drafts = new Map();
   const active = new Map();
   const downloads = new Map();
   const seen = new Set();
-  const attach = item("button", "try-talk-tool", { id: "talk-attach", type: "button", title: "Attach a file" });
+  const attach = item("button", "try-talk-tool", { id: "talk-attach", type: "button", title: t("Attach a file") });
   const menu = item("div", "try-file-actions", { id: "talk-files-menu", hidden: true });
   const preview = item("div", "try-file-draft", { id: "talk-file-draft", hidden: true });
   attach.setAttribute("aria-label", attach.title);
@@ -77,7 +78,7 @@ export function makeAttachments({ talk, current, label, send, add }) {
       if (!talk.element.contains(status)) downloads.delete(status);
       else if (size > left) {
         actions.replaceChildren();
-        status.textContent = "Download expired. Ask for the file again.";
+        status.textContent = t("Download expired. Ask for the file again.");
         downloads.delete(status);
       } else left -= size;
     }
@@ -95,18 +96,18 @@ export function makeAttachments({ talk, current, label, send, add }) {
     preview.replaceChildren();
     if (!draft) return;
     const row = item("div", "try-file-actions");
-    row.append(item("span", "", { textContent: summary(draft.file) }), button("Remove", () => {
+    row.append(item("span", "", { textContent: summary(draft.file) }), button(t("Remove"), () => {
       drafts.delete(to.key);
       refresh();
     }));
     const large = draft.file.size > files.LIMIT;
-    const first = `${label(to)} sees the name, size and checksum first. The file waits for acceptance.`;
-    preview.append(row, item("div", "try-file-status", { textContent: first + " " + (large ? STORAGE + REMOVES : DIRECT) }));
+    const first = t("{name} sees the name, size and checksum first. The file waits for acceptance.", { name: label(to) });
+    preview.append(row, item("div", "try-file-status", { textContent: together(first, ...(large ? [t(STORAGE), t(REMOVES)] : [t(DIRECT)])) }));
     if (large) {
       const consent = item("label", "try-file-consent");
       const check = item("input", "", { type: "checkbox", checked: draft.approved, id: "talk-file-approve" });
       check.onchange = () => { draft.approved = check.checked; };
-      consent.append(check, " I approve AI SENSE Storage for this file.");
+      consent.append(check, " ", t("I approve AI SENSE Storage for this file."));
       preview.append(consent);
     }
   }
@@ -116,7 +117,7 @@ export function makeAttachments({ talk, current, label, send, add }) {
   function rejectReplacement(to, reason) {
     if (privateLine(to) && to.key === current()?.key && drafts.delete(to.key)) {
       refresh();
-      reason += " The previous attachment was removed.";
+      reason = together(reason, t("The previous attachment was removed."));
     }
     talk.say(reason, "is-bad");
   }
@@ -127,19 +128,19 @@ export function makeAttachments({ talk, current, label, send, add }) {
     if (!file) return;
     openMenu(false);
     if (!privateLine(to) || to.key !== current()?.key) {
-      talk.say("Choose a private contact first, then attach the file.", "is-bad");
+      talk.say(t("Choose a private contact first, then attach the file."), "is-bad");
       return;
     }
     try {
       files.nameOnDisk(file.name);
       files.protocol(file.size);
     } catch (error) {
-      rejectReplacement(to, error.message);
+      rejectReplacement(to, describe(error));
       return;
     }
     const otherDrafts = [...drafts].reduce((n, [key, draft]) => key === to.key ? n : n + draft.file.size, 0);
     if (file.size + otherDrafts > CACHE_BYTES) {
-      rejectReplacement(to, "Send or remove another attachment before adding this one.");
+      rejectReplacement(to, t("Send or remove another attachment before adding this one."));
       return;
     }
     drafts.set(to.key, { file, approved: false });
@@ -166,9 +167,9 @@ export function makeAttachments({ talk, current, label, send, add }) {
       to = null;
     };
   }
-  picker("talk-file", "Choose file");
-  picker("talk-photo", "Take photo", true);
-  if (navigator.clipboard?.read) menu.append(button("Paste image", async () => {
+  picker("talk-file", t("Choose file"));
+  picker("talk-photo", t("Take photo"), true);
+  if (navigator.clipboard?.read) menu.append(button(t("Paste image"), async () => {
     const to = current();
     openMenu(false);
     try {
@@ -179,17 +180,17 @@ export function makeAttachments({ talk, current, label, send, add }) {
         stage(to, new File([image], "image." + type.slice(6), { type }));
         return;
       }
-      talk.say("There is no image to paste.", "is-bad");
+      talk.say(t("There is no image to paste."), "is-bad");
     } catch {
-      talk.say("Paste an image in the message field or choose a file.", "is-bad");
+      talk.say(t("Paste an image in the message field or choose a file."), "is-bad");
     }
   }));
   talk.field.addEventListener("paste", (event) => {
     const list = event.clipboardData?.files;
     if (!list?.length) return;
     event.preventDefault();
-    if (list.length > 1) rejectReplacement(current(), "Choose one file at a time.");
-    else if (!list[0].type.startsWith("image/")) rejectReplacement(current(), "Paste an image or choose a file.");
+    if (list.length > 1) rejectReplacement(current(), t("Choose one file at a time."));
+    else if (!list[0].type.startsWith("image/")) rejectReplacement(current(), t("Paste an image or choose a file."));
     else stage(current(), list[0]);
   });
   for (const type of ["dragover", "drop"]) talk.element.addEventListener(type, (event) => {
@@ -198,7 +199,7 @@ export function makeAttachments({ talk, current, label, send, add }) {
     if (type === "drop") {
       const list = event.dataTransfer.files;
       if (list.length === 1) stage(current(), list[0]);
-      else if (list.length) rejectReplacement(current(), "Choose one file at a time.");
+      else if (list.length) rejectReplacement(current(), t("Choose one file at a time."));
     }
   });
   refresh();
@@ -224,7 +225,7 @@ export function makeAttachments({ talk, current, label, send, add }) {
   async function clearCopy(job) {
     if (!job.packet || !job.options) return;
     const gone = await files.removeCopy(job.packet);
-    show(job, `${job.status.textContent} ${files.copyWords(gone)}`);
+    show(job, together(job.status.textContent, t(gone ? mark("The encrypted copy in Storage is deleted.") : mark("The encrypted copy may stay in Storage for up to 24 hours."))));
   }
   function answered(job, words) {
     finish(job, words);
@@ -234,15 +235,16 @@ export function makeAttachments({ talk, current, label, send, add }) {
     job.phase = phase;
     job.until = Date.now() + WAIT;
     clearTimeout(job.timer);
-    job.timer = setTimeout(() => finish(job, job.sent ? "Sent. Receipt unconfirmed." : "Transfer expired."), WAIT);
+    job.timer = setTimeout(() => finish(job, t(job.sent ? mark("Sent. Receipt unconfirmed.") : mark("Transfer expired."))), WAIT);
     show(job, words, ...buttons);
   }
   function live(job) {
-    if (!talk.element.contains(job.status) || Date.now() >= job.until) finish(job, "Transfer expired.");
+    if (!talk.element.contains(job.status) || Date.now() >= job.until) finish(job, t("Transfer expired."));
     return !job.stop.signal.aborted;
   }
   function begin(party, offer, mine, at) {
     const line = add({ mine, party, at, text: summary(offer), id: "file:" + offer.id });
+    line.words = () => summary(offer);
     const status = item("div", "try-file-status");
     const actions = item("div", "try-file-actions");
     status.setAttribute("role", "status");
@@ -252,54 +254,54 @@ export function makeAttachments({ talk, current, label, send, add }) {
     active.set(job.id, job);
     seen.add(job.id);
     // Neither the bytes nor a transfer outlive the page.
-    line.extra = () => ({ file: active.has(job.id) ? "The transfer stopped when the page closed."
-      : downloads.has(status) ? "File checked. Files are not kept here, so ask for it again." : status.textContent });
+    line.extra = () => ({ file: active.has(job.id) ? t("The transfer stopped when the page closed.")
+      : downloads.has(status) ? t("File checked. Files are not kept here, so ask for it again.") : status.textContent });
     return job;
   }
   const control = (job, kind) => send(job.party, files.message(job.wire.control(kind, job.offer)));
-  const stopButton = (job, kind = "cancel") => button(kind === "decline" ? "Decline" : "Cancel", () => {
+  const stopButton = (job, kind = "cancel") => button(t(kind === "decline" ? mark("Decline") : mark("Cancel")), () => {
     if (!live(job)) return;
-    finish(job, kind === "decline" ? "Declined." : "Cancelled.");
-    control(job, kind).catch(() => show(job, "Stopped here. Could not notify your partner."));
+    finish(job, t(kind === "decline" ? mark("Declined.") : mark("Cancelled.")));
+    control(job, kind).catch(() => show(job, t("Stopped here. Could not notify your partner.")));
   }, "try-file-" + kind);
 
   // The sender's review is the draft next to Send. Hold the File, not its contents, while waiting.
   async function offer(to) {
     const draft = drafts.get(to.key);
-    if (!privateLine(to) || !draft) throw new Error("Choose a private contact and attach a file.");
-    if (full(true)) throw new Error("Finish a transfer before offering another file.");
+    if (!privateLine(to) || !draft) throw failure("Choose a private contact and attach a file.");
+    if (full(true)) throw failure("Finish a transfer before offering another file.");
     const { file, approved } = draft;
-    if (file.size > files.LIMIT && !approved) throw new Error("Approve AI SENSE Storage for this file first.");
+    if (file.size > files.LIMIT && !approved) throw failure("Approve AI SENSE Storage for this file first.");
     const wire = files.protocol(file.size);
     const frame = await wire.offer(file.name, new Uint8Array(await file.arrayBuffer()));
-    if (drafts.get(to.key) !== draft || draft.approved !== approved) throw new Error("The attachment changed. Check it and try again.");
+    if (drafts.get(to.key) !== draft || draft.approved !== approved) throw failure("The attachment changed. Check it and try again.");
     const job = begin(to, frame, true);
     job.file = file;
-    step(job, "offered", "Offering file…");
+    step(job, "offered", t("Offering file…"));
     try {
       if (frame.v === 3) job.options = files.approveStorage(frame, to.key, job.stop.signal);
       await send(to, files.message(frame));
     } catch (error) {
-      finish(job, "Could not offer the file.");
+      finish(job, t("Could not offer the file."));
       throw error;
     }
     if (drafts.get(to.key) === draft) drafts.delete(to.key);
     refresh();
-    if (live(job) && job.phase === "offered") show(job, "Waiting for acceptance…", stopButton(job));
+    if (live(job) && job.phase === "offered") show(job, t("Waiting for acceptance…"), stopButton(job));
   }
 
   async function accept(job) {
     if (!live(job) || job.phase !== "review") return;
     try {
       if (job.offer.v === 3) job.options = files.approveStorage(job.offer, job.party.key, job.stop.signal);
-      step(job, "accepted", "Waiting for the file…", stopButton(job));
+      step(job, "accepted", t("Waiting for the file…"), stopButton(job));
       await control(job, "accept");
     } catch {
-      finish(job, "Could not accept the file. Ask for a new offer.");
+      finish(job, t("Could not accept the file. Ask for a new offer."));
     }
   }
   async function transmit(job) {
-    step(job, "packing", job.options ? "Encrypting and uploading…" : "Preparing file…", stopButton(job));
+    step(job, "packing", t(job.options ? mark("Encrypting and uploading…") : mark("Preparing file…")), stopButton(job));
     try {
       const bytes = new Uint8Array(await job.file.arrayBuffer());
       if (!live(job)) return;
@@ -309,27 +311,27 @@ export function makeAttachments({ talk, current, label, send, add }) {
         return;
       }
       // Arm the receipt before sending. A reply can arrive before the original POST returns.
-      step(job, "receipt", "Sending file…");
+      step(job, "receipt", t("Sending file…"));
       await send(job.party, files.message(packet));
       job.sent = true;
-      if (live(job)) show(job, "Sent. Waiting for receipt…");
+      if (live(job)) show(job, t("Sent. Waiting for receipt…"));
     } catch {
       if (!live(job)) return;
-      finish(job, "Could not send the file.");
+      finish(job, t("Could not send the file."));
       await control(job, "cancel").catch(() => {});
     }
   }
   async function take(job, packet) {
-    step(job, "checking", job.options ? "Downloading and checking…" : "Checking file…", stopButton(job));
+    step(job, "checking", t(job.options ? mark("Downloading and checking…") : mark("Checking file…")), stopButton(job));
     try {
       const opened = await job.wire.unpack(job.offer, packet, job.options);
       if (!live(job)) return;
       downloads.set(job.status, { actions: job.actions, size: job.offer.size });
       trimDownloads();
-      finish(job, "File checked. Download before you reload or close this tab.", download(job.offer.name, job.options ? opened : opened.bytes));
+      finish(job, t("File checked. Download before you reload or close this tab."), download(job.offer.name, job.options ? opened : opened.bytes));
     } catch {
       if (!live(job)) return;
-      finish(job, "Could not receive and check the file.");
+      finish(job, t("Could not receive and check the file."));
       await control(job, "failed").catch(() => {});
       return;
     }
@@ -337,7 +339,7 @@ export function makeAttachments({ talk, current, label, send, add }) {
     // the folder-based Files view. The chat receipt only confirms the bytes after verification.
     const { v, id, sha256 } = job.offer;
     await send(job.party, { text: "File received and checked.", data: { file_received: { v, id, sha256 } } })
-      .catch(() => { job.status.textContent = "File checked. Receipt failed. Download before closing this tab."; });
+      .catch(() => { job.status.textContent = t("File checked. Receipt failed. Download before closing this tab."); });
   }
 
   // Keep malformed, unsealed, replayed and out-of-order file messages out of the text conversation.
@@ -356,8 +358,8 @@ export function makeAttachments({ talk, current, label, send, add }) {
       if (!Number.isFinite(message.at) || Date.now() - message.at * 1000 > WAIT || full(false)) return true;
       seen.add(message.sha256);
       const job = begin(party, offered, false, message.at);
-      step(job, "review", offered.v === 3 ? STORAGE : DIRECT + " Accept this file?",
-        button(offered.v === 3 ? "Approve and accept" : "Accept", () => accept(job), "try-file-accept"),
+      step(job, "review", offered.v === 3 ? t(STORAGE) : together(t(DIRECT), t("Accept this file?")),
+        button(t(offered.v === 3 ? mark("Approve and accept") : mark("Accept")), () => accept(job), "try-file-accept"),
         stopButton(job, "decline"));
       return true;
     }
@@ -369,14 +371,14 @@ export function makeAttachments({ talk, current, label, send, add }) {
     if (receipt) {
       if (job.phase === "receipt" && Object.keys(receipt).length === 3 && receipt.v === job.offer.v && receipt.sha256 === job.offer.sha256) {
         seen.add(message.sha256);
-        answered(job, "Received and checked. Your partner can now save it.");
+        answered(job, t("Received and checked. Your partner can now save it."));
       }
       return true;
     }
     const frame = files.matchingFrame(entry, party.key, ["accept", "decline", "cancel", "data", "failed", "saved"], job.offer);
     if (!frame) return true;
-    if (frame.kind === "cancel") answered(job, "Your partner cancelled.");
-    else if (frame.kind === "decline" && job.phase === "offered") finish(job, "Declined. No file content sent.");
+    if (frame.kind === "cancel") answered(job, t("Your partner cancelled."));
+    else if (frame.kind === "decline" && job.phase === "offered") finish(job, t("Declined. No file content sent."));
     else if (frame.kind === "accept" && job.phase === "offered") {
       // A partner can answer from a newer inbox. The frame has already matched the original key.
       job.party = party;
@@ -384,8 +386,8 @@ export function makeAttachments({ talk, current, label, send, add }) {
     } else if (frame.kind === "data" && job.phase === "accepted") {
       job.party = party;
       take(job, frame);
-    } else if (frame.kind === "failed" && job.phase === "receipt") answered(job, "Your partner could not receive the file.");
-    else if (frame.kind === "saved" && job.phase === "receipt") answered(job, "Saved by your partner.");
+    } else if (frame.kind === "failed" && job.phase === "receipt") answered(job, t("Your partner could not receive the file."));
+    else if (frame.kind === "saved" && job.phase === "receipt") answered(job, t("Saved by your partner."));
     else return true;
     seen.add(message.sha256);
     return true;
@@ -402,7 +404,7 @@ export function makeAttachments({ talk, current, label, send, add }) {
     holds: () => drafts.size + active.size > 0 || [...downloads.values()].some(({ actions }) => actions.querySelector(".try-file-download:not([data-taken])")),
     hasDraft: () => privateLine(current()) && drafts.has(current().key),
     clear() {
-      for (const job of active.values()) finish(job, "Stopped.");
+      for (const job of active.values()) finish(job, t("Stopped."));
       drafts.clear();
       downloads.clear();
       seen.clear();

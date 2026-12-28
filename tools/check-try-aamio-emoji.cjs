@@ -23,7 +23,7 @@ async function run(browser, width) {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
     if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: fixture });
-    if (!['/aisense.css', '/try-aamio-talk.js', '/try-aamio-emoji.js'].includes(url.pathname)) return route.abort();
+    if (!['/aisense.css', '/try-aamio-talk.js', '/try-aamio-emoji.js', '/try-aamio-words.js'].includes(url.pathname)) return route.abort();
     return route.fulfill({ path: path.join(web, 'assets', url.pathname) });
   });
   await page.goto(origin);

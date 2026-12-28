@@ -78,10 +78,12 @@ function world() {
   const posts = [];
   const log = [];
   // The life an inbox is given in place of the one it was asked for, how long the service takes to open it, and the days
-  // that have gone by.
-  const rules = { life: 0, slow: 0, days: 0 };
+  // that have gone by. The visitors' browsers are in one language, and its list of words can be another than the page's.
+  const rules = { life: 0, slow: 0, days: 0, locale: 'en-US', list: null };
   const now = () => Math.floor(Date.now() / 1000 + rules.days * 86400);
   const qr = { calls: 0, fail: false, payloads: [], image: qrPng };
+  // The lists of words that were asked for.
+  const lists = [];
   let card = null;
   const put = (w, body, headers = {}) => {
     const inbox = inboxes.get(w);
@@ -94,6 +96,11 @@ function world() {
     const url = new URL(req.url());
     const json = (data, status = 200) => route.fulfill({ status, headers: { ...cors, 'content-type': 'application/json' }, body: JSON.stringify(data) });
     if (url.origin === origin) {
+      if (/\/try-aamio-words-\w+\.js$/.test(url.pathname)) {
+        lists.push(url.pathname.slice(-5, -3));
+        const list = await rules.list?.(lists.at(-1));
+        if (rules.list) return list ? route.fulfill({ contentType: 'text/javascript', body: list }) : route.abort();
+      }
       const file = path.resolve(web, '.' + (url.pathname === '/try-aamio' ? '/try-aamio.html' : url.pathname));
       return file.startsWith(web + path.sep) && fs.existsSync(file) ? route.fulfill({ path: file }) : route.abort();
     }
@@ -196,14 +203,14 @@ function world() {
     if (url.pathname.includes('/audio_decode/')) return json({ error: 'No intact data packet found.' }, 422);
     return route.abort();
   }
-  return { route, inboxes, posts, log, rules, put, storage, uploads, qr, sweep: (w) => kept.delete(w), get card() { return card; } };
+  return { route, inboxes, posts, log, rules, put, storage, uploads, qr, lists, sweep: (w) => kept.delete(w), get card() { return card; } };
 }
 
 const SCREENS = { computer: [1280, 800], phone: [390, 660], small: [320, 568], side: [667, 331], long: [776, 356], tall: [1110, 1267] };
 
 async function device(browser, aamio, screen, hash) {
   const [width, height] = SCREENS[screen];
-  return tab(await browser.newContext({ viewport: { width, height }, serviceWorkers: 'block', permissions: ['microphone'], reducedMotion: 'reduce' }), aamio, hash);
+  return tab(await browser.newContext({ viewport: { width, height }, locale: aamio.rules?.locale, serviceWorkers: 'block', permissions: ['microphone'], reducedMotion: 'reduce' }), aamio, hash);
 }
 
 // One more tab of the same browser has the same storage.
@@ -712,8 +719,388 @@ const stored = (page) => page.evaluate(async () => {
 });
 const shownWords = (page) => page.locator('#talk-log > :not([hidden]) .try-talk-words').allInnerTexts();
 
+// The page's words in other languages. A list as the page gets it, as an object.
+const wordsIn = async (name) => (await import('data:text/javascript;base64,' + fs.readFileSync(path.join(web, `assets/try-aamio-words-${name}.js`)).toString('base64'))).default;
+async function speaks(page, name) {
+  await page.selectOption('#try-language', name);
+  await page.waitForFunction((lang) => document.getElementById('start').lang === lang, name);
+}
+// What can be seen of the page's own words that has not come by the list, when the list puts each text in brackets with the
+// name of the language, as ⟦nb:...⟧. In English nothing has brackets, and neither has a tool of Custom's, ever.
+const outsideList = (page) => page.evaluate(() => {
+  const found = [];
+  const language = document.getElementById('try-language').value;
+  const older = new RegExp(language === 'en' ? '⟦' : `⟦(?!${language}:)`);
+  // What contacts and services wrote, names, addresses, keys and code. The names of the two modes, the languages and aamio.
+  const others = 'code, option, #practice-got, [translate=no], [alt=aamio], .try-talk-words, .try-person, .try-notice-words';
+  const names = /\S+\.png|\bpow \d+|\b[a-z2-7]{20}\b/g;
+  const seen = (element) => element.checkVisibility({ visibilityProperty: true });
+  const where = (element) => element.id || element.closest('[id]').id + ' ' + element.className;
+  for (const root of document.querySelectorAll('[data-words]')) {
+    if (root.parentElement?.closest('[data-words]')) continue;
+    let depth = 0;
+    const texts = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    while (texts.nextNode()) {
+      const { data, parentElement } = texts.currentNode;
+      let bare = '';
+      for (const sign of data) {
+        if (sign === '⟦') depth++;
+        else if (sign === '⟧') depth--;
+        else if (!depth) bare += sign;
+      }
+      if (older.test(data) && seen(parentElement)) found.push(`${where(parentElement)}: ${data.trim()}`);
+      if (language !== 'en' && /\p{L}{2}/u.test(bare.replace(names, '')) && seen(parentElement) && !parentElement.closest(others)) found.push(`${where(parentElement)}: ${bare.trim()}`);
+    }
+    for (const element of [root, ...root.querySelectorAll('*')]) {
+      for (const name of ['aria-label', 'title', 'placeholder', 'alt']) {
+        const words = element.getAttribute(name);
+        if (words && older.test(words)) found.push(`${where(element)} ${name}: ${words}`);
+        if (language !== 'en' && words && /\p{L}{2}/u.test(words) && !words.includes('⟦') && seen(element) && !element.closest(others)) found.push(`${where(element)} ${name}: ${words}`);
+      }
+    }
+  }
+  const all = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (all.nextNode()) {
+    const { data, parentElement } = all.currentNode;
+    if (data.includes('⟦') && !parentElement.closest('[data-words], script')) found.push(`in Custom, ${where(parentElement)}: ${data.trim()}`);
+  }
+  return [...new Set(found)];
+});
+// A world where the list puts every text in brackets, and what has been found outside it in all the states looked at.
+async function inBrackets() {
+  const aamio = world();
+  const found = new Set();
+  aamio.rules.locale = 'nb-NO';
+  const sources = Object.keys(await wordsIn('nb'));
+  aamio.rules.list = (name) => 'export default ' + JSON.stringify(Object.fromEntries(sources.map((source) => [source, `⟦${name}:${source}⟧`])));
+  const looked = async (state, ...pages) => {
+    for (const page of pages) for (const words of await outsideList(page)) found.add(`${state}, ${words}`);
+  };
+  // Another language, and another, English and the first one again. Clocks have changed by the next second.
+  const turned = async (state, ...pages) => {
+    for (const name of ['he', 'de', 'en', 'nb']) {
+      for (const page of pages) await speaks(page, name);
+      await pause(1100);
+      await looked(`${state} in ${name}`, ...pages);
+    }
+  };
+  return { aamio, found, looked, turned };
+}
+// What is wider than its place: the page, something that reaches past the window, or a button its words do not fit in.
+const cramped = (page) => page.evaluate(() => {
+  const found = document.documentElement.scrollWidth > innerWidth ? [`the page is ${document.documentElement.scrollWidth} wide`] : [];
+  for (const element of document.querySelectorAll('[data-words], [data-words] *')) {
+    const box = element.getBoundingClientRect();
+    if (!box.width || element.closest('.visually-hidden, svg, option')) continue;
+    const name = element.id || element.className || element.tagName;
+    if (box.left < -1 || box.right > innerWidth + 1) found.push(`${name} from ${Math.round(box.left)} to ${Math.round(box.right)}`);
+    if (element.tagName === 'BUTTON' && element.scrollWidth > element.offsetWidth + 1) found.push(`${name} is ${element.offsetWidth} wide and its words ${element.scrollWidth}`);
+  }
+  return [...new Set(found)];
+});
+
 const myLabel = page => page.textContent('#talk-name .try-person');
 const scenarios = {
+  // Auto speaks the visitor's language. Every text of the page's own comes by the list, so with each of them in brackets
+  // nothing may stand without. The tools in Custom are in English, with no bracket anywhere.
+  async words(browser) {
+    const { aamio, found, looked, turned } = await inBrackets();
+    const { a, link } = await cardShown(browser, aamio, 'computer');
+    await looked('the contact card', a);
+    await a.click('#start-play');
+    await a.locator('#start-bands button').first().click();
+    await a.waitForFunction(() => document.getElementById('start-out').textContent.includes('has played'));
+    await looked('the card as sound', a);
+    const b = await device(browser, aamio, 'phone', '');
+    await b.click('#start-solo summary');
+    await looked('the start', b);
+    for (const answer of [0, 1]) {
+      await b.click('#start-answer');
+      await b.locator('#practice .try-question button:visible').first().waitFor();
+      await looked('the practice', b);
+      await pause(700);
+      await b.locator('#practice .try-question button:visible').nth(answer).click();
+      await b.waitForSelector('#practice-result:visible');
+      await looked('the practice, answered', b);
+      await b.click('#start-back');
+    }
+    await b.click('#start-sound');
+    await looked('listening', b);
+    await b.click('#start-listen');
+    await b.waitForSelector('#start-listen-stop:visible');
+    await looked('listening to the microphone', b);
+    await b.click('#start-back');
+    await b.click('#start-scan');
+    await b.waitForFunction(() => /Keep the card|Allow the camera/.test(document.getElementById('start-out').textContent));
+    await looked('the camera', b);
+    await b.evaluate((hash) => { location.hash = hash; }, new URL(link).hash.slice(0, 60));
+    await b.waitForFunction(() => document.getElementById('start-out').textContent.includes('does not hold'));
+    await looked('half a link', b);
+    await b.evaluate((hash) => { location.hash = hash; }, new URL(link).hash);
+    await b.waitForSelector('#start-write:visible');
+    await looked('the key to compare', b);
+    await b.click('#start-write');
+    await looked('the first message', b);
+    await says(b, 'Hello');
+    await reads(a, 'Hello');
+    await says(a, 'Hello to you');
+    await reads(b, 'Hello to you');
+    await looked('messages', a, b);
+    // A question to the other one, and the answer.
+    await a.click('#talk-decision');
+    await looked('a question to write', a);
+    await a.click('#decision-send');
+    await a.waitForSelector('#decision-error:not(:empty)');
+    await looked('no question written', a);
+    await a.fill('#decision-words', 'Shall we go?');
+    await a.click('#decision-send');
+    await answerButtons(b).first().waitFor();
+    await looked('a question', a, b);
+    await readQuestion();
+    await answerButtons(b).first().click();
+    await a.waitForFunction(() => document.getElementById('talk-log').textContent.includes('Signature verified'));
+    await looked('an answer', a, b);
+    // A file, taken and refused, and a reaction to it.
+    for (const [name, choice, end] of [['first.png', '.try-file-accept', 'Received and checked.'], ['second.png', '.try-file-decline', 'Declined.']]) {
+      await b.click('#talk-attach');
+      await looked('ways to choose a file', b);
+      await b.keyboard.press('Escape');
+      await b.setInputFiles('#talk-file', { name, mimeType: 'image/png', buffer: Buffer.from(pixel, 'base64') });
+      await b.waitForSelector('#talk-file-draft:visible');
+      await looked('a file to send', b);
+      await b.click('#talk-send');
+      await a.waitForSelector(choice);
+      await looked('a file is offered', a, b);
+      await a.click(choice);
+      await b.locator('.is-mine').filter({ hasText: name }).getByText(end).waitFor();
+      await looked('the file is ' + end, a, b);
+    }
+    await a.locator('.is-theirs .try-react').first().click();
+    await looked('the reactions', a);
+    await a.locator('#talk-emojis button', { hasText: '❤️' }).click();
+    await b.waitForSelector('.is-mine .try-reactions .is-other');
+    await looked('a reaction', a, b);
+    // Another language while a third file waits to be sent.
+    await b.setInputFiles('#talk-file', { name: 'third.png', mimeType: 'image/png', buffer: Buffer.from(pixel, 'base64') });
+    await b.waitForSelector('#talk-file-draft:visible');
+    await turned('messages, a question and files', a, b);
+    await b.locator('#talk-file-draft button').click();
+    // Kept on the device, with a code that is too easy, two that differ, a wrong one and the right one.
+    await b.click('#keep-open');
+    for (const code of ['123456', CODE, '735926']) {
+      await typeCode(b, code, '#keep-code');
+      await looked('a code of six digits', b);
+    }
+    await typeCode(b, CODE, '#keep-code');
+    await pause(200);
+    await typeCode(b, CODE, '#keep-code');
+    await b.waitForSelector('#keep-lock:visible');
+    await looked('kept', b);
+    await b.click('#keep-lock');
+    await b.waitForSelector('#try-lock:visible');
+    await typeCode(b, '735926');
+    await b.waitForFunction(() => document.getElementById('lock-out').textContent.includes('Wrong code'));
+    await looked('a wrong code', b);
+    await typeCode(b);
+    await b.waitForSelector('#keep-lock:visible');
+    await looked('opened again', b);
+    assert.deepEqual([...found], [], 'in Auto every text comes by the list, and in Custom none does');
+    return [a, b];
+  },
+
+  // The same beside the tools of Custom, with several who write, and when an inbox has closed.
+  async wordsBesideTools(browser) {
+    const { aamio, found, looked, turned } = await inBrackets();
+    const a = await device(browser, aamio, 'computer', '#another-device');
+    await a.click('#recv-open');
+    await a.waitForSelector('#recv-w:visible');
+    await looked('an open inbox', a);
+    const b = await device(browser, aamio, 'phone', '#another-device&to=' + await a.textContent('#recv-w'));
+    await b.fill('#send-text', 'From the phone');
+    await b.click('#send-go');
+    await reads(a, 'From the phone');
+    await says(a, 'From the computer');
+    await reads(b, 'From the computer');
+    await looked('messages beside the tools', a, b);
+    aamio.put(await a.textContent('#recv-w'), JSON.stringify({ text: 'I am someone else', reply_to: 'b'.repeat(20) }));
+    await a.waitForFunction(() => document.getElementById('talk-log').textContent.includes('someone else'));
+    await looked('someone else', a);
+    for (const view of ['earshot', 'files', 'ask-a-model', 'live-desk', 'inside']) {
+      await a.click('#tab-' + view);
+      await looked(view, a);
+    }
+    await says(b, 'Where are you?');
+    await notice(a).waitFor({ state: 'visible' });
+    await looked('a notice', a);
+    await a.click('#tab-live-desk');
+    await a.click('#desk-open');
+    await a.waitForSelector('#desk-stop:visible');
+    await looked('an open desk', a);
+    await a.click('#desk-stop');
+    await a.click('#tab-another-device');
+    await a.waitForFunction(() => document.getElementById('talk-log').textContent.includes('Where are you?'));
+    aamio.inboxes.delete(await a.textContent('#recv-w'));
+    await a.waitForFunction(() => document.getElementById('talk').dataset.state === 'still');
+    await b.fill('#talk-text', 'Too late');
+    await b.click('#talk-send');
+    await b.waitForSelector('#talk-out.is-bad');
+    await looked('a closed inbox', a, b);
+    await turned('a closed inbox', a, b);
+    // Auto with two contacts, one of them out of sight.
+    const { a: shows, link } = await cardShown(browser, { ...aamio, log: aamio.log.splice(0) && aamio.log }, 'phone');
+    const [c, d] = await Promise.all([0, 1].map(() => device(browser, aamio, 'phone', new URL(link).hash)));
+    for (const page of [c, d]) await page.click('#start-write');
+    await says(c, 'First');
+    await reads(shows, 'First');
+    await says(d, 'Second');
+    await shows.waitForFunction(() => document.querySelectorAll('#talk-recipients button').length === 2);
+    await looked('two contacts', shows);
+    await shows.locator('#talk-recipients button[aria-pressed=false]').click();
+    await reads(shows, 'Second');
+    await looked('the other contact', shows);
+    assert.deepEqual([...found], [], 'in Auto every text comes by the list, and in Custom none does');
+    return [a, b, shows, c, d];
+  },
+
+  // The page opens in the browser's language, and the menu changes the words where they stand. The contacts, the messages,
+  // a draft and the open inbox stay as they are, and what goes to the other side is the same in every language.
+  async languages(browser) {
+    const aamio = world();
+    aamio.rules.locale = 'nb-NO';
+    const lists = { nb: await wordsIn('nb'), he: await wordsIn('he'), en: {} };
+    const { a, link } = await cardShown(browser, aamio, 'computer');
+    aamio.rules.locale = 'en-US';
+    const b = await device(browser, aamio, 'phone', new URL(link).hash);
+    assert.deepEqual(aamio.lists, ['nb'], 'only the list that is needed, and none for English');
+    assert.equal(await a.inputValue('#try-language'), 'nb');
+    assert.equal(await b.inputValue('#try-language'), 'en');
+    await b.click('#start-write');
+    await says(b, 'Good morning');
+    await reads(a, 'Good morning');
+    await says(a, 'God morgen');
+    await reads(b, 'God morgen');
+    await a.fill('#talk-text', 'Et utkast');
+    const { page: flow, ask, answers } = await workflow(browser, aamio, link);
+    const { w } = await ask('Shall we go?');
+    await a.locator('#talk-recipients button[aria-pressed=false]').click();
+    await answerButtons(a).first().waitFor();
+    const kept = () => a.evaluate(() => [...document.querySelectorAll('.try-talk-words, .try-person, #talk-keys code, #recv-w')].map((item) => item.textContent).sort());
+    const before = await kept();
+    const log = aamio.log.length;
+    for (const name of ['he', 'en', 'nb', 'he']) {
+      await speaks(a, name);
+      const say = (source) => lists[name][source] ?? source;
+      assert.deepEqual(await kept(), before, name + ': names, keys and messages stay');
+      assert.equal(await a.innerText('#talk-send'), say('Send'));
+      assert.equal(await a.getAttribute('#talk-text', 'placeholder'), say('Write a message'));
+      assert.deepEqual(await answerButtons(a).allInnerTexts(), [say('Yes'), say('No')]);
+      assert.equal(await a.innerText('#mode-auto') + await a.innerText('#mode-custom'), 'AutoCustom');
+      const [clip, send] = await Promise.all(['#talk-attach', '#talk-send'].map((id) => a.locator(id).boundingBox()));
+      assert.equal(clip.x > send.x, name === 'he', name + ': the way it is read');
+      assert.equal(await a.evaluate(() => document.documentElement.scrollWidth), 1280);
+    }
+    assert.equal(aamio.log.length, log, 'another language opens and sends nothing');
+    await readQuestion();
+    await answerButtons(a).first().click();
+    await a.waitForFunction((words) => document.getElementById('talk-log').textContent.includes(words), lists.he['You answered {choice}.'].split('{')[0]);
+    assert.deepEqual(await answers(w), ['YES', 1], 'the answer is the one the workflow waits for');
+    await a.locator('#talk-recipients button[aria-pressed=false]').click();
+    assert.equal(await a.inputValue('#talk-text'), 'Et utkast', 'the draft is still there');
+    // The choice is for the next visit too, until it is the browser's own language again.
+    const chosen = () => a.evaluate(() => localStorage.getItem('try-aamio-language'));
+    assert.equal(await chosen(), 'he');
+    await a.reload();
+    await a.waitForFunction(() => window.__tryAamioLoaded && document.getElementById('try-status').hidden);
+    assert.equal(await a.innerText('#start-title'), lists.he['Connect two devices']);
+    await speaks(a, 'nb');
+    assert.equal(await chosen(), null);
+    // The first of the visitor's languages that there is a list for. English without one, and when the list does not come.
+    const opened = async (languages) => {
+      const context = await browser.newContext({ serviceWorkers: 'block' });
+      await context.addInitScript((names) => Object.defineProperty(navigator, 'languages', { get: () => names }), languages);
+      const page = await tab(context, aamio, '');
+      const title = await page.innerText('#start-title');
+      const name = await page.inputValue('#try-language');
+      await context.close();
+      return [name, title];
+    };
+    assert.deepEqual(await opened(['fr-FR', 'pt-PT', 'en']), ['pt', (await wordsIn('pt'))['Connect two devices']]);
+    assert.deepEqual(await opened(['fr-FR', 'nl']), ['en', 'Connect two devices']);
+    assert.deepEqual(await opened(['en-GB', 'nb']), ['en', 'Connect two devices']);
+    // Other names for the same languages. The Chinese list has simplified characters, so who reads the others gets English.
+    assert.deepEqual(await opened(['nn-NO']), ['nb', lists.nb['Connect two devices']]);
+    assert.deepEqual(await opened(['zh-CN']), ['zh', (await wordsIn('zh'))['Connect two devices']]);
+    assert.deepEqual(await opened(['zh-Hant-TW', 'zh-HK']), ['en', 'Connect two devices']);
+    // The last choice counts, also when the list of the one before it takes longer. A list that never comes changes nothing.
+    aamio.rules.list = async (name) => {
+      if (name === 'ja') await pause(700);
+      return name === 'hi' ? null : 'export default ' + JSON.stringify(await wordsIn(name));
+    };
+    await b.selectOption('#try-language', 'ja');
+    await speaks(b, 'es');
+    await b.selectOption('#try-language', 'hi');
+    await pause(900);
+    assert.equal(await b.inputValue('#try-language'), 'es');
+    assert.equal(await b.innerText('#talk-send'), (await wordsIn('es')).Send);
+    assert.equal(await b.evaluate(() => localStorage.getItem('try-aamio-language')), 'es');
+    aamio.rules.list = () => null;
+    assert.deepEqual(await opened(['de-DE']), ['en', 'Connect two devices']);
+    return [a, b, flow];
+  },
+
+  // Every language has room on the narrowest phone. One page goes through the steps, and in each of them through all of them.
+  async narrowLanguages(browser) {
+    const aamio = world();
+    const { a, link } = await cardShown(browser, aamio, 'computer');
+    const b = await device(browser, aamio, 'small', '');
+    const names = await b.locator('#try-language option').evaluateAll((all) => all.map(({ value }) => value));
+    const found = [];
+    const fits = async (step) => {
+      for (const name of names) {
+        await speaks(b, name);
+        for (const what of await cramped(b)) found.push(`${step} in ${name}: ${what}`);
+      }
+    };
+    await b.click('#start-solo summary');
+    await fits('the start');
+    await b.click('#start-answer');
+    await b.locator('#practice .try-question button:visible').first().waitFor();
+    await fits('the practice');
+    await pause(700);
+    await b.locator('#practice .try-question button:visible').first().click();
+    await fits('the practice, answered');
+    await b.click('#start-back');
+    await b.click('#start-sound');
+    await fits('listening');
+    await b.click('#start-back');
+    await b.click('#start-show');
+    await b.waitForSelector('#start-card:visible');
+    await b.click('#start-play');
+    await fits('the contact card');
+    await b.evaluate((hash) => { location.hash = hash; }, new URL(link).hash);
+    await b.waitForSelector('#start-write:visible');
+    await fits('the key to compare');
+    await b.click('#start-write');
+    await says(b, 'Hello');
+    await reads(a, 'Hello');
+    await says(a, 'Hello to you');
+    await reads(b, 'Hello to you');
+    await b.setInputFiles('#talk-file', { name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from(pixel, 'base64') });
+    await b.waitForSelector('#talk-file-draft:visible');
+    await b.click('#keep-open');
+    await fits('messages, a file and the code to choose');
+    await b.click('#keep-cancel');
+    await b.click('#talk-decision');
+    await fits('a question');
+    await b.click('#decision-cancel');
+    await speaks(b, 'en');
+    await keepHere(b);
+    await anew(b);
+    await fits('locked');
+    assert.deepEqual(found, []);
+    return [a, b];
+  },
+
   async decisionKeyboard(browser) {
     const aamio = world();
     const { a, link } = await cardShown(browser, aamio, 'computer');
@@ -3047,7 +3434,7 @@ const scenarios = {
     await type('#keep-password', secret);
     await b.waitForSelector('#keep-line:text-is("Kept on this device. Your password opens it.")');
     await anew(b);
-    assert.equal(await b.textContent('#lock-title'), 'Enter your password');
+    assert.equal(await b.innerText('#lock-title'), 'Enter your password');
     assert.ok(await b.isHidden('#lock-code'));
     await inView(b, ['#lock-title', '#lock-password', '#lock-form button']);
     await type('#lock-password', short);

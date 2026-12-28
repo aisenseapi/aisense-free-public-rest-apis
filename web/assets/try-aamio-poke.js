@@ -2,7 +2,8 @@
 // choices. Once two people have each other's address, they go on in the tab's conversation, right where they met.
 import { hashPrefix, setWorkSolver, BOARD_POST_MARGIN } from "aamio";
 import { usableKey } from "./try-aamio-earshot.js?v=20261225a";
-import { wordsOf, CONTACT_TITLE } from "./try-aamio-talk.js?v=20261228a";
+import { wordsOf, CONTACT_TITLE } from "./try-aamio-talk.js?v=20261228b";
+import { t } from "./try-aamio-words.js?v=20261228b";
 
 const link = /^https:\/\/poke\.aamio\.at\/([0-9a-f]{8})#key=([A-Za-z0-9_-]{43})$/;
 const WATCH_SECONDS = 600;
@@ -65,7 +66,7 @@ export function mountPoke({ $, client, listening, inbox, startInbox, exclusive, 
       if (!check.checked) return;
       item.remove();
       converse("poke-in", { key: post.key, w: post.w, sealed: true, post, check: () => unchanged(post) },
-        { opening: { who, text: said, how: "public poke" } });
+        { opening: { who, text: said, how: t("public poke") } });
     });
     item.append(make("p", { textContent: `${who} wrote: ${said}` }), make("code", { className: "try-address try-key", textContent: post.key }), label, answer);
     list.append(item);
@@ -161,7 +162,7 @@ export function mountPoke({ $, client, listening, inbox, startInbox, exclusive, 
     $("poke-form").hidden = true;
     setWaiting(out, `Public poke for ${partner.prefix} until ${clock(post.expire_at)}. Waiting for their answer...`);
     // Only that key can take the field. Anyone who read the poke can write, and shows up as someone else.
-    converse("poke-out", { key: partner.key, w: null, sealed: true }, { note: `You asked ${nameOf(partner.key)} to get in touch.` });
+    converse("poke-out", { key: partner.key, w: null, sealed: true }, { note: t("You asked {name} to get in touch.", { name: nameOf(partner.key) }) });
   }, (error) => setText(out, describe(error), "is-bad")));
 
   $("poke-withdraw").addEventListener("click", exclusive(async () => {

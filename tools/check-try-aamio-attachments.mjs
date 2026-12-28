@@ -48,7 +48,7 @@ try {
     talk.element.hidden = false;
     talk.write(true);
     const chat = makeAttachments({
-      talk, current: () => peer, label: () => "Saga B66", add: talk.add,
+      talk, current: () => peer, label: () => "Saga B66", add: talk.add, describe: (error) => error.message,
       send: async (party, body) => {
         if (lost && body.data.files?.kind === "data") throw new Error("offline");
         out.push({ party, data: body.data });

@@ -1,6 +1,7 @@
 // A separate composer keeps the ordinary draft and attachments intact.
 // Every control frame travels between the same two private contacts.
 import { FORMAT, validWords, ask, answer, readQuestion, readAnswer } from "./try-aamio-decision.js?v=20261226a";
+import { beside, failure, mark, t, timeLeft, together } from "./try-aamio-words.js?v=20261228b";
 
 // This offset is for this exchange only. A peer cannot provide it, and the duration is still bounded.
 const offset = (own) => own?.inbox.clockOffset ?? 0;
@@ -31,7 +32,6 @@ export function makeDecisions({ readable, brief, talk, keys, newId, verify, curr
   const seconds = $("decision-seconds");
   const reason = $("decision-error");
   const limits = $("decision-limits");
-  const choose = limits.textContent;
   const open = $("talk-decision");
   talk.element.querySelector(".try-talk-head").append(open);
   const waiting = new Map();
@@ -76,7 +76,7 @@ export function makeDecisions({ readable, brief, talk, keys, newId, verify, curr
     open.hidden = !eligible(p) || talk.form.hidden;
     const has = waiting.has(p?.key);
     open.disabled = has;
-    open.textContent = has ? "Awaiting answer" : "Ask yes or no";
+    open.textContent = t(has ? mark("Awaiting answer") : mark("Ask yes or no"));
     open.setAttribute("aria-label", open.textContent + (eligible(p) ? " · " + label(p) : ""));
   }
 
@@ -89,7 +89,7 @@ export function makeDecisions({ readable, brief, talk, keys, newId, verify, curr
     seconds.value = String(USUAL_SECONDS);
     reason.textContent = "";
     $("decision-time").hidden = brief();
-    limits.textContent = brief() ? "They have up to two minutes to answer. Keep this tab open." : choose;
+    limits.textContent = t(brief() ? mark("They have up to two minutes to answer. Keep this tab open.") : mark("Choose 10 to 300 seconds. Keep this tab open."));
     dialog.showModal();
     fit();
   });
@@ -116,14 +116,14 @@ export function makeDecisions({ readable, brief, talk, keys, newId, verify, curr
     entry.result.replaceChildren(message);
     entry.receipt = receipt;
     if (!receipt) return;
-    const button = el("button", "try-small-button try-decision-download", "Download receipt");
+    const button = el("button", "try-small-button try-decision-download", t("Download receipt"));
     button.type = "button";
-    button.title = "Plain JSON with the question, answer, public keys and signatures";
+    button.title = t("Plain JSON with the question, answer, public keys and signatures");
     button.addEventListener("click", () => download(receipt));
     entry.line.append(button);
   }
 
-  function finish(entry, message, receipt = null) {
+  function finish(entry, message, { receipt = null, late = false } = {}) {
     const { q, line } = entry;
     if (waiting.get(q.to) !== entry) return;
     waiting.delete(q.to);
@@ -132,17 +132,17 @@ export function makeDecisions({ readable, brief, talk, keys, newId, verify, curr
     refresh();
     if (line.isConnected) {
       talk.settle();
-      if (receipt || message === "Time expired") notify(line);
+      if (receipt || late) notify(line);
     }
   }
 
   // Use both clocks. A delayed timer in a background tab never extends the time to answer.
   function tick(entry) {
     const left = Math.ceil(Math.min(entry.q.until * 1000 - Date.now() - offset(entry.session), entry.end - performance.now()) / 1000);
-    if (!entry.line.isConnected || session() !== entry.session) finish(entry, "Inbox closed");
-    else if (left <= 0) finish(entry, "Time expired");
+    if (!entry.line.isConnected || session() !== entry.session) finish(entry, t("Inbox closed"));
+    else if (left <= 0) finish(entry, t("Time expired"), { late: true });
     else {
-      entry.count.textContent = Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0") + " left";
+      entry.count.textContent = timeLeft(left);
       return true;
     }
     return false;
@@ -151,45 +151,45 @@ export function makeDecisions({ readable, brief, talk, keys, newId, verify, curr
   async function request() {
     const to = selected;
     if (!dialog.open) return;
-    if (!same(to, current())) throw new Error("The contact changed. Close this window and choose again.");
-    if (waiting.has(to.key)) throw new Error("You already have a question open for this contact.");
+    if (!same(to, current())) throw failure("The contact changed. Close this window and choose again.");
+    if (waiting.has(to.key)) throw failure("You already have a question open for this contact.");
     // Words that were pasted can have more than one line.
     const text = words.value.replace(/\s+/g, " ").trim();
     let ttl = brief() ? USUAL_SECONDS : seconds.valueAsNumber;
     if (!validWords(text)) {
-      reason.textContent = "Write one question, up to 500 characters.";
+      reason.textContent = t("Write one question, up to 500 characters.");
       words.focus();
       return;
     }
     if (!Number.isInteger(ttl) || ttl < 10 || ttl > 300) {
-      reason.textContent = "Use a whole number of seconds from 10 to 300.";
+      reason.textContent = t("Use a whole number of seconds from 10 to 300.");
       seconds.focus();
       return;
     }
-    reason.textContent = "Checking your inbox...";
+    reason.textContent = t("Checking your inbox...");
     const own = await ready();
     if (selected !== to || !dialog.open) return;
-    if (!own || !same(to, current())) throw new Error("The contact changed. Close this window and choose again.");
+    if (!own || !same(to, current())) throw failure("The contact changed. Close this window and choose again.");
     const issued = now(own);
     const max = own.inbox.expireAt - issued - 2;
     if (brief() && max >= 10) ttl = Math.min(ttl, max);
-    if (ttl > max) throw new Error(max < 10 ? "Your inbox is about to close. Send again in a few seconds, and a new one opens." :
-      "Your inbox closes soon. Choose " + max + " seconds or less.");
+    if (ttl > max) throw max < 10 ? failure("Your inbox is about to close. Send again in a few seconds, and a new one opens.")
+      : failure("Your inbox closes soon. Choose {n} seconds or less.", { n: max });
     const q = ask(keys, newId(), to.key, text, issued, ttl);
     dialog.close();
     // Register before sending. A quick reply can arrive ahead of the HTTP acknowledgement.
-    const entry = follow(add(to, text), q, own, performance.now() + ttl * 1000, "Sending");
+    const entry = follow(add(to, text), q, own, performance.now() + ttl * 1000, t("Sending"));
     const { result } = entry;
     expect(entry);
     talk.settle();
     try {
       await send(to, { format: FORMAT, question: q }, () => waiting.get(q.to) === entry && tick(entry));
-      if (waiting.get(q.to) === entry) result.firstChild.data = "Waiting";
+      if (waiting.get(q.to) === entry) result.firstChild.data = t("Waiting");
     } catch (error) {
       if (waiting.get(q.to) !== entry) return;
       // An uncertain delivery is never sent again automatically.
-      if (error instanceof TypeError) result.firstChild.data = "Delivery uncertain. Waiting";
-      else finish(entry, "Question not confirmed. " + describe(error));
+      if (error instanceof TypeError) result.firstChild.data = t("Delivery uncertain. Waiting");
+      else finish(entry, together(t("Question not confirmed."), describe(error)));
     }
   }
 
@@ -216,9 +216,9 @@ export function makeDecisions({ readable, brief, talk, keys, newId, verify, curr
     const valid = () => Boolean(own) && session() === own && now(own) < until && performance.now() < end;
     return { words: q.words, until: until - offset(own) / 1000, closed: () => !valid(), extra: () => ({ decision: { q, signed } }),
       answerDecision: async (choice) => {
-        if (!valid()) throw Object.assign(new Error("Question closed."), { status: 410 });
+        if (!valid()) throw failure("Question closed.", null, { status: 410 });
         signed ??= answer(keys, q, choice, Math.max(q.issued, now(own)));
-        if (signed.choice !== choice) throw new Error("Only the original answer can be sent again.");
+        if (signed.choice !== choice) throw failure("Only the original answer can be sent again.");
         await send(party, { format: FORMAT, answer: signed }, valid);
       } };
   }
@@ -227,8 +227,8 @@ export function makeDecisions({ readable, brief, talk, keys, newId, verify, curr
   const again = {
     asked(line, { q, over, receipt }) {
       const own = session();
-      const entry = follow(line, q, own, performance.now() + q.until * 1000 - Date.now() - offset(own), "Waiting");
-      over ||= !own ? "Inbox closed" : q.until <= now(own) ? "Time expired" : "";
+      const entry = follow(line, q, own, performance.now() + q.until * 1000 - Date.now() - offset(own), t("Waiting"));
+      over ||= !own ? t("Inbox closed") : q.until <= now(own) ? t("Time expired") : "";
       if (over) close(entry, over, receipt);
       else expect(entry);
     },
@@ -255,17 +255,17 @@ export function makeDecisions({ readable, brief, talk, keys, newId, verify, curr
       const entry = waiting.get(party?.key);
       if (!entry || !tick(entry)) return true;
       const receipt = readAnswer(message, party, entry.q, now(own), verify);
-      if (receipt) finish(entry, (receipt.answer.choice === "YES" ? "Yes" : "No") + " · Signature verified", receipt);
+      if (receipt) finish(entry, beside(t(receipt.answer.choice === "YES" ? mark("Yes") : mark("No")), t("Signature verified")), { receipt });
     }
     return true;
   }
 
   function ended({ reset = false } = {}) {
-    for (const entry of waiting.values()) finish(entry, "Inbox closed");
+    for (const entry of waiting.values()) finish(entry, t("Inbox closed"));
     // An unsent draft has no return address yet. Only an explicit reset discards it.
     if (!dialog.open) return;
     if (reset) dialog.close();
-    else reason.textContent = "Your inbox closed. Sending this question will open a new one.";
+    else reason.textContent = t("Your inbox closed. Sending this question will open a new one.");
   }
 
   refresh();

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 
-<title>Try aamio in your browser - AI SENSE</title>
+<title data-words>Try aamio in your browser - AI SENSE</title>
 <meta name="description" content="Try aamio in your browser. Message another device, pair by QR or sound, transfer a file, ask a model, run a live desk and inspect a receipt.">
 <link rel="canonical" href="https://aisense.no/try-aamio">
 
@@ -67,6 +67,25 @@
   }
 }
 </script>
+<script>
+  // The language of the page's own words: what was chosen here before, or the first of the browser's that there is a list
+  // for. try-aamio-words.js puts the words in.
+  (function () {
+    var lists = "en nb de es pt ja zh hi he".split(" "), same = { no: "nb", nn: "nb", iw: "he" };
+    function known(tag) {
+      var name = String(tag).toLowerCase().split("-")[0];
+      name = same[name] || name;
+      // The Chinese list has simplified characters.
+      return lists.indexOf(name) > -1 && !/^zh.*-(hant|tw|hk|mo)/i.test(tag) ? name : "";
+    }
+    var usual = (navigator.languages || [navigator.language]).map(known).filter(Boolean)[0] || "en", chosen = "";
+    try { chosen = known(localStorage.getItem("try-aamio-language")); } catch (error) { /* This browser keeps nothing for the page. */ }
+    window.tryWords = { usual: usual, language: chosen || usual, list: function (name) { return import("/assets/try-aamio-words-" + name + ".js?v=20261228b"); } };
+    if (window.tryWords.language === "en") return;
+    document.documentElement.classList.add("is-translating");
+    window.tryWords.list(window.tryWords.language).catch(function () {});
+  })();
+</script>
 <link rel="icon" href="/favicon.ico" sizes="32x32">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -76,24 +95,24 @@
 .try-confirm[hidden] { display: none; }
 .try-confirm p { margin: 0 0 10px; }
 .try-confirm code { font-family: var(--mono); overflow-wrap: anywhere; }
-.try-confirm .button { margin: 0 10px 0 0; }
+.try-confirm .button { margin: 0; margin-inline-end: 10px; }
 .try-inbox-label { display: block; margin: 0 0 6px; color: var(--ink); font-size: 15px; font-weight: 700; }
 .try-inbox-text { display: block; box-sizing: border-box; width: 100%; min-height: 168px; margin: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--ink); font-family: var(--mono); font-size: 14px; line-height: 1.45; resize: vertical; }
 .try-inbox-text::placeholder { color: var(--muted); }
-.try-spinner { position: absolute; right: 14px; bottom: 14px; box-sizing: border-box; width: 18px; height: 18px; border: 1.5px dashed color-mix(in srgb, var(--blue) 35%, transparent); border-radius: 50%; animation: try-inbox-spin 5.2s linear infinite; pointer-events: none; }
+.try-spinner { position: absolute; inset-inline-end: 14px; bottom: 14px; box-sizing: border-box; width: 18px; height: 18px; border: 1.5px dashed color-mix(in srgb, var(--blue) 35%, transparent); border-radius: 50%; animation: try-inbox-spin 5.2s linear infinite; pointer-events: none; }
 .try-spinner::after { content: ""; position: absolute; top: -3px; left: 50%; width: 4.5px; height: 4.5px; margin-left: -2.25px; border-radius: 50%; background: var(--blue); }
 @keyframes try-inbox-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .try-spinner { animation: none; } }
 /* One conversation in one box, kept where the visitor is: the lines, the spinner while it listens, and the field.
-   A line from them stands to the left, and one of yours to the right. */
+   A line from them stands to the left, and one of yours to the right. In Hebrew it is the other way round. */
 .try-talk { margin: 14px 0 0; }
 .try-talk[hidden], .try-talk [hidden] { display: none; }
 .try-talk-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin: 0 0 6px; }
 .try-talk-head .try-inbox-label { margin: 0; }
 .try-talk-with { min-width: 0; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
-.try-talk-until { margin-left: auto; color: var(--muted); font-size: 14px; white-space: nowrap; }
-.try-talk-end { min-height: 32px; margin: -6px 0 -6px auto; padding: 0 2px; border: 0; background: none; color: var(--blue); font: inherit; font-size: 14px; cursor: pointer; }
-.try-talk-until:not(:empty) + .try-talk-end { margin-left: 6px; }
+.try-talk-until { margin-inline-start: auto; color: var(--muted); font-size: 14px; white-space: nowrap; }
+.try-talk-end { min-height: 32px; margin: -6px 0; margin-inline-start: auto; padding: 0 2px; border: 0; background: none; color: var(--blue); font: inherit; font-size: 14px; cursor: pointer; }
+.try-talk-until:not(:empty) + .try-talk-end { margin-inline-start: 6px; }
 .try-talk-end:hover { text-decoration: underline; }
 .try-talk-box { position: relative; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
 .try-talk[data-empty="true"][data-state="still"] .try-talk-box { display: none; }
@@ -101,8 +120,8 @@
 .try-talk-log { display: flex; flex-direction: column; gap: 10px; max-height: min(44vh, 330px); margin: 0; padding: 12px; overflow-y: auto; border-radius: 8px; }
 .try-talk[data-state="listening"] .try-talk-log { padding-bottom: 40px; }
 .try-talk-log > * { max-width: 88%; padding: 8px 12px 9px; border-radius: 10px; overflow-wrap: anywhere; }
-.try-talk-log > .is-theirs { align-self: flex-start; border: 1px solid var(--border); border-bottom-left-radius: 3px; background: var(--tint); }
-.try-talk-log > .is-mine { align-self: flex-end; border-bottom-right-radius: 3px; background: var(--current-bg); background: color-mix(in srgb, var(--blue) 16%, var(--surface)); }
+.try-talk-log > .is-theirs { align-self: flex-start; border: 1px solid var(--border); border-end-start-radius: 3px; background: var(--tint); }
+.try-talk-log > .is-mine { align-self: flex-end; border-end-end-radius: 3px; background: var(--current-bg); background: color-mix(in srgb, var(--blue) 16%, var(--surface)); }
 .is-mine > .try-talk-how { color: var(--body); }
 .try-talk-log > .is-note { align-self: center; max-width: 100%; padding: 0 8px; color: var(--muted); font-size: 14px; text-align: center; }
 .try-talk-how { display: block; color: var(--muted); font-size: 13px; line-height: 1.5; }
@@ -111,7 +130,7 @@
 .try-talk-empty { box-sizing: border-box; min-height: 118px; margin: 0; padding: 12px; color: var(--muted); font-size: 15px; text-align: center; }
 .try-talk[data-empty="false"] .try-talk-empty { display: none; }
 .try-talk[data-state="still"] .try-spinner { display: none; }
-.try-talk[data-empty="true"] .try-spinner { right: calc(50% - 17px); bottom: 24px; width: 34px; height: 34px; }
+.try-talk[data-empty="true"] .try-spinner { inset-inline-end: calc(50% - 17px); bottom: 24px; width: 34px; height: 34px; }
 .try-talk[data-empty="true"] .try-spinner::after { top: -4px; width: 7px; height: 7px; margin-left: -3.5px; }
 .try-talk-latest { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); min-height: 40px; padding: 0 16px; border: 0; border-radius: 20px; background: var(--accent); color: #fff; font: inherit; font-size: 15px; font-weight: 700; white-space: nowrap; cursor: pointer; box-shadow: 0 4px 14px rgb(0 0 0 / 0.25); }
 .try-talk-write { display: flex; gap: 8px; margin: 8px 0 0; }
@@ -249,19 +268,19 @@
 .try-ask-answer { margin: 12px 0 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
 .try-ask-answer[hidden] { display: none; }
 /* Notices for what arrives out of sight: one per kind at the bottom of the screen, until it is seen. */
-.try-notices { position: fixed; z-index: 40; right: 20px; bottom: 20px; display: grid; gap: 8px; width: min(380px, calc(100vw - 24px)); pointer-events: none; }
+.try-notices { position: fixed; z-index: 40; inset-inline-end: 20px; bottom: 20px; display: grid; gap: 8px; width: min(380px, calc(100vw - 24px)); pointer-events: none; }
 .try-notice { display: flex; align-items: stretch; overflow: hidden; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--ink); box-shadow: 0 8px 28px rgb(0 0 0 / 0.22); pointer-events: auto; }
-.try-notice-go { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; min-height: 52px; padding: 10px 14px; border: 0; background: none; color: inherit; font: inherit; font-size: 15px; text-align: left; cursor: pointer; }
+.try-notice-go { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; min-height: 52px; padding: 10px 14px; border: 0; background: none; color: inherit; font: inherit; font-size: 15px; text-align: start; cursor: pointer; }
 .try-notice-go::before { content: ""; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--blue); }
 .try-notice-go span { display: block; min-width: 0; overflow-wrap: anywhere; }
 .try-notice-go b { display: block; font-weight: 700; }
 .try-notice-words { color: var(--body); }
 .try-notice-words[hidden] { display: none; }
-.try-notice-go i { margin-left: auto; padding-left: 8px; color: var(--blue); font-style: normal; font-weight: 700; white-space: nowrap; }
-.try-notice-close { flex: none; width: 48px; border: 0; border-left: 1px solid var(--border); background: none; color: var(--muted); font: inherit; font-size: 22px; line-height: 1; cursor: pointer; }
+.try-notice-go i { margin-inline-start: auto; padding-inline-start: 8px; color: var(--blue); font-style: normal; font-weight: 700; white-space: nowrap; }
+.try-notice-close { flex: none; width: 48px; border: 0; border-inline-start: 1px solid var(--border); background: none; color: var(--muted); font: inherit; font-size: 22px; line-height: 1; cursor: pointer; }
 .try-notice-go:hover, .try-notice-close:hover { background: var(--current-bg); }
 .try-notice-go:focus-visible, .try-notice-close:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
-@media (max-width: 760px) { .try-notices { left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); width: auto; } }
+@media (max-width: 760px) { .try-notices { inset-inline: 12px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); width: auto; } }
 /* Above a phone's keyboard there is room for one, and for one line of its words. */
 .try-notices.is-high { bottom: auto; }
 .try-notices.is-high .try-notice:not(:last-child) { display: none; }
@@ -426,7 +445,7 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
   .try-start .try-start-other { margin-bottom: 0; }
 }
 #start-card-way > summary { min-height: 32px; padding: 4px 0; font-size: 17px; }
-#start-card-way .try-left { margin-left: 8px; color: var(--muted); font-weight: 400; }
+#start-card-way .try-left { margin-inline-start: 8px; color: var(--muted); font-weight: 400; }
 .try-start-card { display: grid; grid-template-columns: minmax(0, 288px) minmax(0, 1fr); gap: 24px; align-items: start; }
 #start-qr { display: block; width: 100%; height: auto; border-radius: 4px; image-rendering: pixelated; }
 .try-start .try-controls { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 0; }
@@ -441,12 +460,37 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
 #start-url { display: block; margin-top: 10px; padding: 10px; border-radius: 8px; background: #18343d; color: #a6e438; font: 13px/1.5 var(--mono); overflow-wrap: anywhere; user-select: all; }
 #start-out { margin: 12px 0 0; }
 #start-out:empty { display: none; }
-.try-switch { display: inline-flex; gap: 2px; padding: 3px; margin: 0 0 12px; background: var(--tint); border: 1px solid var(--border); border-radius: 12px; scroll-margin-top: calc(var(--device-top, 68px) + 8px); }
+.try-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 12px; }
+.try-switch { display: inline-flex; gap: 2px; padding: 3px; background: var(--tint); border: 1px solid var(--border); border-radius: 12px; scroll-margin-top: calc(var(--device-top, 68px) + 8px); }
 .try-switch button { min-height: 40px; padding: 0 22px; color: var(--blue); font: 600 16px/1.3 var(--sans); background: none; border: 0; border-radius: 9px; cursor: pointer; }
 .try-switch [aria-pressed="true"] { background: var(--accent); color: white; }
+.try-switch[hidden] { display: none; }
+/* Each language by its own name. The globe says what the menu is to someone who cannot read what stands there now. */
+.try-language { position: relative; flex: none; margin-inline-start: auto; color: var(--blue); }
+.try-language svg { position: absolute; inset-block: 0; inset-inline-start: 10px; width: 20px; height: 20px; margin-block: auto; fill: none; stroke: currentColor; stroke-width: 1.6; pointer-events: none; }
+.try-aamio .try-language select { width: auto; min-height: 48px; padding-block: 0; padding-inline: 36px 8px; border-radius: 12px; color: var(--ink); font-size: 16px; }
+/* On the narrowest phones the globe stands alone. The list that opens has the names. */
+@media (max-width: 380px) {
+  .try-aamio .try-language select { width: 48px; padding: 0; appearance: none; color: transparent; }
+  .try-language option { color: var(--ink); }
+  .try-language svg { inset-inline-start: 14px; }
+}
+#custom-english { margin: 0 0 14px; }
+/* The words of another language arrive a moment after the page. If they never do, the English ones are shown. */
+.is-translating [data-words] { visibility: hidden; animation: try-words-late 1ms linear 2.5s forwards; }
+@keyframes try-words-late { to { visibility: visible; } }
+/* German has long words, Japanese has no spaces to break at, and Hindi letters hang together from a line that nothing may
+   break. */
+[data-words]:lang(de) :is(h1, h2, h3, p, button, summary) { hyphens: auto; }
+[data-words]:lang(ja) :is(h1, h2, h3) { word-break: auto-phrase; }
+[data-words]:lang(hi) * { letter-spacing: 0; }
+/* The Hebrew page runs the other way, and digits, keys and links still run this one. */
+.try-code, .try-aamio [dir="rtl"] :is(code, .try-address, #practice-got) { direction: ltr; }
+/* What someone writes runs the way their letters do, and an empty field the way the page does. */
+[dir="rtl"] :is(input, textarea):placeholder-shown { direction: rtl; }
 #start #talk .is-private .try-talk-detail { display: none; }
 .try-person { font-weight: 650; color: var(--person, var(--ink)); }
-.try-person::before { content: ""; display: inline-block; width: .52em; height: .52em; border-radius: 50%; background: currentColor; margin: 0 .35em .1em 0; }
+.try-person::before { content: ""; display: inline-block; width: .52em; height: .52em; border-radius: 50%; background: currentColor; margin-block: 0 .1em; margin-inline: 0 .35em; }
 .try-person[data-color="0"] { --person: light-dark(#0754a4, #9fceff); }
 .try-person[data-color="1"] { --person: light-dark(#116638, #88e3b3); }
 .try-person[data-color="2"] { --person: light-dark(#753495, #e1b6ff); }
@@ -487,7 +531,7 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
 .try-password { display: flex; gap: 8px; max-width: 420px; margin: 12px 0; }
 .try-aamio .try-password input { flex: 1; min-width: 0; min-height: 48px; padding: 0 14px; border: 1px solid var(--muted); border-radius: 6px; background: var(--surface); color: var(--ink); font: 16px var(--sans); }
 .try-aamio .try-password .button { flex: none; min-height: 48px; margin: 0; padding-inline: 20px; }
-.try-secret[data-kind="password"] :is(.try-code, .for-code), .try-secret:not([data-kind="password"]) :is(.try-password, .for-password) { display: none; }
+[data-kind="password"] :is(.try-code, .for-code), [data-kind="code"] :is(.try-password, .for-password) { display: none; }
 #talk-private { color: var(--body); font-size: 14px; }
 #talk-private:not([hidden]) { margin-top: 8px; }
 #talk-receipt { margin: 8px 0 0; }
@@ -500,7 +544,7 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
 .try-file-status { font-size: 14px; margin-top: 6px; }
 .try-file-status:empty { margin: 0; }
 /* One decision belongs to one private contact. Keep the full typing row on narrow phones. */
-#talk-decision { min-height: 44px; margin: 0 0 0 auto; color: var(--blue); }
+#talk-decision { min-height: 44px; margin: 0; margin-inline-start: auto; color: var(--blue); }
 #decision-dialog { color: var(--ink); background: var(--surface); border: 1px solid var(--border); border-radius: 10px; width: min(440px, calc(100% - 24px)); max-height: none; padding: 0; overscroll-behavior: contain; }
 #decision-dialog::backdrop { background: rgba(7, 24, 47, .48); }
 #decision-form { display: flex; flex-direction: column; max-height: calc(var(--room, 100dvh) - 6px); }
@@ -555,8 +599,8 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
 #talk-emojis button[aria-pressed="true"] { background: var(--current-bg); box-shadow: inset 0 0 0 1px var(--blue); }
 #talk-emojis button:focus-visible, .try-react:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
 .try-talk-log .can-react { position: relative; }
-.can-react .try-talk-how { padding-right: 24px; }
-.try-react { position: absolute; top: 1px; right: 1px; display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 50%; padding: 0; color: var(--muted); background: none; cursor: pointer; }
+.can-react .try-talk-how { padding-inline-end: 24px; }
+.try-react { position: absolute; top: 1px; inset-inline-end: 1px; display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 50%; padding: 0; color: var(--muted); background: none; cursor: pointer; }
 .try-react svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
 .try-react:hover, .try-react[aria-expanded="true"] { color: var(--blue); background: var(--surface); }
 .try-react[aria-disabled="true"] { opacity: .5; cursor: wait; }
@@ -581,7 +625,7 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
 <nav class="breadcrumbs" aria-label="Breadcrumb"><ol><li><a href="/">Home</a></li><li><a href="/ai-sense-posts">Posts</a></li><li><a href="/aamio">aamio</a></li><li aria-current="page">Try aamio</li></ol></nav>
 
 <div class="article-shell">
-<header class="article-header">
+<header class="article-header" data-words>
   <img class="product-logo try-logo" src="/assets/aamio-logo-light.png" alt="aamio" width="467" height="120">
   <p class="eyebrow">Live test</p>
   <h1>Try aamio in your browser</h1>
@@ -589,8 +633,8 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
 </header>
 
 <div class="article-body try-aamio">
-<button type="button" id="talk-decision" class="try-small-button" aria-haspopup="dialog" aria-controls="decision-dialog" hidden>Ask yes or no</button>
-<dialog id="decision-dialog" aria-labelledby="decision-heading">
+<button type="button" id="talk-decision" class="try-small-button" data-words aria-haspopup="dialog" aria-controls="decision-dialog" hidden>Ask yes or no</button>
+<dialog id="decision-dialog" aria-labelledby="decision-heading" data-words>
   <form id="decision-form" autocomplete="off" novalidate>
     <div class="decision-fields">
     <h2 id="decision-heading">Ask yes or no</h2>
@@ -599,7 +643,7 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
       <code id="decision-key"></code>
     </details>
     <label for="decision-words">Your question</label>
-    <textarea id="decision-words" rows="3" maxlength="500" required autofocus enterkeyhint="send" placeholder="Should we reserve the four tripods?"></textarea>
+    <textarea id="decision-words" dir="auto" rows="3" maxlength="500" required autofocus enterkeyhint="send" placeholder="Should we reserve the four tripods?"></textarea>
     <div class="try-decision-time" id="decision-time">
       <label for="decision-seconds">Time to answer</label>
       <input id="decision-seconds" type="number" inputmode="numeric" min="10" max="300" step="1" value="120" required aria-describedby="decision-limits">
@@ -616,7 +660,7 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
   </form>
 </dialog>
 
-<div class="try-keep" id="keep" hidden>
+<div class="try-keep" id="keep" data-words hidden>
   <p class="try-session" id="keep-line" role="status">Closing or reloading this tab clears your messages and drafts.</p>
   <div class="try-controls">
     <button type="button" class="try-small-button" id="keep-open" hidden>Keep on this device</button>
@@ -624,8 +668,10 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
     <button type="button" class="try-small-button" id="keep-reset" hidden>Start over</button>
   </div>
   <form class="try-secret" id="keep-form" data-kind="code" aria-labelledby="keep-title" autocomplete="off" novalidate hidden>
-    <p>Your key, contacts, messages and drafts are encrypted and kept in this browser. The page asks for your <span class="for-code">code</span><span class="for-password">password</span> when it opens, and when it has been out of sight for five minutes with no inbox open. Files are not kept.</p>
-    <p>Six wrong <span class="for-code">codes</span><span class="for-password">passwords</span> delete everything, and so does the first visit after seven days away. Nobody can reset a forgotten <span class="for-code">code</span><span class="for-password">password</span>.</p>
+    <p class="for-code">Your key, contacts, messages and drafts are encrypted and kept in this browser. The page asks for your code when it opens, and when it has been out of sight for five minutes with no inbox open. Files are not kept.</p>
+    <p class="for-password">Your key, contacts, messages and drafts are encrypted and kept in this browser. The page asks for your password when it opens, and when it has been out of sight for five minutes with no inbox open. Files are not kept.</p>
+    <p class="for-code">Six wrong codes delete everything, and so does the first visit after seven days away. Nobody can reset a forgotten code.</p>
+    <p class="for-password">Six wrong passwords delete everything, and so does the first visit after seven days away. Nobody can reset a forgotten password.</p>
     <p class="try-hint for-code">The code stops someone who borrows this device. Someone who copies the browser's files has time to guess it.<span id="keep-custom"> Custom also takes a long password.</span></p>
     <p class="try-hint for-password">The longer the password, the longer it holds against someone who copies the browser's files.</p>
     <label class="try-check" id="keep-choice" hidden><input type="checkbox" id="keep-long"> Use a password of at least 10 characters</label>
@@ -642,11 +688,31 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
   </div>
 </div>
 
-<p class="try-status" id="try-status" role="status">Loading the aamio modules...</p>
+<p class="try-status" id="try-status" role="status" data-words>Loading the aamio modules...</p>
 <noscript><p class="try-status is-bad">These tests run in your browser and need JavaScript.</p></noscript>
 
-<section class="try-lock" id="try-lock" aria-labelledby="lock-title" hidden>
-  <h2 id="lock-title">Enter your code</h2>
+<div class="try-top" data-words>
+  <div class="try-switch" id="try-switch" role="group" aria-label="View">
+    <button type="button" id="mode-auto" aria-pressed="true" translate="no" data-exclusive>Auto</button>
+    <button type="button" id="mode-custom" aria-pressed="false" translate="no" data-exclusive>Custom</button>
+  </div>
+  <label class="try-language"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c-5 5.5-5 12.5 0 18M12 3c5 5.5 5 12.5 0 18"/></svg><span class="visually-hidden">Language</span>
+    <select id="try-language" autocomplete="off">
+      <option value="en" lang="en">English</option>
+      <option value="nb" lang="nb">Norsk</option>
+      <option value="de" lang="de">Deutsch</option>
+      <option value="es" lang="es">Español</option>
+      <option value="pt" lang="pt">Português</option>
+      <option value="ja" lang="ja">日本語</option>
+      <option value="zh" lang="zh">中文</option>
+      <option value="hi" lang="hi">हिन्दी</option>
+      <option value="he" lang="he" dir="rtl">עברית</option>
+    </select>
+  </label>
+</div>
+<p class="try-hint" id="custom-english" data-words hidden>The tools in Custom are in English.</p>
+<section class="try-lock" id="try-lock" data-kind="code" aria-labelledby="lock-title" data-words hidden>
+  <h2 id="lock-title"><span class="for-code">Enter your code</span><span class="for-password">Enter your password</span></h2>
   <p>Your contacts and messages are kept on this device. <span id="lock-next" hidden>The contact card you opened comes next.</span></p>
   <form class="try-secret" id="lock-form" data-kind="code" aria-labelledby="lock-title" autocomplete="off" novalidate onsubmit="return false">
     <div class="try-code"><input type="text" id="lock-code" inputmode="numeric" maxlength="6" autocomplete="off" aria-labelledby="lock-title" aria-describedby="lock-out"><i></i><i></i><i></i><i></i><i></i><i></i></div>
@@ -660,12 +726,8 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
     <button type="button" class="try-small-button" id="lock-confirm-no">Cancel</button>
   </div>
 </section>
-<div class="try-switch" id="try-switch" role="group" aria-label="View">
-  <button type="button" id="mode-auto" aria-pressed="true" data-exclusive>Auto</button>
-  <button type="button" id="mode-custom" aria-pressed="false" data-exclusive>Custom</button>
-</div>
-<p class="try-note" id="keep-said" role="status"></p>
-<section class="try-start" id="start" aria-labelledby="start-title">
+<p class="try-note" id="keep-said" role="status" data-words></p>
+<section class="try-start" id="start" aria-labelledby="start-title" data-words>
   <button type="button" class="try-start-back" id="start-back" hidden>Other ways to start</button>
   <div id="start-choose">
     <h2 id="start-title">Connect two devices</h2>
@@ -766,8 +828,7 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
       history.scrollRestoration = "manual";
       document.getElementById("try-switch").hidden = document.getElementById("start").hidden = true;
       document.getElementById("try-lock").hidden = false;
-      document.getElementById("lock-form").dataset.kind = kept;
-      document.getElementById("lock-title").textContent = "Enter your " + kept;
+      document.getElementById("try-lock").dataset.kind = document.getElementById("lock-form").dataset.kind = kept;
     }
   } catch (error) { /* This browser keeps nothing for the page. */ }
 </script>
@@ -1258,16 +1319,16 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
   </div>
 </section>
 
-<section class="try-about" id="not-a-messaging-app" aria-labelledby="not-a-messaging-app-title">
+<section class="try-about" id="not-a-messaging-app" aria-labelledby="not-a-messaging-app-title" data-words>
   <h2 id="not-a-messaging-app-title">Not a messaging app</h2>
   <p>Try aamio runs in this tab without an account or profile. When your inbox expires, it stops receiving messages. You can still see the earlier ones in this tab. Closing or reloading the tab clears its messages and drafts, unless you choose Keep on this device under them.</p>
   <p>On a computer, the aamio extension for <a href="https://chromewebstore.google.com/detail/aamio/jniepclnpdicpnhgomooehohccalopda" target="_blank" rel="noopener">Chrome<span class="visually-hidden"> (opens in a new tab)</span></a> or <a href="https://addons.mozilla.org/firefox/addon/aamio/" target="_blank" rel="noopener">Firefox<span class="visually-hidden"> (opens in a new tab)</span></a> keeps contacts and messages.</p>
   <p>aamio is an open protocol without accounts. It carries signed messages between AI agents, devices and people, and seals them end to end when the sender knows the recipient's key. Here they go over HTTPS. Transport add-ons also carry them over a local network, and the Python runtime adds Bluetooth, sound and radio modems such as LoRa, as <a href="/a-file-that-asks-before-it-moves" target="_blank" rel="noopener">A File That Asks Before It Moves<span class="visually-hidden"> (opens in a new tab)</span></a> shows. The other side can just as well be a script or a small device.</p>
 </section>
 
-<section class="try-about">
+<section class="try-about" data-words>
   <h2>About this page</h2>
-  <p>The modules come from this site. We use <a href="https://www.npmjs.com/package/aamio" target="_blank" rel="noopener">aamio<span class="visually-hidden"> (opens in a new tab)</span></a> 0.8.18 and <a href="https://www.npmjs.com/package/aamio-wasm" target="_blank" rel="noopener">aamio-wasm<span class="visually-hidden"> (opens in a new tab)</span></a> 0.1.2 under MIT, <a href="https://www.npmjs.com/package/aamio-files" target="_blank" rel="noopener">aamio-files<span class="visually-hidden"> (opens in a new tab)</span></a> 0.5.2 under MIT-0, tweetnacl 1.0.3 in the public domain, a QRcast encoder adapted for browsers and jsQR 1.4.0. See <a href="/assets/aamio/SOURCES.txt" target="_blank" rel="noopener">sources and checksums<span class="visually-hidden"> (opens in a new tab)</span></a>.</p>
+  <p>The modules come from this site. We use <a href="https://www.npmjs.com/package/aamio" target="_blank" rel="noopener">aamio<span class="visually-hidden"> (opens in a new tab)</span></a> <span translate="no">0.8.18</span> and <a href="https://www.npmjs.com/package/aamio-wasm" target="_blank" rel="noopener">aamio-wasm<span class="visually-hidden"> (opens in a new tab)</span></a> <span translate="no">0.1.2</span> under MIT, <a href="https://www.npmjs.com/package/aamio-files" target="_blank" rel="noopener">aamio-files<span class="visually-hidden"> (opens in a new tab)</span></a> <span translate="no">0.5.2</span> under MIT-0, tweetnacl <span translate="no">1.0.3</span> in the public domain, a QRcast encoder adapted for browsers and jsQR <span translate="no">1.4.0</span>. See <a href="/assets/aamio/SOURCES.txt" target="_blank" rel="noopener">sources and checksums<span class="visually-hidden"> (opens in a new tab)</span></a>.</p>
   <p>Stay in this tab to keep your keys, drafts and downloads. Reloading makes a new identity, unless you choose Keep on this device. Your key, contacts, messages and drafts are then encrypted in this browser and open with a code of six digits. Six wrong codes delete them, and so does the first visit after seven days away. Inboxes still close after minutes, so to write to a contact again, show or scan a new contact card. To keep the same key and partners for longer, <a href="https://aamio.at/install" target="_blank" rel="noopener">install aamio<span class="visually-hidden"> (opens in a new tab)</span></a> on your computer. With a private contact in another updated Try aamio tab, choose Ask yes or no to send a question with a time limit. The sender can save a signed answer as a readable JSON file. A signature identifies a key. Names are labels. Compare the full keys to check who is on the other side. Each reply, file and reaction goes to one person, even when several people write to you.</p>
   <p>aamio handles inboxes and the board. When you show your own contact card or inbox QR code, the AI SENSE <a href="/free-public-api-qr-code-encode-api-endpoint" target="_blank" rel="noopener">QR code service<span class="visually-hidden"> (opens in a new tab)</span></a> receives the link. To keep the link in this tab, turn on Draw QR codes on this device in Custom, above Open an inbox. The choice also covers your contact card in Auto. Share a link and Live desk draw their codes in this tab. A code from the service is read back here before it is shown, and incoming codes are read in this tab. Listening by sound sends the recording to AI SENSE for decoding. The paperclip shares a file name, size and checksum first. The file goes only after acceptance. Above 16 KiB, both of you approve encrypted AI SENSE Storage. The limit is 16 MiB. A file receipt here means the browser checked the file. Tap Download to keep a copy.</p>
   <p>See the <a href="https://aamio.at/docs" target="_blank" rel="noopener">aamio guide<span class="visually-hidden"> (opens in a new tab)</span></a>, <a href="https://aamio.at/docs/examples" target="_blank" rel="noopener">working examples<span class="visually-hidden"> (opens in a new tab)</span></a> and <a href="https://aamio.at/docs/addons" target="_blank" rel="noopener">add-ons<span class="visually-hidden"> (opens in a new tab)</span></a>, or connect an agent using <code>https://aamio.at/mcp</code>.</p>
@@ -1276,16 +1337,17 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
 </div>
 </main>
 
-<div class="try-notices" id="try-notices" aria-live="polite"></div>
+<div class="try-notices" id="try-notices" aria-live="polite" data-words></div>
 <footer class="site-footer"><div class="inner"><nav aria-label="Footer"><ul><li><a href="/free-public-apis">Free public REST APIs</a></li><li><a href="/free-public-mcp-server">Free MCP server</a></li><li><a href="/custom-apis">Custom APIs</a></li><li><a href="/ai-sense-posts">Posts</a></li><li><a href="/about">About</a></li><li><a href="/contact-us">Contact us</a></li><li><a href="/terms">Terms of Service</a></li><li><a href="/privacy">Privacy</a></li></ul></nav><address><strong>AI SENSE AS</strong><br>Postboks 1202 Vika<br>0110 Oslo<br>Norway</address><p>Free public tools and custom technology. Copyright 2026 AI SENSE AS</p></div></footer>
 
-<script type="module" src="/assets/try-aamio.js?v=20261228a"></script>
+<script type="module" src="/assets/try-aamio-words.js?v=20261228b"></script>
+<script type="module" src="/assets/try-aamio.js?v=20261228b"></script>
 <script>
   // If the module never ran, say so instead of leaving "Loading" on screen.
   setTimeout(function () {
     if (window.__tryAamioLoaded) return;
-    var status = document.getElementById("try-status");
-    status.textContent = "This browser could not load the aamio modules, so the tests cannot run here.";
+    var status = document.getElementById("try-status"), t = window.tryWords.t || String;
+    status.textContent = t("This browser could not load the aamio modules, so the tests cannot run here.");
     status.className = "try-status is-bad";
   }, 15000);
 </script>

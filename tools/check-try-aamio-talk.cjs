@@ -23,6 +23,7 @@ async function run(browser, width) {
     if (url.origin !== origin) return route.abort();
     if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: fixture });
     if (url.pathname === '/talk.js') return route.fulfill({ contentType: 'text/javascript', path: moduleFile });
+    if (url.pathname === '/try-aamio-words.js') return route.fulfill({ path: path.join(web, 'assets', url.pathname) });
     if (url.pathname === '/try-aamio') return route.fulfill({ contentType: 'text/html', path: path.join(web, 'try-aamio.html') });
     if (url.pathname === '/assets/try-aamio.js') {
       // Only this local browser receives these hooks. The page has no external network access.
@@ -35,6 +36,9 @@ async function run(browser, width) {
   });
   await page.goto(origin);
   const result = await page.evaluate(async () => {
+    // A visitor who has another language in the menu, and a list with two words of it.
+    window.tryWords = { usual: 'nb', language: 'nb', list: async () => ({ default: { Send: 'Send den', 'Write a message': 'Skriv en melding' } }) };
+    document.querySelector('main').insertAdjacentHTML('beforebegin', '<select id="try-language"><option>en<option>nb</select>');
     const api = await import('/talk.js');
     const ok = {};
     const key = 'A'.repeat(43), w = 'a'.repeat(20);
@@ -60,6 +64,11 @@ async function run(browser, width) {
     const t = api.makeTalk({ name: 'Conversation', id: 'talk', exclusive: (run, fail) => () => run().catch(fail),
       onSend: () => new Promise((resolve, reject) => { finish = success => success ? resolve() : reject(new Error('offline')); }),
       setText: (node, text) => { node.textContent = text; }, describe: e => e.message });
+    // The boxes of the tools in Custom are in English, as the tools are. Only the shared one is in the visitor's language.
+    const says = (box) => box.form.querySelector('[type=submit]').textContent + ', ' + box.field.placeholder;
+    ok.toolInEnglish = says(t) === 'Send, Write a message' && !('words' in t.element.dataset);
+    const own = api.makeTalk({ name: 'Meldinger', id: 'own', translated: true, exclusive: (run) => run });
+    ok.ownLanguage = says(own) === 'Send den, Skriv en melding' && own.element.lang === 'nb';
     document.querySelector('main').append(t.element);
     t.element.hidden = false;
     const select = (party, same = false) => t.write(true, { whom: 'same short label', recipientId: api.draftId(party), same });

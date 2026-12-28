@@ -1,6 +1,7 @@
 // A label travels with a key. Only the full key or address ever selects a draft or a destination.
 import { sha256hex } from "aamio";
-import { draftId } from "./try-aamio-talk.js?v=20261228a";
+import { draftId } from "./try-aamio-talk.js?v=20261228b";
+import { again, mark, parts, spoken, t, together } from "./try-aamio-words.js?v=20261228b";
 
 const names = ["Hugin", "Munin", "Mimir", "Heimdall", "Bifrost", "Vala", "Norn", "Tyr", "Brage", "Balder", "Idun", "Skadi", "Saga", "Freya"];
 
@@ -22,7 +23,7 @@ export function makePeople({ talk, own, select }) {
   row.id = "talk-recipients";
   row.className = "try-recipients";
   row.setAttribute("role", "group");
-  row.setAttribute("aria-label", "Choose a contact");
+  row.setAttribute("aria-label", t("Choose a contact"));
   const hint = document.createElement("p");
   hint.id = "talk-private";
   hint.className = "try-hint";
@@ -30,7 +31,7 @@ export function makePeople({ talk, own, select }) {
   const keys = document.createElement("details");
   keys.id = "talk-keys";
   const summary = document.createElement("summary");
-  summary.textContent = "Check keys and delivery";
+  summary.textContent = t("Check keys and delivery");
   const compare = document.createElement("div");
   const receipt = document.createElement("p");
   receipt.id = "talk-receipt";
@@ -58,7 +59,7 @@ export function makePeople({ talk, own, select }) {
 
   // Even with matching names and numbers the two buttons must look different. Use as much of each key as needed.
   function label(party) {
-    if (!party?.key) return party?.w || "the card's owner";
+    if (!party?.key) return party?.w || t("the card's owner");
     const key = party.key;
     const { name } = labels.get(key) || identity(key);
     let length = custom ? 8 : 0;
@@ -82,8 +83,8 @@ export function makePeople({ talk, own, select }) {
   }
 
   function checkKeys(peer) {
-    compare.replaceChildren("Names can repeat. Compare the full keys on both screens before sharing anything private.");
-    for (const [who, key] of [["You", own], ["Recipient", peer?.key]]) {
+    compare.replaceChildren(t("Names can repeat. Compare the full keys on both screens before sharing anything private."));
+    for (const [who, key] of [[t("You"), own], [t("Recipient"), peer?.key]]) {
       if (!key) continue;
       const code = document.createElement("code");
       code.dir = "ltr";
@@ -119,10 +120,11 @@ export function makePeople({ talk, own, select }) {
       }
     }
     collision = new Set([...labels.values()].map(entry => entry.name)).size !== labels.size;
-    title.replaceChildren("You are ", tag({ key: own }));
-    if (peer?.w) whom.replaceChildren("with ", tag(peer));
-    if (compare.dataset.recipient !== (peer?.key || "")) {
+    title.replaceChildren(...parts(mark("You are {name}"), { name: tag({ key: own }) }));
+    if (peer?.w) whom.replaceChildren(...parts(mark("with {name}"), { name: tag(peer) }));
+    if (compare.dataset.recipient !== (peer?.key || "") || compare.lang !== spoken()) {
       compare.dataset.recipient = peer?.key || "";
+      compare.lang = spoken();
       checkKeys(peer);
     }
     const multi = records.size > 1;
@@ -144,21 +146,22 @@ export function makePeople({ talk, own, select }) {
       if (record.button === focused) refocus = button;
       record.button = button;
       button.append(tag(record.party));
-      if (record.count) button.append(" (" + record.count + " new)");
+      if (record.count) button.append(" ", t("({n} new)", { n: record.count }));
       button.addEventListener("click", () => select(record.party));
       row.append(button);
     }
     row.scrollTop = top;
     refocus?.focus({ preventScroll: true });
     const info = [];
-    if (collision) info.push("Two people share a name and number. Check their keys.");
-    if (newcomer) info.push(label(newcomer) + " wrote too. You still write to " + label(peer) + ".");
+    if (collision) info.push(t("Two people share a name and number. Check their keys."));
+    if (newcomer) info.push(t("{newcomer} wrote too. You still write to {name}.", { newcomer: label(newcomer), name: label(peer) }));
     else if (multi && peer?.w) {
-      info.push((custom ? "Showing everyone. " : "") + (peer.sealed ? "Private to " : "Sending to ") + label(peer) + ".");
-      if (unseen) info.push(unseen + " new from others.");
+      if (custom) info.push(t("Showing everyone."));
+      info.push(t(peer.sealed ? mark("Private to {name}.") : mark("Sending to {name}."), { name: label(peer) }));
+      if (unseen) info.push(t("{n} new from others.", { n: unseen }));
     }
-    if (!custom && peer && !(peer.sealed && peer.key && peer.w)) info.push("This contact needs Custom to reply.");
-    if (peer?.w) send.setAttribute("aria-label", "Send to " + label(peer));
+    if (!custom && peer && !(peer.sealed && peer.key && peer.w)) info.push(t("This contact needs Custom to reply."));
+    if (peer?.w) send.setAttribute("aria-label", t("Send to {name}", { name: label(peer) }));
     else send.removeAttribute("aria-label");
 
     // Keep every transfer, reaction and reply button mounted. Auto only reveals this key's conversation.
@@ -179,17 +182,18 @@ export function makePeople({ talk, own, select }) {
         met.add(id);
         if (line.by.textContent !== name) line.by.replaceChildren(tag(line.party));
       } else if (line.classList.contains("is-mine")) {
-        if (line.by.textContent === (multi ? "You to " + name : "You")) continue;
-        if (multi) line.by.replaceChildren("You to ", tag(line.party));
-        else line.by.textContent = "You";
+        const to = spoken() + (multi ? name : "");
+        if (line.by.dataset.to === to) continue;
+        line.by.dataset.to = to;
+        line.by.replaceChildren(...(multi ? parts(mark("You to {name}"), { name: tag(line.party) }) : [t("You")]));
       }
     }
-    if (unassigned) info.push("Messages without a reply address are in Custom.");
-    const words = info.join(" ");
+    if (unassigned) info.push(t("Messages without a reply address are in Custom."));
+    const words = together(...info);
     if (hint.textContent !== words) hint.textContent = words;
     hint.hidden = !info.length;
     receipt.hidden = !lastReceipt;
-    receipt.textContent = lastReceipt ? "Last delivery to this inbox. " + lastReceipt + " This does not confirm that it was read." : "";
+    receipt.textContent = lastReceipt ? together(t("Last delivery to this inbox."), again(lastReceipt), t("This does not confirm that it was read.")) : "";
     talk.element.dataset.empty = String(visible === 0);
     if (nextView !== view) {
       view = nextView;

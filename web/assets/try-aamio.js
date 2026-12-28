@@ -27,7 +27,6 @@ import {
   sha256hex,
   threadSigningInput,
   expectedSeconds,
-  describeSeconds,
   hashPrefix,
   hex,
   verify,
@@ -36,16 +35,17 @@ import {
 import * as aamioFiles from "./try-aamio-files.js?v=20261225a";
 import { makeCard, readCard, usableCard, usableKey, decodedBytes, decodedText, makeDevicePacket, readDevicePacket, meterValue, toneState, randomScopeKey, wavFromChunks, checkCard, proofBand, pokeFields,
   firstAnswer, PROOF_PREFIX, CARD_SLACK_SECONDS, CONTACT_TEXT, CONTACT_SECONDS, CONTACT_FRAGMENT, contactFragment, readContactFragment } from "./try-aamio-earshot.js?v=20261225a";
-import { makeTalk, seen, partyOf, sameParty, nextPeer, draftId, wordsOf, HEARD_TITLE } from "./try-aamio-talk.js?v=20261228a";
-import { makePeople } from "./try-aamio-people.js?v=20261228a";
-import { makeAttachments } from "./try-aamio-attachments.js?v=20261228a";
-import { mountEmoji } from "./try-aamio-emoji.js?v=20261228a";
-import { makeDecisions } from "./try-aamio-decision-ui.js?v=20261228a";
-import { questionOf, mountQuestion } from "./try-aamio-question.js?v=20261228a";
+import { makeTalk, seen, partyOf, sameParty, nextPeer, draftId, wordsOf, HEARD_TITLE } from "./try-aamio-talk.js?v=20261228b";
+import { makePeople } from "./try-aamio-people.js?v=20261228b";
+import { makeAttachments } from "./try-aamio-attachments.js?v=20261228b";
+import { mountEmoji } from "./try-aamio-emoji.js?v=20261228b";
+import { makeDecisions } from "./try-aamio-decision-ui.js?v=20261228b";
+import { questionOf, mountQuestion } from "./try-aamio-question.js?v=20261228b";
 import { openCamera } from "./try-aamio-camera.js?v=20261223b";
-import { initDesk, draw as drawCode } from "./try-aamio-desk.js?v=20261228a";
-import { mountPoke, parsePartner } from "./try-aamio-poke.js?v=20261228a";
-import { unlock, mountKeep } from "./try-aamio-keep.js?v=20261228a";
+import { initDesk, draw as drawCode } from "./try-aamio-desk.js?v=20261228b";
+import { mountPoke, parsePartner } from "./try-aamio-poke.js?v=20261228b";
+import { unlock, mountKeep } from "./try-aamio-keep.js?v=20261228b";
+import { again as sayAgain, beside, english, failure, follow, mark, region, said as remember, spoken, t, timeLeft, together } from "./try-aamio-words.js?v=20261228b";
 
 window.__tryAamioLoaded = true;
 
@@ -78,7 +78,7 @@ class TabClient extends Aamio {
     } catch (error) {
       if (error.status === 404 && !this.theirs.has(w)) return false;
       if (error.status !== 404 && error.status !== 410) throw error;
-      throw Object.assign(new Error("Their inbox is closed, so nothing was sent. Ask for a new contact card, or wait for their next message."),
+      throw failure("Their inbox is closed, so nothing was sent. Ask for a new contact card, or wait for their next message.", null,
         { status: error.status });
     }
   }
@@ -109,9 +109,9 @@ const $ = (id) => document.getElementById(id);
 const short = (text) => String(text).slice(0, 8) + "...";
 const fmt = (ms) => (ms < 10 ? ms.toFixed(1) : Math.round(ms).toLocaleString("en")) + " ms";
 
-function clip(text, limit = 480) {
+function clip(text, limit = 480, say = english) {
   const value = String(text ?? "");
-  return value.length > limit ? value.slice(0, limit) + ` ... (${value.length - limit} more characters)` : value;
+  return value.length > limit ? `${value.slice(0, limit)} ... ${say(mark("({n} more characters)"), { n: value.length - limit })}` : value;
 }
 
 function setText(element, text, kind = "") {
@@ -128,7 +128,7 @@ function setText(element, text, kind = "") {
 // or once its place is in sight.
 
 const notices = new Map();
-const pageTitle = document.title;
+const pageTitle = mark("Try aamio in your browser - AI SENSE");
 const header = document.querySelector(".site-header");
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 let unseen = 0;
@@ -375,7 +375,7 @@ function arrive(kind, { tab, title, words = "", action = "Show", element, end = 
       return;
     }
   } else {
-    document.title = `(${++unseen}) ${pageTitle}`;
+    document.title = `(${++unseen}) ${t(pageTitle)}`;
   }
   if (tab && $(tab).hidden) unread(tab, true);
   let notice = notices.get(kind);
@@ -390,13 +390,14 @@ function arrive(kind, { tab, title, words = "", action = "Show", element, end = 
     const what = document.createElement("b");
     const said = document.createElement("span");
     said.className = "try-notice-words";
+    what.dir = said.dir = "auto";
     label.append(what, said);
     const lead = document.createElement("i");
     open.append(label, lead);
     const close = document.createElement("button");
     close.type = "button";
     close.className = "try-notice-close";
-    close.setAttribute("aria-label", "Dismiss this notice");
+    close.setAttribute("aria-label", t("Dismiss this notice"));
     close.textContent = "×";
     box.append(open, close);
     notice = { box, what, said, lead, count: 0 };
@@ -417,16 +418,16 @@ function arrive(kind, { tab, title, words = "", action = "Show", element, end = 
     notice.chat ??= chat;
     if (notice.chat !== chat) notice.mixed = true;
     if (notice.mixed) {
-      title = "New messages from several contacts";
-      action = "Show";
+      title = t("New messages from several contacts");
+      action = t("Show");
       end = $("talk-recipients");
       go = showChats;
     }
   }
   Object.assign(notice, { element, end, go: go || (() => bring(element, element, end)) });
   notice.count++;
-  notice.what.textContent = !notice.mixed && notice.count > 1 ? `${title} (${notice.count})` : title;
-  notice.said.textContent = clip(words, 140);
+  notice.what.replaceChildren(title, !notice.mixed && notice.count > 1 ? ` (${notice.count})` : "");
+  notice.said.textContent = clip(words, 140, t);
   notice.said.hidden = !words;
   notice.lead.textContent = action;
 }
@@ -445,7 +446,7 @@ function sweepNotices() {
 function catchUp() {
   if (document.visibilityState !== "visible") return;
   unseen = 0;
-  document.title = pageTitle;
+  document.title = t(pageTitle);
   for (const [kind, notice] of notices) {
     if (!shown(notice.element)) continue;
     dismiss(kind);
@@ -464,7 +465,8 @@ function unread(tab, on) {
 // A status that is still waiting ends in three dots that pulse, still for a visitor who prefers
 // less motion. Only this page's own waiting texts use it, so a text from elsewhere never pulses.
 function setWaiting(element, text) {
-  setText(element, text.replace(/\.\.\.$/, ""));
+  const still = (words) => words.replace(/\.\.\.$/, "");
+  setText(element, still(text) === text ? text : remember(still(text), () => still(sayAgain(text))));
   const dots = document.createElement("span");
   dots.className = "try-dots";
   dots.setAttribute("aria-hidden", "true");
@@ -487,13 +489,40 @@ const paint = () => new Promise((resolve) => {
   setTimeout(go, 50);
 });
 
-function describe(error) {
+const ANSWERED = mark("aamio.at answered {status}: {words}");
+function describe(error, say = english) {
   if (error instanceof GateStop) return `${error.reason} ${error.fix}`;
   if (error instanceof AamioError) {
     const body = error.body && typeof error.body === "object" ? error.body : {};
-    return `aamio.at answered ${error.status}: ${body.error ?? error.message}${body.fix ? ". " + body.fix : ""}`;
+    return say(ANSWERED, { status: error.status, words: `${body.error ?? error.message}${body.fix ? ". " + body.fix : ""}` });
   }
   return error && error.message ? error.message : String(error);
+}
+
+// What the modules for contact cards, questions and files refuse something with. They speak English only.
+const REFUSALS = [
+  mark("The link does not hold a whole contact card. Ask for the link again."),
+  mark("The link does not hold a contact card. Ask for the link again."),
+  mark("This contact card has expired. Ask for a new one."),
+  mark("Incomplete CZ01 contact. Play it again."),
+  mark("The device contact signature or address is invalid."),
+  mark("This is your own contact. Use a different device."),
+  mark("Check the clocks on both devices."),
+  mark("This device contact has expired. Play a new one."),
+  mark("The decoder did not return bytes from the Earshot sound."),
+  mark("The Earshot packet size is outside the allowed range."),
+  mark("The decoded byte count does not match."),
+  mark("Check the question, contact and time limit."),
+  mark("This question is no longer available."),
+  mark("Use a short filename with letters, digits, spaces, dots, dashes or underscores."),
+  mark("Choose a file of at most 16 MiB."),
+  mark("Use an up-to-date browser for files over 16 KiB."),
+];
+// The same outside the tools in Custom, in the visitor's language. What a service or the browser says is shown as it is.
+function explain(error) {
+  if (error?.words) return error.words();
+  const words = describe(error, t);
+  return REFUSALS.includes(words) ? t(words) : words;
 }
 
 const textOf = (message) => (message.json && typeof message.json.text === "string" ? message.json.text : message.plain ?? message.body ?? "");
@@ -529,9 +558,8 @@ function showStart(on) {
   if (on) home = "start";
   else if (home === "start") home = "inbox";
   showPeer();
-  if (lastDelivery && [lastDelivery, briefly(lastDelivery)].includes(talk.out.textContent)) {
-    talk.say(on ? briefly(lastDelivery) : lastDelivery, "is-ok");
-  }
+  if (lastDelivery && [lastDelivery.said, lastDelivery.brief].includes(talk.out.textContent)) sayDelivered(on);
+  $("custom-english").hidden = on || spoken() === "en";
   if (!on && (startCamera || !$("start-audio").hidden)) {
     stopScan();
     startStep("choose");
@@ -993,7 +1021,7 @@ const PLACES = { inbox: "another-device", send: "another-device", "poke-in": "an
 // Why a message did not go out stands under the field, and both come into sight, also above the keyboard of a phone.
 const talkBox = (options) => makeTalk({ exclusive, setText, setWaiting, describe, readable, strayed: () => strayed, ...options,
   showWhy: (form, out) => { if (near(form) || (writing()?.form === form && !strayed)) bring(form, out); } });
-const talk = talkBox({ id: "talk", name: "Messages", onSend: sendLine, canSendEmpty: () => attachments.hasDraft() });
+const talk = talkBox({ id: "talk", name: t("Messages"), translated: true, describe: explain, onSend: sendLine, canSendEmpty: () => attachments.hasDraft() });
 let mine = null;
 // The inbox's QR code while it is on its way. It belongs to one inbox and stops when that inbox goes.
 let inboxJob = null;
@@ -1002,16 +1030,17 @@ let countdown = null;
 let peer = null;
 let home = "inbox";
 let newLetter = false;
-let lastDelivery = "";
-const UNOPENED = "No inbox was open there, so this message opened one. If no one answers, ask for a new address.";
-const briefly = (delivery) => delivery.endsWith(UNOPENED) ? UNOPENED : "Delivered to inbox";
+// What the last delivery was, and in short, as Auto says it.
+let lastDelivery = null;
+const UNOPENED = mark("No inbox was open there, so this message opened one. If no one answers, ask for a new address.");
+const sayDelivered = (auto) => talk.say(auto ? lastDelivery.brief : lastDelivery.said, "is-ok");
 let displayedPeer = "";
 const people = makePeople({ talk, own: tabKeys.public, select: choosePeer });
 const attachments = makeAttachments({
-  talk, current: () => peer, label: people.label, send: sendControl,
+  talk, current: () => peer, label: people.label, send: sendControl, describe: explain,
   add: ({ mine, party, text, at, id }) => {
-    if (!mine) return heardLine({ party, text, at, id, how: "sealed", attachment: true });
-    const line = outgoing(party, text, "sealed", id);
+    if (!mine) return heardLine({ party, text, at, id, how: t("sealed"), attachment: true });
+    const line = outgoing(party, text, t("sealed"), id);
     talk.say("");
     return line;
   },
@@ -1020,36 +1049,36 @@ const emojiButton = document.createElement("button");
 emojiButton.type = "button";
 emojiButton.id = "talk-emoji";
 emojiButton.className = "try-talk-tool";
-emojiButton.title = "Insert emoji";
+emojiButton.title = t("Insert emoji");
 emojiButton.setAttribute("aria-label", emojiButton.title);
 emojiButton.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M8.5 10h.2m6.6 0h.2M8 14a4.5 4.5 0 0 0 8 0"/></svg>';
 talk.field.after(emojiButton);
-const emoji = mountEmoji({ talk, button: emojiButton, send: sendControl, describe });
+const emoji = mountEmoji({ talk, button: emojiButton, send: sendControl, describe: explain });
 const decisions = makeDecisions({
   readable, brief: () => !$("start").hidden,
-  talk, keys: tabKeys, newId, verify, current: () => peer, label: people.label, exclusive, describe,
+  talk, keys: tabKeys, newId, verify, current: () => peer, label: people.label, exclusive, describe: explain,
   session: () => listening() ? mine : null,
   async ready() {
     if (!listening()) await startInbox(INBOX_SECONDS, { keep: true });
     return mine;
   },
   send(party, decision, valid) {
-    // Other clients show only the text. It travels inside the same sealed envelope.
+    // Other clients show only the text. It travels inside the same sealed envelope, and is in English whoever sends it.
     const text = decision.question
       ? decision.question.words + "\n\nYou can answer in your own words. The Yes and No buttons need an up-to-date Try aamio tab."
       : "Reply: " + decision.answer.choice + ". Open the original Try aamio tab to check the signatures.";
     return sendControl(party, { decision, text }, valid);
   },
-  add: (to, words) => outgoing(to, words, "signed question"),
+  add: (to, words) => outgoing(to, words, t("signed question")),
   notify(line) {
     if (line.hidden) {
       people.received(people.latest(line.party), peer);
       people.show(peer, $("start").hidden);
-      arrive("talk-other", { tab: PLACES[home], chat: draftId(line.party), title: "Question updated",
-        action: "Open", element: talk.element, end: $("talk-private"),
+      arrive("talk-other", { tab: PLACES[home], chat: draftId(line.party), title: t("Question updated"),
+        action: t("Open"), element: talk.element, end: $("talk-private"),
         go: () => { choosePeer(line.party); openTalk(); } });
     } else {
-      arrive("talk", { tab: PLACES[home], title: "Question updated", action: "Open",
+      arrive("talk", { tab: PLACES[home], title: t("Question updated"), action: t("Open"),
         element: talk.element, end: line, go: openTalk });
     }
   },
@@ -1102,12 +1131,12 @@ function showPeer({ draft = "", help = "", same = false, newcomer } = {}) {
     emoji.close();
     dismiss("talk");
     displayedPeer = draftId(peer);
-    lastDelivery = "";
+    lastDelivery = null;
   }
   const custom = $("start").hidden;
   const available = custom ? writable(peer) : Boolean(peer?.sealed && peer.key && peer.w);
   talk.write(available, { draft, help, same, recipientId: draftId(peer),
-    whom: peer && !peer.w ? peer.card ? "with the card's owner" : "with " + people.label(peer) : "" });
+    whom: peer && !peer.w ? peer.card ? t("with the card's owner") : t("with {name}", { name: people.label(peer) }) : "" });
   people.show(peer, custom, newcomer);
   decisions.refresh();
   attachments.refresh();
@@ -1136,12 +1165,12 @@ function readyToWrite(box) {
 // The answer goes to whoever asked, and never by way of the field. So the line needs no button that leads there.
 function poseQuestion(line, party, question) {
   line.answer.remove();
-  mountQuestion({ ...question, line, settle: talk.settle, setWaiting, describe,
+  mountQuestion({ ...question, line, settle: talk.settle, setWaiting, describe: explain,
     answer: question.answerDecision || ((reply) => sendControl(party, { text: reply })) });
   if (!question.answerDecision) return;
   const notice = document.createElement("div");
   notice.className = "try-decision-privacy";
-  notice.textContent = "They can save your signed answer.";
+  notice.textContent = t("They can save your signed answer.");
   line.querySelector(".try-question").before(notice);
   talk.settle();
 }
@@ -1164,14 +1193,14 @@ function heardLine({ who, text, how, at, party = null, post = null, id, attachme
   peer = chosen;
   showPeer({ same, newcomer });
   if (party) poke.answered(party.key);
-  if (!party && !writable(peer)) talk.say("There is no address to answer in this message.");
+  if (!party && !writable(peer)) talk.say(t("There is no address to answer in this message."));
   // The QR code has done its work. It opens again with a click, for one more device.
   if (talk.lines().length === 1) $("recv-way").open = $("start-card-way").open = false;
   placeTalk();
   // A background conversation never shows its words outside its own chat. Its name still reaches the visitor: the box
   // comes into sight with the new count, or a notice without the words opens that chat.
   if (line.hidden) {
-    arrive("talk-other", { tab: PLACES[home], chat: draftId(party), title: `New message from ${party ? people.label(party) : who}`, action: "Open",
+    arrive("talk-other", { tab: PLACES[home], chat: draftId(party), title: t("New message from {name}", { name: party ? people.label(party) : who }), action: t("Open"),
       element: talk.element, end: $("talk-private"), go: () => {
         if (party) choosePeer(party);
         else selectTab("another-device");
@@ -1179,7 +1208,7 @@ function heardLine({ who, text, how, at, party = null, post = null, id, attachme
       } });
     return line;
   }
-  const notify = () => arrive("talk", { tab: PLACES[home], title: `New message from ${party ? people.label(party) : who}`, words: text, action: "Open",
+  const notify = () => arrive("talk", { tab: PLACES[home], title: t("New message from {name}", { name: party ? people.label(party) : who }), words: text, action: t("Open"),
     element: talk.element, end: talk.form.hidden ? line : [line, talk.form], go: openTalk });
   // Measure after the offer has its accept and decline controls.
   if (attachment) queueMicrotask(notify);
@@ -1207,11 +1236,17 @@ function openTalk() {
 // Replies to file offers and reactions can run alongside a text send. On expiry they share one new inbox.
 let openingForReplies = null;
 
+// As aamio says how long something takes, in words that have other languages.
+const lasts = (seconds) => seconds < 90 ? [mark("{n} seconds"), { n: Math.round(seconds) }]
+  : seconds < 5400 ? [mark("{n} minutes"), { n: Math.round(seconds / 60) }] : [mark("{n} hours"), { n: Math.round(seconds / 360) / 10 }];
+const FASTER = mark("With WebAssembly on, the same work goes about eighteen times faster.");
+
 // Every way to write in this tab ends here. An inbox opens first when none listens, so there is always a way to answer.
+// wait() says how far it has come, in the language of the place it says it in.
 async function deliver(to, text, wait, control = null, valid = null) {
   const client = tabClient;
   const own = client.keys.public;
-  if (to.card && !usableCard(to.card).ok) throw new Error("The card's end passed more than two minutes ago, so it is not used. Listen for a new card.");
+  if (to.card && !usableCard(to.card).ok) throw failure("The card's end passed more than two minutes ago, so it is not used. Listen for a new card.");
   if (to.check) await to.check();
   if (to.device) {
     checkDeviceTime(to.device);
@@ -1219,8 +1254,8 @@ async function deliver(to, text, wait, control = null, valid = null) {
     client.theirs.add(to.w);
   }
   if (!listening()) {
-    if (valid) throw Object.assign(new Error("Inbox closed."), { status: 410 });
-    wait("Opening an inbox for the answers...");
+    if (valid) throw failure("Inbox closed.", null, { status: 410 });
+    wait(mark("Opening an inbox for the answers..."));
     // An answer to a card may come for as long as the card lasts.
     const left = to.card ? Math.floor((to.card.expires_at ?? 0) - Date.now() / 1000) : 0;
     openingForReplies ??= startInbox(Math.min(CARD_SECONDS, Math.max(INBOX_SECONDS, left)), { keep: true })
@@ -1231,18 +1266,22 @@ async function deliver(to, text, wait, control = null, valid = null) {
   const useWasm = (!$("start").hidden || $("send-wasm").checked) && Boolean(wasmSolver);
   if (to.card && !to.w) {
     setWorkSolver(useWasm ? wasmSolver : null);
-    wait("Posting through the card, with the work the board advises...");
+    wait(mark("Posting through the card, with the work the board advises..."));
     const { post } = await client.board.post({ kind: "need", title: HEARD_TITLE, text, scope: to.card.address }, { inbox: mine.inbox });
-    return { how: "through the card", to: { ...to, postId: post && typeof post.id === "string" ? post.id : null }, waiting: true };
+    return { how: t("through the card"), to: { ...to, postId: post && typeof post.id === "string" ? post.id : null }, waiting: true };
   }
   const gate = await client.gate(to.w);
   const bits = gate?.require?.pow?.bits ?? gate?.advise?.pow?.bits ?? 0;
-  wait(bits ? `The inbox asks for ${bits} bits of work. Working in ${useWasm ? "WebAssembly" : "JavaScript"}...` : "Sending...");
+  const solver = useWasm ? "WebAssembly" : "JavaScript";
+  if (bits) wait(mark("The inbox asks for {bits} bits of work. Working in {solver}..."), { bits, solver });
+  else wait(mark("Sending..."));
   await paint();
   setWorkSolver(useWasm ? wasmSolver : null);
   const required = gate?.require?.pow?.bits ?? 0;
   if (required > 16 && expectedSeconds(required) > PAGE_WORK_SECONDS) {
-    throw new Error(`The inbox requires ${required} bits of work, about ${describeSeconds(expectedSeconds(required))} in ${useWasm ? "WebAssembly" : "JavaScript"} on this device, and this page stops at a minute. Nothing was sent.${useWasm ? "" : " With WebAssembly on, the same work goes about eighteen times faster."}`);
+    const long = failure("The inbox requires {bits} bits of work, about {time} in {solver} on this device, and this page stops at a minute. Nothing was sent.",
+      { bits: required, time: lasts(expectedSeconds(required)), solver });
+    throw useWasm ? long : Object.assign(new Error(long.message + " " + FASTER), { words: () => together(long.words(), t(FASTER)) });
   }
   const started = performance.now();
   // A sealed line says whose key it is from, and a first answer names the post it answers, as the aamio core writes them.
@@ -1250,21 +1289,21 @@ async function deliver(to, text, wait, control = null, valid = null) {
   const body = { ...(to.sealed ? { from: hashPrefix(own) } : {}), ...(control || { text }), ...(id ? { chat_id: id } : {}),
     ...(to.post ? { post: to.post.id } : {}), reply_to: mine.inbox.w };
   if (to.device) checkDeviceTime(to.device);
-  if (valid && !valid()) throw Object.assign(new Error("Question closed."), { status: 410 });
+  if (valid && !valid()) throw failure("Question closed.", null, { status: 410 });
   const sent = await client.send(to.w, body, { encryptTo: to.sealed ? to.key : null });
   const took = performance.now() - started;
-  const work = bits
-    ? `It asked for ${bits} bits, the work was done in ${useWasm ? "WebAssembly" : "JavaScript"}, and aamio.at counted pow ${sent.met?.pow ?? 0}.`
-    : sent.found ? "It asks for no work." : UNOPENED;
-  return { id, how: to.sealed ? "sealed" : "signed", to: to.device ? to : { key: to.key, w: to.w, sealed: to.sealed },
-    said: `Delivered as message ${sent.seq}, signed as ${short(own)}, ${fmt(took)} in all. ${work}` };
+  const work = bits ? t("It asked for {bits} bits, the work was done in {solver}, and aamio.at counted pow {pow}.", { bits, solver, pow: sent.met?.pow ?? 0 })
+    : t(sent.found ? mark("It asks for no work.") : UNOPENED);
+  return { id, how: t(to.sealed ? mark("sealed") : mark("signed")), to: to.device ? to : { key: to.key, w: to.w, sealed: to.sealed },
+    said: together(t("Delivered as message {number}, signed as {key}, {time} in all.", { number: sent.seq, key: short(own), time: Math.round(took).toLocaleString(region()) + " ms" }), work),
+    brief: t(bits || sent.found ? mark("Delivered to inbox") : UNOPENED) };
 }
 
 // Answers to questions, file frames and reactions always go to the key of their own line, even after a recipient change.
 async function sendControl(party, body, valid = null) {
   const to = body.reaction ? people.latest(party) : party;
   if (!party?.sealed || !to.sealed || !to.key || to.key !== party.key || !ADDRESS.test(to.w)) {
-    throw new Error("Choose a private contact first.");
+    throw failure("Choose a private contact first.");
   }
   await deliver(to, "", () => {}, body, valid);
 }
@@ -1282,19 +1321,20 @@ function outgoing(to, text, how, id, delivery) {
 
 async function sendLine(text) {
   const to = peer;
-  if (!writable(to)) throw new Error("There is no one to write to yet.");
+  if (!writable(to)) throw failure("There is no one to write to yet.");
   const auto = !$("start").hidden;
-  if (auto && !(to.sealed && to.key && to.w)) throw new Error("Choose a private contact first.");
+  if (auto && !(to.sealed && to.key && to.w)) throw failure("Choose a private contact first.");
   if (attachments.hasDraft()) await attachments.offer(to);
   if (!text) return;
-  const { id, how, to: next, waiting, said } = await deliver(to, text, auto ? () => talk.wait("Sending...") : talk.wait);
+  const { id, how, to: next, waiting, said, brief } = await deliver(to, text, auto ? () => talk.wait(mark("Sending...")) : talk.wait);
   // An answer can arrive while the line is on its way, and then it says better than this where the next one goes.
   if (peer === to) peer = next;
   outgoing(to, text, how, id, said);
   if (draftId(peer) !== draftId(next)) return;
-  lastDelivery = said || "";
-  if (waiting && peer === next) talk.wait("Sent. Waiting for an answer...");
-  else talk.say(auto ? briefly(lastDelivery) : lastDelivery, "is-ok");
+  lastDelivery = said ? { said, brief } : null;
+  if (waiting && peer === next) talk.wait(mark("Sent. Waiting for an answer..."));
+  else if (lastDelivery) sayDelivered(auto);
+  else talk.say("");
 }
 
 // The same forms and sessions stay mounted on a phone. Views change only on a tap or a link, never because a message
@@ -1500,29 +1540,29 @@ async function syncInboxQr() {
 // How a message came, beside its time and its writer: sealed, or whether the signature held, and how much work came
 // with it. A sealed message opens only when its signature holds.
 function howOf(message) {
-  const signed = !message.from ? null : message.verified ? "verified" : "signature not verified";
-  return [message.encrypted ? "sealed" : signed, `pow ${message.met?.pow ?? 0}`].filter(Boolean).join(" · ");
+  const signed = !message.from ? null : t(message.verified ? mark("verified") : mark("signature not verified"));
+  return beside(message.encrypted ? t("sealed") : signed, `pow ${message.met?.pow ?? 0}`);
 }
 
 // The spinner stops when the inbox ends. What has been said stays, and the next line opens a new inbox.
-function inboxEnded(session, why = "") {
+function inboxEnded(session, error = null) {
   if (!session || mine !== session || session.ended) return;
   session.ended = true;
   decisions.ended();
   clearInterval(countdown);
   clearInboxQr();
-  forgetCard(session, why ? "Your inbox is offline." : "Your contact card has expired.");
+  forgetCard(session, t(error ? mark("Your inbox is offline.") : CARD_OVER));
   $("recv-box").hidden = true;
   $("recv-copy").disabled = true;
   $("recv-w").textContent = "";
   $("recv-confirm").hidden = true;
   $("recv-confirm-w").textContent = "";
   renderCode();
-  $("recv-left").textContent = why ? "offline" : "expired";
-  const text = why ? "Stopped listening. " + why : "The inbox has expired.";
+  $("recv-left").textContent = error ? "offline" : "expired";
+  const text = error ? together(t("Stopped listening."), explain(error)) : t("The inbox has expired.");
   talk.still(text);
-  if (talk.lines().length) talk.note(text + (writable(peer) ? " Your next message opens a new one." : "")).sessionNote = true;
-  else setText($("recv-state"), text + " Open a new one to go on.", why ? "is-bad" : "");
+  if (talk.lines().length) talk.note(together(text, writable(peer) && t("Your next message opens a new one."))).sessionNote = true;
+  else setText($("recv-state"), (error ? "Stopped listening. " + describe(error) : "The inbox has expired.") + " Open a new one to go on.", error ? "is-bad" : "");
   // A box nobody wrote in has nothing left to show.
   placeTalk();
   keeping.changed();
@@ -1538,7 +1578,7 @@ async function listenTo(session) {
       const party = partyOf(message);
       if (decisions.receive(message, party, (question) => {
         tabClient.heardFrom(party.w, message.json);
-        heardLine({ who: short(party.key), text: question.words, how: "signed question", at: message.at,
+        heardLine({ who: short(party.key), text: question.words, how: t("signed question"), at: message.at,
           party, post: message.json.post, question });
       })) continue;
       if (party) tabClient.heardFrom(party.w, message.json);
@@ -1551,13 +1591,13 @@ async function listenTo(session) {
         continue;
       }
       const question = questionOf(message, party);
-      heardLine({ who: message.from ? short(message.from) : party ? `unsigned, ${short(party.w)}` : "unsigned",
+      heardLine({ who: message.from ? short(message.from) : party ? t("unsigned, {address}", { address: short(party.w) }) : t("unsigned"),
         text: message.error ? `(${message.error})` : question?.words ?? textOf(message), how: howOf(message), at: message.at, party,
         post: message.json?.post, id: message.json?.chat_id?.length === 26 ? message.json.chat_id : null, question });
     }
   } catch (error) {
     if (session.stop.signal.aborted) return;
-    inboxEnded(session, error instanceof AamioError && error.status === 410 ? "" : describe(error));
+    inboxEnded(session, error instanceof AamioError && error.status === 410 ? null : error);
   }
 }
 
@@ -1584,7 +1624,7 @@ async function startInbox(seconds = INBOX_SECONDS, { keep = false, show = !keep 
   clearInterval(countdown);
   if (!keep) {
     peer = null;
-    lastDelivery = "";
+    lastDelivery = null;
     people.clear();
     emoji.close();
     attachments.clear();
@@ -1608,7 +1648,7 @@ function attend({ inbox, given, after }, show) {
   $("recv-open").textContent = "Open a new inbox";
   $("recv-open").className = "try-small-button";
   setText($("recv-state"), "");
-  talk.listening("Waiting for messages...", inbox.expireAt);
+  talk.listening(t("Waiting for messages..."), inbox.expireAt);
   startCountdown(inbox.expireAt);
   renderCode();
   if (show) syncInboxQr();
@@ -1683,15 +1723,15 @@ $("send-go").addEventListener("click", exclusive(async () => {
     $("send-text").focus();
     return;
   }
-  const { how, to, said } = await deliver({ key: null, w, sealed: false }, text, (words) => setWaiting(out, words));
-  if (talk.lines().length && !sameParty(peer, to)) talk.note(`To ${w}`);
+  const { how, to, said, brief } = await deliver({ key: null, w, sealed: false }, text, (source, values) => setWaiting(out, english(source, values)));
+  if (talk.lines().length && !sameParty(peer, to)) talk.note(t("To {address}", { address: w }));
   if (!sameParty(peer, to)) peer = to;
   $("send-to").value = $("send-text").value = "";
   newLetter = false;
   setText(out, "");
   outgoing(to, text, how, null, said);
-  talk.say(said, "is-ok");
-  lastDelivery = said;
+  lastDelivery = { said, brief };
+  sayDelivered(false);
   placeTalk("send");
   bringTalk(talk);
 }, (error) => setText($("send-out"), "Stopped. " + describe(error), "is-bad")));
@@ -2183,7 +2223,7 @@ async function audioRequest(path, options) {
       } catch {
         said = "";
       }
-      throw Object.assign(new Error(`The audio endpoint answered HTTP ${response.status}.${said ? " " + said : ""}`), { status: response.status });
+      throw failure("The audio endpoint answered HTTP {status}.{words}", { status: response.status, words: said && " " + said }, { status: response.status });
     }
     return response;
   } finally {
@@ -2208,7 +2248,7 @@ async function playSound(sound) {
     await audio.play();
     await new Promise((resolve, reject) => {
       audio.addEventListener("ended", resolve, { once: true });
-      audio.addEventListener("error", () => reject(new Error("The browser could not play the sound.")), { once: true });
+      audio.addEventListener("error", () => reject(failure("The browser could not play the sound.")), { once: true });
     });
   } finally {
     URL.revokeObjectURL(url);
@@ -2237,7 +2277,7 @@ function showPost(state, post) {
   playerStep("talking");
   showWatching(state);
   // The first answer to a post is sealed to the key that signed it.
-  heardLine({ who: key ? short(key) : "unsigned", text: wordsOf(post), how: "through your card", party: key && ADDRESS.test(post.w) ? { key, w: post.w, sealed: true, post } : null });
+  heardLine({ who: key ? short(key) : t("unsigned"), text: wordsOf(post), how: t("through your card"), party: key && ADDRESS.test(post.w) ? { key, w: post.w, sealed: true, post } : null });
 }
 
 async function watchScope(state) {
@@ -2275,15 +2315,19 @@ async function watchScope(state) {
   }
 }
 
+const NO_INBOX = mark("Could not open an inbox for replies.");
+// Auto and QR & Sound share what follows. Each place has it in its own language.
+const wordsAt = (place) => (place.closest("[data-words]") ? t : english);
+
 // Play and Play again use the inbox that listens, or open one that lasts until the card ends, an hour for a new card.
 // They never close an inbox that listens. The inbox's end is the card's end, so the page shows one clock.
 async function playerInbox(out, until = Math.floor(Date.now() / 1000) + CARD_SECONDS) {
   if (!listening()) {
-    setWaiting(out, "Opening an inbox for replies...");
+    setWaiting(out, wordsAt(out)(mark("Opening an inbox for replies...")));
     try {
       await startInbox(Math.max(60, Math.ceil(until - Date.now() / 1000)), { keep: true });
     } catch (error) {
-      throw new Error("Could not open an inbox for replies. " + describe(error));
+      throw Object.assign(new Error(`${NO_INBOX} ${describe(error)}`), { words: () => together(t(NO_INBOX), explain(error)) });
     }
   }
   return Math.floor(mine.inbox.expireAt);
@@ -2294,11 +2338,11 @@ async function playerInbox(out, until = Math.floor(Date.now() / 1000) + CARD_SEC
 function awaitListener(at = "play") {
   if (!listening()) return;
   mine.given.add("anyone");
-  if (talk.lines().length) talk.note(at === "start" ? "You showed your contact card." : "You played a card.");
+  if (talk.lines().length) talk.note(t(at === "start" ? mark("You showed your contact card.") : mark("You played a card.")));
   peer = null;
   showPeer();
   talk.say("");
-  talk.listening("Waiting for the other device...", mine.inbox.expireAt);
+  talk.listening(t("Waiting for the other device..."), mine.inbox.expireAt);
   placeTalk(at);
 }
 
@@ -2433,7 +2477,7 @@ $("earshot-again").addEventListener("click", exclusive(async () => {
   setWaiting($("earshot-play-out"), "Playing the card again...");
   await playSound(state.sound);
   if (!canReplay(state)) return;
-  if (!state.seen) talk.listening("Waiting for the other device...", mine.inbox.expireAt);
+  if (!state.seen) talk.listening(t("Waiting for the other device..."), mine.inbox.expireAt);
   if (state.watching) showWatching(state);
   else watchScope(state);
 }, (error) => setText($("earshot-play-out"), "Stopped. " + describe(error), "is-bad")));
@@ -2451,11 +2495,12 @@ $("earshot-stop").addEventListener("click", () => {
 // the tones end, and the PCM goes to the decoder as WAV. Nothing is recorded before the click.
 async function recordCard(out, prefix = "earshot", signal) {
   const control = (part) => $(prefix + "-" + part);
+  const say = wordsAt(out);
   const stop = control("listen-stop");
   const cancel = control("listen-cancel");
   const AudioContextClass = window.AudioContext || window.webkitAudioContext;
   if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia || !AudioContextClass || !window.AudioWorkletNode) {
-    throw new Error("Listening needs HTTPS and a browser that lets a page record from the microphone.");
+    throw failure("Listening needs HTTPS and a browser that lets a page record from the microphone.");
   }
   let context;
   try {
@@ -2473,12 +2518,12 @@ async function recordCard(out, prefix = "earshot", signal) {
     await context.resume();
     await context.audioWorklet.addModule("/assets/audio-capture-worklet.js?v=20261215a");
     if (signal?.aborted) return null;
-    setText(out, "Allow the microphone. Listening starts when the browser is ready.");
+    setText(out, say(mark("Allow the microphone. Listening starts when the browser is ready.")));
     stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false }, video: false });
     // The visitor can leave Auto while the browser's permission prompt is still open.
     if (signal?.aborted) return null;
     const rate = context.sampleRate;
-    if (rate !== 44100 && rate !== 48000) throw new Error("This microphone does not give 44.1 or 48 kHz audio.");
+    if (rate !== 44100 && rate !== 48000) throw failure("This microphone does not give 44.1 or 48 kHz audio.");
     const node = new AudioWorkletNode(context, "audio-data-capture", { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], processorOptions: { method: "fsk", mode: "auto" } });
     const source = context.createMediaStreamSource(stream);
     const mute = context.createGain();
@@ -2491,7 +2536,7 @@ async function recordCard(out, prefix = "earshot", signal) {
     let heardState = "none";
     const showTones = (state) => {
       control("tones").dataset.state = state;
-      control("tones").textContent = { none: "No tones yet", hearing: "Hearing tones", pause: "Waiting for more tones", ended: "Tones ended" }[state];
+      control("tones").textContent = say({ none: mark("No tones yet"), hearing: mark("Hearing tones"), pause: mark("Waiting for more tones"), ended: mark("Tones ended") }[state]);
     };
     control("level").value = 0;
     control("elapsed").textContent = `0.0 / ${LISTEN_SECONDS} s`;
@@ -2526,12 +2571,12 @@ async function recordCard(out, prefix = "earshot", signal) {
         if (state !== heardState) {
           heardState = state;
           showTones(state);
-          if (state === "hearing") setWaiting(out, "Hearing tones. Keep both devices still until they end...");
+          if (state === "hearing") setWaiting(out, say(mark("Hearing tones. Keep both devices still until they end...")));
         }
         const ended = event.data.toneSamples >= rate && samples - event.data.lastToneSample >= rate * QUIET_SECONDS;
         if (ended || samples >= rate * LISTEN_SECONDS) finish(false);
       };
-      setWaiting(out, "Listening. Play the card on the other device now...");
+      setWaiting(out, say(mark("Listening. Play the card on the other device now...")));
       if (prefix === "start") bring(out);
     });
     node.port.onmessage = null;
@@ -2539,7 +2584,7 @@ async function recordCard(out, prefix = "earshot", signal) {
     node.disconnect();
     if (heardState === "hearing" || heardState === "pause") showTones("ended");
     if (cancelled) return null;
-    if (!samples) throw new Error("Nothing was recorded.");
+    if (!samples) throw failure("Nothing was recorded.");
     return wavFromChunks(chunks, rate);
   } finally {
     if (!signal?.aborted) stop.hidden = cancel.hidden = true;
@@ -2592,7 +2637,7 @@ $("earshot-reset").addEventListener("click", () => {
 
 function checkDeviceTime(contact) {
   if (contact.expires_at > Date.now() / 1000) return;
-  throw new Error(contact.scanned ? "This contact card has expired. Ask for a new one." : "Device contact expired. Listen for a new one.");
+  throw contact.scanned ? failure("This contact card has expired. Ask for a new one.") : failure("Device contact expired. Listen for a new one.");
 }
 
 $("device-write").addEventListener("click", exclusive(async () => {
@@ -2600,7 +2645,7 @@ $("device-write").addEventListener("click", exclusive(async () => {
   checkDeviceTime(heard);
   $("device-check").hidden = true;
   converse("listen", { key: heard.key, w: heard.address, sealed: true, device: heard }, {
-    help: "Your message goes sealed to the Cardputer. The device gets an address for replies." });
+    help: t("Your message goes sealed to the Cardputer. The device gets an address for replies.") });
 }, (error) => setText($("earshot-listen-out"), describe(error), "is-bad")));
 
 $("earshot-listen").addEventListener("click", exclusive(async () => {
@@ -2682,8 +2727,8 @@ $("earshot-listen").addEventListener("click", exclusive(async () => {
   // contact's own, and only before its end: the two minutes of slack are for hearing it.
   if (!heard.verified) {
     converse("listen", { key: usableKey(heard.key) ? heard.key : null, w: null, sealed: false, card: heard }, {
-      note: talk.lines().length ? "You heard a card." : "", draft: HEARD_WORDS,
-      help: "Your words go through the card to the one who played it, and an inbox opens here for the answers." });
+      note: talk.lines().length ? t("You heard a card.") : "", draft: HEARD_WORDS,
+      help: t("Your words go through the card to the one who played it, and an inbox opens here for the answers.") });
   } else if (!heard.ended) reviewCard(heard, "sound");
   arrive("card", { tab: "earshot", title: "A card was heard", words: heard.verified ? "It is signed." : "", action: "Open",
     element: $("earshot-receiver"), go: leadToReceiver });
@@ -3106,8 +3151,8 @@ function showPokeForm() {
 // Scanning a single link is not proof of ownership and never authorizes a post.
 function reviewPoke(link) {
   const who = parsePartner(link);
-  if (!who || who.key === tabClient.keys.public) throw new Error("Check the poke link and public key on the other device.");
-  if ($("poke-form").hidden) throw new Error("Finish the existing poke before reading another link.");
+  if (!who || who.key === tabClient.keys.public) throw failure("Check the poke link and public key on the other device.");
+  if ($("poke-form").hidden) throw failure("Finish the existing poke before reading another link.");
   $("poke-target").value = link;
   $("poke-consent").checked = false;
   $("poke-manual").hidden = true;
@@ -3129,6 +3174,7 @@ const desk = initDesk({ reviewPoke, scannedCode, client: tabClient, exclusive, d
 // is drawn here by choice or as a fallback. A code from the service is read back in this tab before display.
 
 const startOut = $("start-out");
+const CARD_OVER = mark("Your contact card has expired.");
 
 // What Show or Share asked for while the inbox was too close to its end, until the visitor answers.
 let pendingCard = null;
@@ -3164,21 +3210,21 @@ function forgetCard(session, reason = "") {
     delete $("start-qr").dataset.source;
     $("start-url").textContent = $("start-key").textContent = $("start-left").textContent = "";
     $("start-url").hidden = $("start-bands").hidden = true;
-    $("start-copy").textContent = "Copy link";
+    $("start-copy").textContent = t("Copy link");
     $("start-play").setAttribute("aria-expanded", "false");
     if (visible) startStep(talk.lines().length ? "talk" : "choose");
   }
-  if (reason && (waiting || visible)) setText(startOut, reason + " Show a new card to go on.");
+  if (reason && (waiting || visible)) setText(startOut, together(reason, t("Show a new card to go on.")));
 }
 
 function cardTick() {
   if (!shownCard) return false;
   const left = Math.ceil(shownCard.expires - Date.now() / 1000);
   if (shownCard.session !== mine || !listening() || left <= 0) {
-    forgetCard(shownCard.session, "Your contact card has expired.");
+    forgetCard(shownCard.session, t(CARD_OVER));
     return false;
   }
-  $("start-left").textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")} left`;
+  $("start-left").textContent = timeLeft(left);
   return true;
 }
 
@@ -3198,7 +3244,7 @@ async function showCard({ share = false, renew = false } = {}) {
   let fresh;
   try {
     if (renew) {
-      setWaiting(startOut, "Opening a new inbox for the card...");
+      setWaiting(startOut, t("Opening a new inbox for the card..."));
       await startInbox(INBOX_SECONDS, { keep: true });
     } else {
       await playerInbox(startOut, Math.floor(Date.now() / 1000) + INBOX_SECONDS);
@@ -3206,7 +3252,7 @@ async function showCard({ share = false, renew = false } = {}) {
     if (cardJob !== job) return;
     const session = job.session = mine;
     if (!listening()) {
-      forgetCard(session, "This inbox has ended.");
+      forgetCard(session, t("This inbox has ended."));
       return;
     }
     fresh = shownCard?.session === session && shownCard.expires - Date.now() / 1000 >= MIN_CARD_SECONDS;
@@ -3214,12 +3260,12 @@ async function showCard({ share = false, renew = false } = {}) {
       const expires = fresh ? shownCard.expires : Math.min(Math.floor(session.inbox.expireAt), Math.floor(Date.now() / 1000) + 600);
       const packet = fresh ? shownCard.packet : makeDevicePacket(tabClient.keys, session.inbox.w, expires);
       const link = PAGE + contactFragment(packet);
-      setWaiting(startOut, "Making your contact card...");
+      setWaiting(startOut, t("Making your contact card..."));
       const picture = await qrPicture(link, job.stop.signal, () =>
         !share && cardJob === job && mine === session && listening() && expires > Date.now() / 1000 && shown($("start")));
       if (cardJob !== job || session !== mine || $("start").hidden || pendingLink) return;
       if (!listening() || expires <= Date.now() / 1000) {
-        forgetCard(session, "Your contact card has expired.");
+        forgetCard(session, t(CARD_OVER));
         return;
       }
       const canvas = $("start-qr");
@@ -3232,7 +3278,7 @@ async function showCard({ share = false, renew = false } = {}) {
   } catch (error) {
     if (cardJob !== job) return;
     if (!job.session) throw error;
-    throw new Error("Could not show a verified contact card. Try again or use Custom to share an inbox address.");
+    throw failure("Could not show a verified contact card. Try again or use Custom to share an inbox address.");
   } finally {
     if (cardJob === job) cardJob = null;
   }
@@ -3247,7 +3293,7 @@ async function showCard({ share = false, renew = false } = {}) {
   // Showing the card again, or a new one, keeps whom the field writes to: someone new who scans it never takes over.
   if (writable(peer)) {
     mine.given.add("anyone");
-    if (!fresh && talk.lines().length) talk.note("You showed a new contact card.").sessionNote = true;
+    if (!fresh && talk.lines().length) talk.note(t("You showed a new contact card.")).sessionNote = true;
     placeTalk("start");
   } else {
     awaitListener("start");
@@ -3288,7 +3334,7 @@ function readContact(fragment) {
   } catch (error) {
     // A card under review or the camera gives way. A card this tab shows stays on the screen.
     if ($("start-card").hidden) startStep(talk.lines().length ? "talk" : "choose");
-    setText(startOut, describe(error), "is-bad");
+    setText(startOut, explain(error), "is-bad");
     bring(startOut);
     return;
   }
@@ -3300,21 +3346,21 @@ function reviewContact(contact, fromSound = false) {
   scanned = { ...contact, scanned: true, fromSound };
   $("start-owner").textContent = contact.key;
   startStep("review");
-  setText(startOut, `The card is signed by this key and works until ${clockTime(contact.expires_at)}. No message has been sent.`, "is-ok");
+  setText(startOut, t("The card is signed by this key and works until {time}. No message has been sent.", { time: clockTime(contact.expires_at) }), "is-ok");
   bring($("start-review"));
 }
 
 $("start-write").addEventListener("click", exclusive(async () => {
-  if (!scanned) throw new Error("Scan a contact card first.");
+  if (!scanned) throw failure("Scan a contact card first.");
   checkDeviceTime(scanned);
   const card = scanned;
   scanned = null;
   setText(startOut, "");
   startStep("talk");
   converse("start", { key: card.key, w: card.address, sealed: true, device: card }, {
-    note: talk.lines().length ? (card.fromSound ? "You heard a contact card." : "You scanned a contact card.") : "",
-    help: "Your message is sealed to this key. The other device gets an address for your replies." });
-}, (error) => setText(startOut, describe(error), "is-bad")));
+    note: talk.lines().length ? t(card.fromSound ? mark("You heard a contact card.") : mark("You scanned a contact card.")) : "",
+    help: t("Your message is sealed to this key. The other device gets an address for your replies.") });
+}, (error) => setText(startOut, explain(error), "is-bad")));
 
 function stopScan(said = "") {
   if (!startCamera) return;
@@ -3343,7 +3389,7 @@ function scannedCode(code) {
         reviewPoke(code);
       } catch (error) {
         startStep("choose");
-        setText(startOut, describe(error), "is-bad");
+        setText(startOut, explain(error), "is-bad");
       }
     };
   }
@@ -3351,9 +3397,9 @@ function scannedCode(code) {
 }
 
 const CAMERA_ENDED = {
-  start: "The camera could not start. Check the permission, or use the phone's camera app.",
-  picture: "The camera picture could not be read. Use the phone's camera app, or open the link from the other device.",
-  time: "The camera stopped after 45 seconds. Press Scan a contact card to try again.",
+  start: mark("The camera could not start. Check the permission, or use the phone's camera app."),
+  picture: mark("The camera picture could not be read. Use the phone's camera app, or open the link from the other device."),
+  time: mark("The camera stopped after 45 seconds. Press Scan a contact card to try again."),
 };
 
 // Auto reads small and bright codes by itself, so there is nothing to set here. The sliders are in Custom.
@@ -3361,7 +3407,7 @@ function scanCard() {
   if (startCamera) return;
   scanned = null;
   if (!navigator.mediaDevices?.getUserMedia) {
-    setText(startOut, "This browser gives the page no camera. Use the phone's camera app, or open the link from the other device.", "is-bad");
+    setText(startOut, t("This browser gives the page no camera. Use the phone's camera app, or open the link from the other device."), "is-bad");
     return;
   }
   // The picture and the words under it are on the screen together, also when longer words come.
@@ -3372,25 +3418,25 @@ function scanCard() {
     bringCamera();
   };
   startStep("camera");
-  say("Allow the camera, then point it at the contact card on the other screen.");
+  say(t("Allow the camera, then point it at the contact card on the other screen."));
   startCamera = openCamera({
     video: $("start-video"),
-    onReady: () => say("Keep the card's QR code in the middle of the picture."),
+    onReady: () => say(t("Keep the card's QR code in the middle of the picture.")),
     onTurn: bringCamera,
     onCode(code) {
       const open = scannedCode(code);
       if (!open) {
-        say("That QR code is not an aamio contact card. Point the camera at the card on the other screen.");
+        say(t("That QR code is not an aamio contact card. Point the camera at the card on the other screen."));
         return;
       }
       stopScan();
       open();
     },
-    onEnd: (reason) => endScan(CAMERA_ENDED[reason]),
+    onEnd: (reason) => endScan(t(CAMERA_ENDED[reason])),
   });
 }
 
-const startFailed = (error) => setText(startOut, "Stopped. " + describe(error), "is-bad");
+const startFailed = (error) => setText(startOut, together(t("Stopped."), explain(error)), "is-bad");
 $("start-show").addEventListener("click", exclusive(() => showCard(), startFailed));
 $("start-link").addEventListener("click", exclusive(() => showCard({ share: true }), startFailed));
 $("start-solo").addEventListener("toggle", () => {
@@ -3398,30 +3444,31 @@ $("start-solo").addEventListener("toggle", () => {
 });
 // Practice: a workflow that asks, with the box and the buttons a real question gets. It is played in this tab only, so no
 // inbox opens, no key signs and nothing is sent. What it gets has the names the aamio node for n8n gives its workflow.
-const PRACTICE_WORDS = "We are four tripods short. Should we check the second warehouse?";
+const PRACTICE_WORDS = mark("We are four tripods short. Should we check the second warehouse?");
 const PRACTICE_SECONDS = 120;
 const OUTCOMES = {
-  Yes: [{ status: "answered", reply: "YES", approved: true }, "The workflow goes on and checks the second warehouse."],
-  No: [{ status: "answered", reply: "NO", approved: false }, "The workflow stops there. The second warehouse is not checked."],
-  none: [{ status: "timeout", reply: null, approved: null }, "Silence never counts as a yes. The workflow stops, and the second warehouse is not checked."],
+  Yes: [{ status: "answered", reply: "YES", approved: true }, mark("The workflow goes on and checks the second warehouse.")],
+  No: [{ status: "answered", reply: "NO", approved: false }, mark("The workflow stops there. The second warehouse is not checked.")],
+  none: [{ status: "timeout", reply: null, approved: null }, mark("Silence never counts as a yes. The workflow stops, and the second warehouse is not checked.")],
 };
-const practice = talkBox({ id: "practice", name: "Practice" });
+const practice = talkBox({ id: "practice", name: t("Practice"), translated: true, describe: explain });
 practice.element.hidden = false;
-practice.write(false, { whom: "with a stock workflow" });
+practice.write(false, { whom: t("with a stock workflow") });
 $("practice-result").before(practice.element);
 
 function practise() {
   startStep("practice");
   $("practice-result").hidden = true;
   practice.clear();
-  const line = practice.add({ who: "Stock workflow", text: PRACTICE_WORDS, how: "practice" });
-  mountQuestion({ line, words: PRACTICE_WORDS, until: Math.floor(Date.now() / 1000) + PRACTICE_SECONDS,
-    settle: practice.settle, setWaiting, describe, answer: async () => {},
+  const line = practice.add({ who: t("Stock workflow"), text: t(PRACTICE_WORDS), how: t("practice") });
+  line.words = () => t(PRACTICE_WORDS);
+  mountQuestion({ line, words: t(PRACTICE_WORDS), until: Math.floor(Date.now() / 1000) + PRACTICE_SECONDS,
+    settle: practice.settle, setWaiting, describe: explain, answer: async () => {},
     ended: (choice = "none") => {
       const [got, next] = OUTCOMES[choice];
       $("practice-got").replaceChildren(...Object.entries(got).flatMap(([name, value]) =>
         [["dt", name], ["dd", String(value)]].map(([tag, textContent]) => Object.assign(document.createElement(tag), { textContent }))));
-      $("practice-next").textContent = next;
+      $("practice-next").textContent = t(next);
       $("practice-result").hidden = false;
       if (near($("start-practice"))) bring($("start-practice"));
     } });
@@ -3438,7 +3485,7 @@ $("start-confirm-no").addEventListener("click", () => {
   $("start-show").focus({ preventScroll: true });
 });
 $("start-scan").addEventListener("click", () => { if (!busy) scanCard(); });
-$("start-camera-stop").addEventListener("click", () => endScan("Camera stopped."));
+$("start-camera-stop").addEventListener("click", () => endScan(t("Camera stopped.")));
 
 function stopStartAudio() {
   if (!startAudio) return;
@@ -3456,7 +3503,7 @@ $("start-sound").addEventListener("click", () => {
 });
 $("start-listen-cancel").addEventListener("click", () => {
   stopStartAudio();
-  setText(startOut, "Cancelled. The recording was discarded here.");
+  setText(startOut, t("Cancelled. The recording was discarded here."));
   $("start-listen").focus({ preventScroll: true });
 });
 $("start-listen").addEventListener("click", async () => {
@@ -3465,19 +3512,19 @@ $("start-listen").addEventListener("click", async () => {
   startAudio = run;
   $("start-listen").hidden = true;
   $("start-listen-cancel").hidden = false;
-  setWaiting(startOut, "Starting the microphone...");
+  setWaiting(startOut, t("Starting the microphone..."));
   try {
     const wav = await recordCard(startOut, "start", run.signal);
     if (!wav || run.signal.aborted) return;
-    setWaiting(startOut, "Reading the contact card...");
+    setWaiting(startOut, t("Reading the contact card..."));
     const answer = await decodeRecording(wav, run.signal);
     if (run.signal.aborted) return;
     const contact = readDevicePacket(decodedBytes(answer), verify, tabClient.keys.public);
-    if (!contact) throw new Error("Use Play as sound on a contact card. For other cards, use QR & Sound in Custom.");
+    if (!contact) throw failure("Use Play as sound on a contact card. For other cards, use QR & Sound in Custom.");
     reviewContact(contact, true);
   } catch (error) {
     if (run.signal.aborted) return;
-    setText(startOut, error.name === "NotAllowedError" ? "Allow the microphone to listen, or scan the contact card instead." : describe(error), "is-bad");
+    setText(startOut, error.name === "NotAllowedError" ? t("Allow the microphone to listen, or scan the contact card instead.") : explain(error), "is-bad");
     bring(startOut);
   } finally {
     if (startAudio === run) stopStartAudio();
@@ -3506,13 +3553,13 @@ $("start-copy").addEventListener("click", async () => {
   try {
     await navigator.clipboard.writeText(card.link);
     if (card !== shownCard) return;
-    $("start-copy").textContent = "Copied";
+    $("start-copy").textContent = t("Copied");
   } catch {
     if (card !== shownCard) return;
     $("start-url").hidden = false;
-    $("start-copy").textContent = "Select the link and copy it";
+    $("start-copy").textContent = t("Select the link and copy it");
   }
-  setTimeout(() => ($("start-copy").textContent = "Copy link"), 1500);
+  setTimeout(() => ($("start-copy").textContent = t("Copy link")), 1500);
 });
 $("start-share").hidden = typeof navigator.share !== "function";
 $("start-share").addEventListener("click", () => {
@@ -3530,22 +3577,23 @@ $("start-play").addEventListener("click", () => {
   if (open) bring($("start-bands"));
 });
 const bandButtons = [...$("start-bands").querySelectorAll("[data-band]")];
+const BANDS = { audible: mark("Audible"), high: mark("High"), ultrasound: mark("Ultra") };
 for (const button of bandButtons) {
   button.addEventListener("click", exclusive(async () => {
-    if (!cardTick() || shownCard.expires - Date.now() / 1000 < 30) throw new Error("Show a new contact card first.");
+    if (!cardTick() || shownCard.expires - Date.now() / 1000 < 30) throw failure("Show a new contact card first.");
     const card = shownCard;
     const band = button.dataset.band;
     // The tab plays in one band, so QR & Sound starts from the same one.
     $("earshot-band").value = band;
     for (const other of bandButtons) other.setAttribute("aria-pressed", String(other === button));
-    setWaiting(startOut, `Turning the card into sound in the ${button.textContent} band...`);
+    setWaiting(startOut, t("Turning the card into sound in the {band} band...", { band: [BANDS[band]] }));
     const sound = await cardSound(btoa(String.fromCharCode(...card.packet)), band, "base64");
     if (card !== shownCard || !cardTick() || $("start-card").hidden || pendingLink) return;
-    setWaiting(startOut, "Playing the card. The other device listens under Connect by sound...");
+    setWaiting(startOut, t("Playing the card. The other device listens under Connect by sound..."));
     await playSound(sound);
     if (card !== shownCard || !cardTick() || $("start-card").hidden || pendingLink) return;
-    setText(startOut, band === "audible" ? "The card has played."
-      : `The card has played in the ${button.textContent} band. If the other device did not hear it, choose Audible.`, "is-ok");
+    setText(startOut, band === "audible" ? t("The card has played.")
+      : t("The card has played in the {band} band. If the other device did not hear it, choose Audible.", { band: [BANDS[band]] }), "is-ok");
   }, startFailed));
 }
 function checkExpiry() {
@@ -3558,10 +3606,10 @@ document.addEventListener("visibilitychange", () => {
     checkExpiry();
     syncInboxQr();
   }
-  if (document.hidden && startCamera) endScan("Camera stopped.");
+  if (document.hidden && startCamera) endScan(t("Camera stopped."));
   if (document.hidden && startAudio) {
     stopStartAudio();
-    setText(startOut, "Listening stopped when you left the page.");
+    setText(startOut, t("Listening stopped when you left the page."));
   }
 });
 // What goes with the tab whatever is kept on the device.
@@ -3691,7 +3739,7 @@ function comeBack({ people: met, peer: last, lines, drafts, inbox, home: place }
     try { relive(line); } catch { /* It is left out. */ }
   }
   if (!listening() && lines.length) {
-    talk.note("Inboxes last for minutes, so yours has closed. Show or scan a contact card to go on.").sessionNote = true;
+    talk.note(t("Inboxes last for minutes, so yours has closed. Show or scan a contact card to go on.")).sessionNote = true;
   }
   showPeer();
   startStep(listening() ? "talk" : "choose");
@@ -3703,6 +3751,18 @@ const keeping = mountKeep({ talk, aside: kept.aside, snapshot, exclusive, bring,
   idle: () => !(busy || listening() || going()),
   close: async () => { if (listening()) await tabClient.close(mine.inbox).catch(() => {}); } });
 if (kept.state) comeBack(kept.state);
+
+// The visitor has chosen another language. What stands on the page has it already, and this is what scripts put together.
+follow(() => {
+  for (const line of talk.lines()) if (line.delivery) line.delivery = sayAgain(line.delivery);
+  if (lastDelivery) lastDelivery = { said: sayAgain(lastDelivery.said), brief: sayAgain(lastDelivery.brief) };
+  $("custom-english").hidden = !$("start").hidden || spoken() === "en";
+  people.show(peer, $("start").hidden);
+  decisions.refresh();
+  attachments.refresh();
+  keeping.refresh();
+  cardTick();
+});
 
 // On arrival, and when a link on the page or the back button changes the
 // fragment without loading the page again.
@@ -3740,7 +3800,7 @@ try {
   $("try-status").hidden = true;
   setText($("try-status"), `aamio-wasm ${wasm.version()} is loaded, so both solvers run.`, "is-ok");
 } catch (error) {
-  setText($("try-status"), `aamio-wasm did not load in this browser, so only the JavaScript solver runs: ${describe(error)}`, "is-bad");
+  setText($("try-status"), t("aamio-wasm did not load in this browser, so only the JavaScript solver runs: {words}", { words: describe(error) }), "is-bad");
   $("send-wasm").checked = false;
   $("send-wasm").disabled = true;
 } finally {
