@@ -840,8 +840,11 @@ async function arrivals(browser) {
 // open, and the visitor may just have given that key away (measured 25 December 2026).
 async function linksOut(browser) {
   const install = 'https://aamio.at/install';
+  const inFirefox = 'https://addons.mozilla.org/firefox/addon/aamio/';
+  // This one is read and never followed here: Edge 159 closes every page of a test that answers for the Chrome Web Store.
+  const inChrome = 'https://chromewebstore.google.com/detail/aamio/jniepclnpdicpnhgomooehohccalopda';
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
-  await context.route('**/*', (route) => route.request().url().startsWith(install)
+  await context.route('**/*', (route) => [install, inFirefox].some((url) => route.request().url().startsWith(url))
     ? route.fulfill({ contentType: 'text/html', body: '<title>Install aamio</title>' }) : serve(route));
   context.setDefaultTimeout(5000);
   const page = await context.newPage();
@@ -852,6 +855,7 @@ async function linksOut(browser) {
     .map((a) => ({ to: a.getAttribute('href'), beside: a.target === '_blank' && a.relList.contains('noopener'), said: a.textContent.endsWith(' (opens in a new tab)') })));
   assert.ok(out.length);
   assert.deepEqual(out.filter((a) => !a.beside || !a.said), [], 'links that leave this tab, or open a new one without saying so');
+  assert.equal(await page.locator(`#not-a-messaging-app a[href="${inChrome}"]`).count(), 1, 'the extension for Chrome');
   const key = await page.textContent('#files-mine');
   assert.equal(key.length, 43);
   const opensBeside = async (link, url, view) => {
@@ -869,6 +873,7 @@ async function linksOut(browser) {
     ['another-device', `#message-examples a[href="${install}"]`, install],
     ['another-device', `.try-about a[href="${install}"]`, install],
     ['another-device', `#not-a-messaging-app a[href="${article}"]`, origin + article],
+    ['another-device', `#not-a-messaging-app a[href="${inFirefox}"]`, inFirefox],
   ]) {
     await page.click('#tab-' + view);
     if (link.startsWith('#message-examples')) {
