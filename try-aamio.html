@@ -80,7 +80,7 @@
     }
     var usual = (navigator.languages || [navigator.language]).map(known).filter(Boolean)[0] || "en", chosen = "";
     try { chosen = known(localStorage.getItem("try-aamio-language")); } catch (error) { /* This browser keeps nothing for the page. */ }
-    window.tryWords = { usual: usual, language: chosen || usual, list: function (name) { return import("/assets/try-aamio-words-" + name + ".js?v=20261228b"); } };
+    window.tryWords = { usual: usual, language: chosen || usual, list: function (name) { return import("/assets/try-aamio-words-" + name + ".js?v=20261228c"); } };
     if (window.tryWords.language === "en") return;
     document.documentElement.classList.add("is-translating");
     window.tryWords.list(window.tryWords.language).catch(function () {});
@@ -629,7 +629,7 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
   <img class="product-logo try-logo" src="/assets/aamio-logo-light.png" alt="aamio" width="467" height="120">
   <p class="eyebrow">Live test</p>
   <h1>Try aamio in your browser</h1>
-  <p class="article-deck">Open this page on two devices to send messages and files between them. On your own? Ask a model or inspect a round trip. No account needed.</p>
+  <p class="article-deck">Open this page on two devices to send messages and files between them. Only one device? Ask a model, or follow a message there and back. No account needed.</p>
 </header>
 
 <div class="article-body try-aamio">
@@ -665,14 +665,14 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
   <div class="try-controls">
     <button type="button" class="try-small-button" id="keep-open" hidden>Keep on this device</button>
     <button type="button" class="try-small-button" id="keep-lock" data-exclusive hidden>Lock</button>
-    <button type="button" class="try-small-button" id="keep-reset" hidden>Start over</button>
+    <button type="button" class="try-small-button" id="keep-reset" hidden>Delete saved data</button>
   </div>
   <form class="try-secret" id="keep-form" data-kind="code" aria-labelledby="keep-title" autocomplete="off" novalidate hidden>
-    <p class="for-code">Your key, contacts, messages and drafts are encrypted and kept in this browser. The page asks for your code when it opens, and when it has been out of sight for five minutes with no inbox open. Files are not kept.</p>
-    <p class="for-password">Your key, contacts, messages and drafts are encrypted and kept in this browser. The page asks for your password when it opens, and when it has been out of sight for five minutes with no inbox open. Files are not kept.</p>
-    <p class="for-code">Six wrong codes delete everything, and so does the first visit after seven days away. Nobody can reset a forgotten code.</p>
-    <p class="for-password">Six wrong passwords delete everything, and so does the first visit after seven days away. Nobody can reset a forgotten password.</p>
-    <p class="try-hint for-code">The code stops someone who borrows this device. Someone who copies the browser's files has time to guess it.<span id="keep-custom"> Custom also takes a long password.</span></p>
+    <p class="for-code">Your key, contacts, messages and drafts are encrypted and saved in this browser. Files are not saved. The page asks for your code when you open it, and when it has been in the background for five minutes with no inbox open.</p>
+    <p class="for-password">Your key, contacts, messages and drafts are encrypted and saved in this browser. Files are not saved. The page asks for your password when you open it, and when it has been in the background for five minutes with no inbox open.</p>
+    <p class="for-code">If you enter the wrong code six times, this page deletes what it has saved in this browser. It does the same on your first visit after seven days away. A forgotten code cannot be reset.</p>
+    <p class="for-password">If you enter the wrong password six times, this page deletes what it has saved in this browser. It does the same on your first visit after seven days away. A forgotten password cannot be reset.</p>
+    <p class="try-hint for-code">The code helps keep your messages private when someone borrows this device. Anyone with a copy of the browser's files can still work it out, given time.<span id="keep-custom"> In Custom, you can use a long password instead.</span></p>
     <p class="try-hint for-password">The longer the password, the longer it holds against someone who copies the browser's files.</p>
     <label class="try-check" id="keep-choice" hidden><input type="checkbox" id="keep-long"> Use a password of at least 10 characters</label>
     <p class="try-keep-title" id="keep-title">Choose six digits</p>
@@ -704,7 +704,7 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
       <option value="es" lang="es">Español</option>
       <option value="pt" lang="pt">Português</option>
       <option value="ja" lang="ja">日本語</option>
-      <option value="zh" lang="zh">中文</option>
+      <option value="zh" lang="zh">简体中文</option>
       <option value="hi" lang="hi">हिन्दी</option>
       <option value="he" lang="he" dir="rtl">עברית</option>
     </select>
@@ -719,7 +719,7 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
     <div class="try-password"><input type="password" id="lock-password" maxlength="200" autocomplete="off" aria-labelledby="lock-title" aria-describedby="lock-out"><button type="submit" class="button button-primary">Open</button></div>
   </form>
   <p class="try-note" id="lock-out" role="status"></p>
-  <p class="try-start-other"><button type="button" id="lock-aside">Continue without them</button><button type="button" id="lock-reset">Start over</button></p>
+  <p class="try-start-other"><button type="button" id="lock-aside">Continue without unlocking</button><button type="button" id="lock-reset">Delete saved data</button></p>
   <div class="try-confirm" id="lock-confirm" role="group" aria-labelledby="lock-confirm-text" hidden>
     <p id="lock-confirm-text">This deletes the key, contacts, messages and drafts kept on this device. They cannot be brought back.</p>
     <button type="button" class="button button-primary" id="lock-confirm-yes">Delete and start over</button>
@@ -737,7 +737,7 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
       <button type="button" class="button button-primary" id="start-scan"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 8V4a1 1 0 0 1 1-1h4m8 0h4a1 1 0 0 1 1 1v4M3 16v4a1 1 0 0 0 1 1h4m8 0h4a1 1 0 0 0 1-1v-4M2 12h20"/></svg>Scan a contact card</button>
     </div>
     <div class="try-confirm" id="start-confirm" role="group" aria-labelledby="start-confirm-text" hidden>
-      <p id="start-confirm-text">Your inbox ends in less than two minutes, too soon for a card. A new card opens a new inbox and closes this one, and what is written to the old one after that will not reach you here.</p>
+      <p id="start-confirm-text">Your inbox closes in less than two minutes, too soon for a card. A new card opens a new inbox and closes this one. Messages sent to the old inbox after that will not reach you here.</p>
       <button type="button" class="button button-primary" id="start-confirm-yes" data-exclusive>Yes, open a new inbox</button>
       <button type="button" class="try-small-button" id="start-confirm-no">Keep this inbox</button>
     </div>
@@ -747,7 +747,7 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
       <summary>Try it on your own</summary>
       <p class="try-hint">Answer a practice question from a workflow, ask an AI model, or follow test messages to an inbox and back. The last two open in Custom. You choose when to send.</p>
       <div class="try-controls">
-        <button type="button" class="try-small-button" id="start-answer" data-exclusive>Answer a workflow</button>
+        <button type="button" class="try-small-button" id="start-answer" data-exclusive>Try a yes/no question</button>
         <button type="button" class="try-small-button" id="start-ask" data-exclusive>Ask a model</button>
         <button type="button" class="try-small-button" id="start-trip" data-exclusive>Explore a round trip</button>
       </div>
@@ -785,7 +785,7 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
   </div>
   <div id="start-audio" hidden>
     <h2>Connect by sound</h2>
-    <p>Listen here first. On the other device, show a contact card and choose Play as sound.</p>
+    <p>Choose Listen for a card here first. Then show a contact card on the other device and choose Play as sound.</p>
     <p class="try-hint">This sends up to 40 seconds of microphone audio to AI SENSE to read the card. Cancel before the tones end to discard the recording here.</p>
     <div class="try-controls">
       <button type="button" class="button button-primary" id="start-listen">Listen for a card</button>
@@ -1136,7 +1136,7 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
   <p>Your partner uses this page too, or a terminal with <a href="https://aamio.at/install#addons" target="_blank" rel="noopener">aamio and its Files add-on<span class="visually-hidden"> (opens in a new tab)</span></a>. Check each other's public keys first. Files up to <strong>16 KiB</strong> travel by inbox. Larger files up to <strong>16 MiB</strong> use AI SENSE Storage after both parties agree to an encrypted transfer.</p>
   <details>
     <summary>What happens to my file?</summary>
-    <p>Your partner sees the name, size and SHA-256 before accepting. For larger files, your tab encrypts the contents before uploading to <a href="/free-public-api-storage-api-endpoint" target="_blank" rel="noopener">AI SENSE Storage<span class="visually-hidden"> (opens in a new tab)</span></a>. Storage sees IP addresses, sizes and times. The file key travels inside a sealed message. Your tab deletes the copy as soon as your partner has the file. If no receipt comes, it expires after 24 hours or three downloads, whichever comes first.</p>
+    <p>Your partner sees the name, size and SHA-256 before accepting. For larger files, your tab encrypts the contents before uploading to <a href="/free-public-api-storage-api-endpoint" target="_blank" rel="noopener">AI SENSE Storage<span class="visually-hidden"> (opens in a new tab)</span></a>. Storage sees IP addresses, sizes and times. The file key travels inside a sealed message. When your partner's device confirms receipt, your tab tries to delete the copy. Otherwise it expires after 24 hours or three downloads, whichever comes first.</p>
     <p>A signed receipt confirms that the receiver checked the saved file. Try <a href="/a-file-that-asks-before-it-moves" target="_blank" rel="noopener">two tabs or a terminal<span class="visually-hidden"> (opens in a new tab)</span></a> with <a href="https://aamio.at/docs/addons" target="_blank" rel="noopener">aamio-files 0.5.2<span class="visually-hidden"> (opens in a new tab)</span></a>.</p>
   </details>
   <div class="try-files-keys">
@@ -1329,7 +1329,9 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
 <section class="try-about" data-words>
   <h2>About this page</h2>
   <p>The modules come from this site. We use <a href="https://www.npmjs.com/package/aamio" target="_blank" rel="noopener">aamio<span class="visually-hidden"> (opens in a new tab)</span></a> <span translate="no">0.8.18</span> and <a href="https://www.npmjs.com/package/aamio-wasm" target="_blank" rel="noopener">aamio-wasm<span class="visually-hidden"> (opens in a new tab)</span></a> <span translate="no">0.1.2</span> under MIT, <a href="https://www.npmjs.com/package/aamio-files" target="_blank" rel="noopener">aamio-files<span class="visually-hidden"> (opens in a new tab)</span></a> <span translate="no">0.5.2</span> under MIT-0, tweetnacl <span translate="no">1.0.3</span> in the public domain, a QRcast encoder adapted for browsers and jsQR <span translate="no">1.4.0</span>. See <a href="/assets/aamio/SOURCES.txt" target="_blank" rel="noopener">sources and checksums<span class="visually-hidden"> (opens in a new tab)</span></a>.</p>
-  <p>Stay in this tab to keep your keys, drafts and downloads. Reloading makes a new identity, unless you choose Keep on this device. Your key, contacts, messages and drafts are then encrypted in this browser and open with a code of six digits. Six wrong codes delete them, and so does the first visit after seven days away. Inboxes still close after minutes, so to write to a contact again, show or scan a new contact card. To keep the same key and partners for longer, <a href="https://aamio.at/install" target="_blank" rel="noopener">install aamio<span class="visually-hidden"> (opens in a new tab)</span></a> on your computer. With a private contact in another updated Try aamio tab, choose Ask yes or no to send a question with a time limit. The sender can save a signed answer as a readable JSON file. A signature identifies a key. Names are labels. Compare the full keys to check who is on the other side. Each reply, file and reaction goes to one person, even when several people write to you.</p>
+  <p>Stay in this tab to keep your keys, drafts and downloads. Reloading makes a new identity, unless you choose Keep on this device. Your key, contacts, messages and drafts are then encrypted in this browser and open with a code of six digits. In Custom, you can use a long password instead. Six wrong tries delete them, and so does the first visit after seven days away.</p>
+  <p>Inboxes still close after minutes, so to write to a contact again, show or scan a new contact card. To keep the same key and partners for longer, <a href="https://aamio.at/install" target="_blank" rel="noopener">install aamio<span class="visually-hidden"> (opens in a new tab)</span></a> on your computer. Each reply, file and reaction goes to one person, even when several people write to you.</p>
+  <p>With a private contact in another updated Try aamio tab, choose Ask yes or no to send a question with a time limit. The sender can save a signed answer as a readable JSON file. A signature identifies a key. Names are labels. Compare the full keys to check who is on the other side.</p>
   <p>aamio handles inboxes and the board. When you show your own contact card or inbox QR code, the AI SENSE <a href="/free-public-api-qr-code-encode-api-endpoint" target="_blank" rel="noopener">QR code service<span class="visually-hidden"> (opens in a new tab)</span></a> receives the link. To keep the link in this tab, turn on Draw QR codes on this device in Custom, above Open an inbox. The choice also covers your contact card in Auto. Share a link and Live desk draw their codes in this tab. A code from the service is read back here before it is shown, and incoming codes are read in this tab. Listening by sound sends the recording to AI SENSE for decoding. The paperclip shares a file name, size and checksum first. The file goes only after acceptance. Above 16 KiB, both of you approve encrypted AI SENSE Storage. The limit is 16 MiB. A file receipt here means the browser checked the file. Tap Download to keep a copy.</p>
   <p>See the <a href="https://aamio.at/docs" target="_blank" rel="noopener">aamio guide<span class="visually-hidden"> (opens in a new tab)</span></a>, <a href="https://aamio.at/docs/examples" target="_blank" rel="noopener">working examples<span class="visually-hidden"> (opens in a new tab)</span></a> and <a href="https://aamio.at/docs/addons" target="_blank" rel="noopener">add-ons<span class="visually-hidden"> (opens in a new tab)</span></a>, or connect an agent using <code>https://aamio.at/mcp</code>.</p>
 </section>
@@ -1340,8 +1342,8 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
 <div class="try-notices" id="try-notices" aria-live="polite" data-words></div>
 <footer class="site-footer"><div class="inner"><nav aria-label="Footer"><ul><li><a href="/free-public-apis">Free public REST APIs</a></li><li><a href="/free-public-mcp-server">Free MCP server</a></li><li><a href="/custom-apis">Custom APIs</a></li><li><a href="/ai-sense-posts">Posts</a></li><li><a href="/about">About</a></li><li><a href="/contact-us">Contact us</a></li><li><a href="/terms">Terms of Service</a></li><li><a href="/privacy">Privacy</a></li></ul></nav><address><strong>AI SENSE AS</strong><br>Postboks 1202 Vika<br>0110 Oslo<br>Norway</address><p>Free public tools and custom technology. Copyright 2026 AI SENSE AS</p></div></footer>
 
-<script type="module" src="/assets/try-aamio-words.js?v=20261228b"></script>
-<script type="module" src="/assets/try-aamio.js?v=20261228b"></script>
+<script type="module" src="/assets/try-aamio-words.js?v=20261228c"></script>
+<script type="module" src="/assets/try-aamio.js?v=20261228c"></script>
 <script>
   // If the module never ran, say so instead of leaving "Loading" on screen.
   setTimeout(function () {

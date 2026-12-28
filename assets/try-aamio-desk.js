@@ -4,7 +4,7 @@
 import { hashPrefix, scopeAddress, verify } from "aamio";
 import { makeCard, readCard, checkCard, usableKey, PROOF_PREFIX, randomScopeKey } from "./try-aamio-earshot.js?v=20261225a";
 import { encode } from "./aamio/qrcode-qrcast-0.5.0/symbol.js";
-import { wordsOf } from "./try-aamio-talk.js?v=20261228b";
+import { wordsOf } from "./try-aamio-talk.js?v=20261228c";
 import { openCamera } from "./try-aamio-camera.js?v=20261223b";
 
 const ADDRESS = /^[a-z2-7]{20}$/;
@@ -224,7 +224,7 @@ export function initDesk({ client, exclusive, describe, setText, talkBox, arrive
         inbox = opened;
         s.inboxes.add(inbox);
         try {
-          await client.board.answer(post, { from: s.prefix, text }, { inbox });
+          await client.board.answer(post, { from: s.prefix, text, reply_to_expires_at: inbox.expireAt }, { inbox });
         } catch (error) {
           if (s.inboxes.delete(inbox)) client.close(inbox).catch(() => {});
           inbox = null;
@@ -235,7 +235,7 @@ export function initDesk({ client, exclusive, describe, setText, talkBox, arrive
         talk.listening("", s.expires);
         listen();
       } else {
-        await client.send(recipient, { from: s.prefix, text, reply_to: inbox.w }, { encryptTo: post.key });
+        await client.send(recipient, { from: s.prefix, text, reply_to: inbox.w, reply_to_expires_at: inbox.expireAt }, { encryptTo: post.key });
       }
       if (!current()) return;
       talk.add({ mine: true, text, how: "sealed" });

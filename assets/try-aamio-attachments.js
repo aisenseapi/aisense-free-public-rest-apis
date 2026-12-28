@@ -1,13 +1,13 @@
 // Files in an open conversation. The existing sealed inbox carries aamio-files offers and answers.
 // No new presence, folder permission or storage request is needed to see an offer.
 import * as files from "./try-aamio-files.js?v=20261225a";
-import { failure, mark, region, t, together } from "./try-aamio-words.js?v=20261228b";
+import { failure, mark, region, t, together } from "./try-aamio-words.js?v=20261228c";
 
 const WAIT = 180_000;
 const MAX_ACTIVE = 4; // per direction, in particular on a phone with several senders
 const CACHE_BYTES = 4 * files.MAX_BYTES;
 const STORAGE = mark("AI SENSE Storage sees IP addresses, sizes and times. It keeps the encrypted file for up to 24 hours or 3 downloads.");
-const REMOVES = mark("This tab deletes it as soon as your partner has it.");
+const REMOVES = mark("When your partner's device confirms receipt, this tab tries to delete the encrypted copy from Storage.");
 const DIRECT = mark("Direct by encrypted message.");
 const privateLine = (to) => Boolean(to?.key && to.sealed && files.ADDRESS.test(to.w));
 const item = (tag, className, props = {}) => Object.assign(document.createElement(tag), { className, ...props });
@@ -371,7 +371,7 @@ export function makeAttachments({ talk, current, label, send, add, describe }) {
     if (receipt) {
       if (job.phase === "receipt" && Object.keys(receipt).length === 3 && receipt.v === job.offer.v && receipt.sha256 === job.offer.sha256) {
         seen.add(message.sha256);
-        answered(job, t("Received and checked. Your partner can now save it."));
+        answered(job, t("Your partner's device received and checked the file. They can now save it."));
       }
       return true;
     }

@@ -1,7 +1,7 @@
 // A separate composer keeps the ordinary draft and attachments intact.
 // Every control frame travels between the same two private contacts.
 import { FORMAT, validWords, ask, answer, readQuestion, readAnswer } from "./try-aamio-decision.js?v=20261226a";
-import { beside, failure, mark, t, timeLeft, together } from "./try-aamio-words.js?v=20261228b";
+import { beside, failure, mark, t, timeLeft, together } from "./try-aamio-words.js?v=20261228c";
 
 // This offset is for this exchange only. A peer cannot provide it, and the duration is still bounded.
 const offset = (own) => own?.inbox.clockOffset ?? 0;
@@ -118,7 +118,7 @@ export function makeDecisions({ readable, brief, talk, keys, newId, verify, curr
     if (!receipt) return;
     const button = el("button", "try-small-button try-decision-download", t("Download receipt"));
     button.type = "button";
-    button.title = t("Plain JSON with the question, answer, public keys and signatures");
+    button.title = t("Unencrypted JSON file with the question, answer, public keys and signatures");
     button.addEventListener("click", () => download(receipt));
     entry.line.append(button);
   }
