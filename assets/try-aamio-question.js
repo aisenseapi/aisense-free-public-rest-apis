@@ -5,7 +5,7 @@
 // asked takes the first valid answer and no other, and closes that address afterwards. So the first press decides. A send
 // that fails may have arrived all the same, and then only the same answer can be sent again.
 
-import { again, mark, t, timeLeft, together } from "./try-aamio-words.js?v=20261228c";
+import { again, mark, t, timeLeft, together } from "./try-aamio-words.js?v=20261228d";
 
 // The node stops at 5,600 characters. A longer text is an ordinary message here.
 const MOST_WORDS = 6000;

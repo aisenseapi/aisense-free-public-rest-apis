@@ -1,5 +1,5 @@
-import { seen } from "./try-aamio-talk.js?v=20261228c";
-import { mark, spoken, t, together } from "./try-aamio-words.js?v=20261228c";
+import { seen } from "./try-aamio-talk.js?v=20261228d";
+import { mark, spoken, t, together } from "./try-aamio-words.js?v=20261228d";
 
 // Emoji in a draft are ordinary text. A reaction is a separate sealed message to the other person
 // on that particular line, even when the field now writes to someone else.

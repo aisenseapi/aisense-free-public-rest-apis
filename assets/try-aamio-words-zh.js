@@ -71,7 +71,7 @@ export default {
   "What the workflow gets": "工作流收到的内容",
   "In real use the question comes sealed to your key. Your answer is signed and sealed too, and the workflow checks the signature before it goes on.": "实际使用时，问题会用你的密钥加密后送达。你的回答同样会签名并加密，工作流会先检查签名再继续。",
   "Ask me again": "再问我一次",
-  "<1>Get the n8n example<2/></1>. For regular use, <3>install aamio in Chrome or on your computer<4/></3>.": "<1>获取 n8n 示例<2/></1>。日常使用可以<3>在 Chrome 或电脑上安装 aamio<4/></3>。",
+  "<1>Get the n8n example<2/></1>. For regular use, <3>install aamio in Chrome, in Firefox or on your computer<4/></3>.": "<1>获取 n8n 示例<2/></1>。日常使用可以<3>在 Chrome、Firefox 或电脑上安装 aamio<4/></3>。",
   "(opens in a new tab)": "（在新标签页中打开）",
   "Not a messaging app": "这不是即时通讯应用",
   "Try aamio runs in this tab without an account or profile. When your inbox expires, it stops receiving messages. You can still see the earlier ones in this tab. Closing or reloading the tab clears its messages and drafts, unless you choose Keep on this device under them.": "Try aamio 在此标签页中运行，不需要账号或个人资料。收件箱过期后就不再接收消息，之前的消息仍可在此标签页中查看。关闭或重新加载标签页会清除其中的消息和草稿，除非你在消息下方选择“保留在此设备上”。",

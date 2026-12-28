@@ -1,7 +1,7 @@
 // Files in an open conversation. The existing sealed inbox carries aamio-files offers and answers.
 // No new presence, folder permission or storage request is needed to see an offer.
 import * as files from "./try-aamio-files.js?v=20261225a";
-import { failure, mark, region, t, together } from "./try-aamio-words.js?v=20261228c";
+import { failure, mark, region, t, together } from "./try-aamio-words.js?v=20261228d";
 
 const WAIT = 180_000;
 const MAX_ACTIVE = 4; // per direction, in particular on a phone with several senders

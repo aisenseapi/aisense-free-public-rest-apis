@@ -71,7 +71,7 @@ export default {
   "What the workflow gets": "ワークフローが受け取るもの",
   "In real use the question comes sealed to your key. Your answer is signed and sealed too, and the workflow checks the signature before it goes on.": "実際の利用では、質問はあなたの鍵で暗号化されて届きます。回答にも署名が付き、暗号化されます。ワークフローは署名を確かめてから先に進みます。",
   "Ask me again": "もう一度練習する",
-  "<1>Get the n8n example<2/></1>. For regular use, <3>install aamio in Chrome or on your computer<4/></3>.": "<1>n8n の例を入手<2/></1>できます。普段使うには、<3>Chrome かパソコンに aamio をインストール<4/></3>してください。",
+  "<1>Get the n8n example<2/></1>. For regular use, <3>install aamio in Chrome, in Firefox or on your computer<4/></3>.": "<1>n8n の例を入手<2/></1>できます。普段使うには、<3>Chrome か Firefox、またはパソコンに aamio をインストール<4/></3>してください。",
   "(opens in a new tab)": "（新しいタブで開きます）",
   "Not a messaging app": "メッセージアプリではありません",
   "Try aamio runs in this tab without an account or profile. When your inbox expires, it stops receiving messages. You can still see the earlier ones in this tab. Closing or reloading the tab clears its messages and drafts, unless you choose Keep on this device under them.": "Try aamio は、アカウントもプロフィールもなしに、このタブの中で動きます。受信箱の期限が切れると、メッセージは届かなくなります。それまでのメッセージはこのタブに残ります。タブを閉じるか再読み込みすると、メッセージの下にある「このデバイスに保存」を選んでいないかぎり、メッセージと下書きは消えます。",
