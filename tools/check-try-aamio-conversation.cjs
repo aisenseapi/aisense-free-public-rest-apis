@@ -1042,7 +1042,7 @@ const scenarios = {
     assert.equal(await chosen(), 'he');
     await a.reload();
     await a.waitForFunction(() => window.__tryAamioLoaded && document.getElementById('try-status').hidden);
-    assert.equal(await a.innerText('#start-title'), lists.he['Connect two devices']);
+    assert.equal(await a.innerText('#start-title'), lists.he['Connect devices']);
     await speaks(a, 'nb');
     assert.equal(await chosen(), null);
     // The first of the visitor's languages that there is a list for. English without one, and when the list does not come.
@@ -1055,13 +1055,13 @@ const scenarios = {
       await context.close();
       return [name, title];
     };
-    assert.deepEqual(await opened(['fr-FR', 'pt-PT', 'en']), ['pt', (await wordsIn('pt'))['Connect two devices']]);
-    assert.deepEqual(await opened(['fr-FR', 'nl']), ['en', 'Connect two devices']);
-    assert.deepEqual(await opened(['en-GB', 'nb']), ['en', 'Connect two devices']);
+    assert.deepEqual(await opened(['fr-FR', 'pt-PT', 'en']), ['pt', (await wordsIn('pt'))['Connect devices']]);
+    assert.deepEqual(await opened(['fr-FR', 'nl']), ['en', 'Connect devices']);
+    assert.deepEqual(await opened(['en-GB', 'nb']), ['en', 'Connect devices']);
     // Other names for the same languages. The Chinese list has simplified characters, so who reads the others gets English.
-    assert.deepEqual(await opened(['nn-NO']), ['nb', lists.nb['Connect two devices']]);
-    assert.deepEqual(await opened(['zh-CN']), ['zh', (await wordsIn('zh'))['Connect two devices']]);
-    assert.deepEqual(await opened(['zh-Hant-TW', 'zh-HK']), ['en', 'Connect two devices']);
+    assert.deepEqual(await opened(['nn-NO']), ['nb', lists.nb['Connect devices']]);
+    assert.deepEqual(await opened(['zh-CN']), ['zh', (await wordsIn('zh'))['Connect devices']]);
+    assert.deepEqual(await opened(['zh-Hant-TW', 'zh-HK']), ['en', 'Connect devices']);
     // The last choice counts, also when the list of the one before it takes longer. A list that never comes changes nothing.
     aamio.rules.list = async (name) => {
       if (name === 'ja') await pause(700);
@@ -1075,7 +1075,7 @@ const scenarios = {
     assert.equal(await b.innerText('#talk-send'), (await wordsIn('es')).Send);
     assert.equal(await b.evaluate(() => localStorage.getItem('try-aamio-language')), 'es');
     aamio.rules.list = () => null;
-    assert.deepEqual(await opened(['de-DE']), ['en', 'Connect two devices']);
+    assert.deepEqual(await opened(['de-DE']), ['en', 'Connect devices']);
     return [a, b, flow];
   },
 
