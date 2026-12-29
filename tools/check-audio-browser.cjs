@@ -160,9 +160,21 @@ test('auto-stop sees one Morse dot, on/off bits and a DTMF pair in each band at 
 function browser(direction, fetcher, options = {}) {
   const html = fs.readFileSync(path.join(base, `free-public-api-audio-${direction}-api-endpoint.html`), 'utf8');
   const elements = {};
-  for (const match of html.matchAll(/\bid="([^"]+)"/g)) {
-    elements[match[1]] = { value: '', textContent: '', dataset: {}, hidden: true, disabled: false, files: [], listeners: {},
-      pause() {}, load() {}, removeAttribute() {}, addEventListener(name, fn) { this.listeners[name] = fn; } };
+  for (const match of html.matchAll(/\bid="([^"]+)"[^>]*>([^<]*)/g)) {
+    elements[match[1]] = { value: '', textContent: match[2], dataset: {}, hidden: true, disabled: false, files: [], listeners: {},
+      pause() {}, load() {}, play() {}, click() {}, removeAttribute() {}, addEventListener(name, fn) { this.listeners[name] = fn; } };
+  }
+  // The player as a browser drives it: play and pause say so, and options.refusePlay is a browser that wants a press first.
+  const player = elements['audio-player'];
+  const plays = [];
+  if (player) {
+    player.play = async () => {
+      if (options.refusePlay && options.refusePlay()) throw Object.assign(new Error('refused'), { name: 'NotAllowedError' });
+      player.ended = false;
+      plays.push(player.src);
+      player.listeners.play();
+    };
+    player.pause = () => player.listeners.pause();
   }
   const idle = [...html.matchAll(/<[^>]*\bid="([^"]+)"[^>]*data-idle-control[^>]*>/g)].map(m => elements[m[1]]);
   const lab = { dataset: { audioTool: direction }, querySelectorAll: () => idle };
@@ -196,6 +208,7 @@ function browser(direction, fetcher, options = {}) {
     connect() {}
     disconnect() {}
   }
+  const clock = { now: 1e12 };
   const window = { AudioContext: Context, AudioWorkletNode: Worklet, isSecureContext: options.secure !== false,
     addEventListener(name, fn) { (listeners[name] ||= []).push(fn); } };
   vm.runInNewContext(source, {
@@ -203,13 +216,13 @@ function browser(direction, fetcher, options = {}) {
     navigator: { mediaDevices: { getUserMedia: async settings => { micCalls++; assert.equal(settings.audio.echoCancellation, false); return options.permission ? options.permission() : stream; } } },
     fetch: async (url, settings) => { calls.push({ url, settings }); if (!fetcher) throw new Error('Unexpected network'); return fetcher(url, settings); },
     URL: { createObjectURL: () => 'blob:test-' + (++serial), revokeObjectURL: url => revoked.push(url) },
-    TextEncoder, Uint8Array, Int16Array, ArrayBuffer, DataView, Blob, AbortController, atob, btoa,
+    TextEncoder, Uint8Array, Int16Array, ArrayBuffer, DataView, Blob, AbortController, atob, btoa, Date: { now: () => clock.now },
     setTimeout(fn, delay) { const id = ++serial; timers.set(id, { fn, delay }); return id; }, clearTimeout(id) { timers.delete(id); },
     console
   });
-  return { elements, calls, contexts, nodes, revoked, timers, stream,
+  return { elements, calls, contexts, nodes, revoked, timers, stream, player, plays, clock,
     get stopped() { return stopped; }, get micCalls() { return micCalls; },
-    fire(id, name = 'click') { return elements[id].listeners[name]({ preventDefault() {} }); },
+    fire(id, name = 'click', event = { preventDefault() {} }) { return elements[id].listeners[name](event); },
     key(key) { return elements['audio-keypad'].listeners.click({ target: { dataset: { key } } }); },
     async event(name, arg = {}) { for (const listener of listeners[name] || []) await listener(arg); },
     emit(samples) { nodes[0].port.onmessage({ data: { pcm: samples, level: .25 } }); }
@@ -265,22 +278,84 @@ test('a badge that says Hearing tones when listening is cancelled says Tones end
   assert.equal(page.calls.length, 0, 'cancel sends nothing');
 });
 
-test('sender requires action, counts bytes, uses JSON and never auto-plays', async () => {
+test('sender does nothing before a press, counts bytes and uses JSON', async () => {
   const page = browser('encode', wav);
   assert.equal(page.calls.length, 0);
-  let plays = 0;
-  page.elements['audio-player'].play = () => plays++;
+  assert.equal(page.plays.length, 0);
   await page.fire('audio-encode-form', 'submit');
   assert.equal(page.calls[0].url, 'https://aisenseapi.com/services/v1/audio_encode');
   assert.deepEqual(JSON.parse(page.calls[0].settings.body), { data: 'Hello', input_encoding: 'utf8', mode: 'audible' });
   assert.equal(page.elements['audio-output'].hidden, false);
-  assert.equal(plays, 0);
   page.elements['audio-data'].value = '\u00e6'.repeat(65);
+  page.fire('audio-data', 'input');
   await page.fire('audio-encode-form', 'submit');
   assert.equal(page.calls.length, 1);
+  assert.equal(page.plays.length, 1);
   assert.match(page.elements['audio-status'].textContent, /128 bytes/);
   await page.event('pagehide');
   assert.equal(page.revoked.length, 1);
+});
+
+test('one press makes the sound and plays it, and the same button stops it and plays it again', async () => {
+  const page = browser('encode', wav);
+  const { 'audio-play': button, 'audio-status': status } = page.elements;
+  const press = after => { page.clock.now += after; return page.fire('audio-encode-form', 'submit'); };
+  await press(0);
+  assert.deepEqual(page.plays, [page.player.src]);
+  assert.equal(button.textContent, 'Stop');
+  await press(200);
+  assert.equal(button.textContent, 'Stop', 'the second click of a double click stops nothing');
+  await press(400);
+  assert.equal(button.textContent, 'Play again');
+  await press(200);
+  assert.equal(button.textContent, 'Play again', 'and does not start again what the first one stopped');
+  assert.match(status.textContent, /^Stopped/);
+  page.player.currentTime = 3;
+  await press(400);
+  assert.equal(page.player.currentTime, 0);
+  assert.equal(page.plays.length, 2);
+  page.player.ended = true;
+  page.fire('audio-player', 'pause');
+  page.fire('audio-player', 'ended');
+  assert.equal(button.textContent, 'Play again');
+  assert.match(status.textContent, /^Not received\?/);
+  assert.equal(page.calls.length, 1, 'an unchanged message is made once');
+  page.elements['audio-data'].value = 'Other';
+  page.fire('audio-data', 'input');
+  assert.equal(button.textContent, 'Play sound');
+  await press(600);
+  assert.equal(page.calls.length, 2);
+  assert.equal(page.plays.length, 3);
+});
+
+test('a sound the browser will not start is ready behind the same button', async () => {
+  let refuse = true;
+  const page = browser('encode', wav, { refusePlay: () => refuse });
+  await page.fire('audio-encode-form', 'submit');
+  assert.equal(page.elements['audio-output'].hidden, false);
+  assert.match(page.elements['audio-status'].textContent, /^The sound is ready\. Press Play sound/);
+  refuse = false;
+  await page.fire('audio-encode-form', 'submit');
+  assert.equal(page.plays.length, 1);
+  assert.equal(page.calls.length, 1);
+});
+
+test('Download WAV makes the sound when there is none, never plays it, and is a plain link after that', async () => {
+  const page = browser('encode', wav);
+  const link = page.elements['audio-download'];
+  const press = () => { let stopped = false; const done = page.fire('audio-download', 'click', { preventDefault() { stopped = true; } }); return Promise.resolve(done).then(() => stopped); };
+  let saved = 0;
+  link.click = () => saved++;
+  assert.equal(await press(), true);
+  assert.equal(saved, 1);
+  assert.match(link.href, /^blob:/);
+  assert.equal(await press(), false);
+  assert.equal(page.calls.length, 1);
+  assert.equal(page.plays.length, 0);
+  const broken = browser('encode', () => ({ ok: false, status: 503, json: async () => ({ error: 'Not now.' }) }));
+  broken.elements['audio-download'].click = () => assert.fail('nothing to save');
+  await broken.fire('audio-download');
+  assert.match(broken.elements['audio-status'].textContent, /Not now/);
 });
 
 test('new sender methods preserve the chosen band and restore the binary input after text-only methods', async () => {
@@ -306,7 +381,7 @@ test('new sender methods preserve the chosen band and restore the binary input a
   }
 });
 
-test('keypad accepts taps without auto-playing or submitting, preserves drafts and blocks invalid text', async () => {
+test('keypad accepts taps without playing or submitting, preserves drafts and blocks invalid text', async () => {
   const page = browser('encode', wav);
   const fields = page.elements;
   fields['audio-method'].value = 'dtmf';
@@ -315,6 +390,7 @@ test('keypad accepts taps without auto-playing or submitting, preserves drafts a
   for (const key of ['clear', '0', 'A', '*', 'delete', '#']) page.key(key);
   assert.equal(fields['audio-data'].value, '0A#');
   assert.equal(page.calls.length, 0);
+  assert.equal(page.plays.length, 0);
   await page.fire('audio-encode-form', 'submit');
   assert.equal(JSON.parse(page.calls[0].settings.body).data, '0A#');
   page.key('B');
@@ -398,7 +474,7 @@ test('editing the sender invalidates the previous sound instead of sending stale
   page.fire('audio-data', 'input');
   assert.equal(page.elements['audio-output'].hidden, true);
   assert.equal(page.revoked.length, 1);
-  assert.match(page.elements['audio-status'].textContent, /Create a new sound/);
+  assert.match(page.elements['audio-status'].textContent, /Press Play sound/);
 });
 
 test('cancel discards recording without calling decode', async () => {

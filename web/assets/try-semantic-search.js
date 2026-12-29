@@ -770,6 +770,16 @@
   queryInput.addEventListener('input', writeSearchRequest);
   limitSelect.addEventListener('change', writeSearchRequest);
 
+  /** Brings what comes after a press into sight, with the first element still on the screen (assets/aisense-theme.js). */
+  function show(first, last) { if (window.aisenseShow) { window.aisenseShow(first, status, last); } }
+
+  /** After a press that sent something, the status stands under its button. */
+  function follow(button, last) {
+    if (!controller.state().busy) { return; }
+    button.parentNode.parentNode.insertBefore(status, button.parentNode.nextSibling);
+    show(button, last);
+  }
+
   createButton.addEventListener('click', function () {
     showProblems(null);
     var rows = formRows();
@@ -781,6 +791,7 @@
     controller.create(rows, modelSelect.value).then(function (outcome) {
       if (Array.isArray(outcome)) { showProblems(outcome); }
     });
+    follow(createButton, searchHint);
   });
 
   function runSearch() {
@@ -798,8 +809,9 @@
     }
     searchHint.className = 'semantic-help semantic-search-hint';
     controller.search(queryInput.value, parseInt(limitSelect.value, 10)).then(function (outcome) {
-      if (Array.isArray(outcome)) { showProblems(outcome); }
+      if (Array.isArray(outcome)) { showProblems(outcome); } else if (controller.state().results) { show(resultFor, resultList); }
     });
+    follow(searchButton, resultList);
   }
   searchButton.addEventListener('click', runSearch);
   queryInput.addEventListener('keydown', function (event) {
@@ -822,6 +834,8 @@
       useExample(current);
       showProblems(null);
       render(controller.state());
+      root.insertBefore(status, root.firstChild);
+      window.scrollTo(0, 0);
     }
   });
 

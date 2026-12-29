@@ -633,6 +633,8 @@
 
   function send() {
     var request;
+    // The answer comes into sight, with the button still on the screen (assets/aisense-theme.js).
+    if (window.aisenseShow) { window.aisenseShow(sendButton, plain); }
     try {
       request = JSON.parse(jsonBox.value);
     } catch (error) {

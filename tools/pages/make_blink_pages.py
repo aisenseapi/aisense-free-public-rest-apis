@@ -27,7 +27,7 @@ B = chr(92)
 # (Admin, the same day: "den lille ruten er ingen fare", "så 80ms da?"). At 30 frames a second, 70 ms read 6 of 9 trials and 60 ms
 # none; at 60 frames a second (59.94 too) 60 ms read 9 of 9, so 60 ms is offered for such a camera (Admin: "ja okda ta 60ms").
 # Change this whenever assets/aisense-blink.css, aisense-blink.js or the receiver QR code change.
-LAB_VERSION = '20261111b'
+LAB_VERSION = '20261229a'
 
 SOS_BITS = '101010001110111011100010101'
 SOS_TIMING = [100, 100, 100, 100, 100, 300, 300, 100, 300, 100, 300, 300, 100, 100, 100, 100, 100]
@@ -274,13 +274,14 @@ PAGES = [
     '<button id="blink-cancel" type="button" class="button button-secondary" disabled>Cancel</button></div>'
     '<div class="blink-meter-row"><label for="blink-level">Brightness</label><meter id="blink-level" min="0" max="255" value="0">0</meter>'
     '<span class="blink-dot" data-on="false" aria-hidden="true"></span><span class="blink-timer">0.0 s</span></div>'
+    '<p class="blink-status" aria-live="polite" hidden></p>'
+    '<div class="blink-output" hidden><h3>The message</h3><p class="blink-result-text"></p><p class="blink-result-meta"></p>'
+    '<details><summary>The answer</summary><pre><code class="blink-json"></code></pre></details></div>'
     '<p class="blink-help">While it films, the timer also shows how many frames a second this camera gives. The 60 ms unit on the sender needs '
     'about 60; the slower units read at 30.</p>'
     '<p class="blink-help">The camera starts only when you choose Start camera, and the picture stays in your browser. Only the brightness of the '
     'marked frame, one number a frame with its time, goes to AI SENSE when the blinking stops or when you choose Stop and read. Cancel sends nothing.</p>'
-    '<p class="blink-status" aria-live="polite" hidden></p>'
-    '<div class="blink-output" hidden><h3>The message</h3><p class="blink-result-text"></p><p class="blink-result-meta"></p>'
-    '<details><summary>The answer</summary><pre><code class="blink-json"></code></pre></details></div></div></section>',
+    '</div></section>',
             '<section id="signals"><h2>Signals it reads</h2><p>Send one of these in a JSON body, at most 200,000 values:</p><ul>'
             '<li><code>bits</code>, a string of <code>0</code> and <code>1</code>, one character per unit, as the encode endpoint answers it. '
             'In the path it is <code>/blink_decode/{bits}</code>, or <code>/blink_decode/{bits}/{unit_ms}</code> to name the length of a character '

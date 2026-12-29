@@ -211,6 +211,7 @@ DECIDE_SCRIPT = r'''
 
   run.addEventListener('click', function () {
     var parsed;
+    if (window.aisenseShow) { window.aisenseShow(run, status, result); }
 
     try {
       parsed = JSON.parse(body.value);
@@ -363,6 +364,7 @@ MOCK_SCRIPT = r'''
     status.textContent = 'Calling /mock_response/' + path.value;
     out.textContent = '';
     result.hidden = true;
+    if (window.aisenseShow) { window.aisenseShow(run, status, result); }
     fetch('https://aisenseapi.com/services/v1/mock_response/' + path.value).then(function (response) {
       return response.text().then(function (text) {
         var parts = ['HTTP ' + response.status, Math.round(performance.now() - started) + ' ms'];

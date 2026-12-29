@@ -1,4 +1,4 @@
-/* Audio Data Try pages. Microphone access starts only after an explicit click. */
+/* Audio Data Try pages. A sound plays and microphone access starts only after an explicit click. */
 (function () {
   'use strict';
   const API = 'https://aisenseapi.com/services/v1/';
@@ -90,6 +90,8 @@
     status.textContent = message;
     status.dataset.error = error ? 'true' : 'false';
   }
+  // Brings what comes after a press into sight, with the first element still on the screen (assets/aisense-theme.js).
+  function show(...parts) { if (window.aisenseShow) window.aisenseShow(...parts); }
   function revokeUrls() { for (const url of urls) URL.revokeObjectURL(url); urls.clear(); }
   function blobUrl(blob) { const url = URL.createObjectURL(blob); urls.add(url); return url; }
   function setBusy(value) {
@@ -144,6 +146,8 @@
     const data = byId('audio-data');
     const count = byId('audio-byte-count');
     const player = byId('audio-player');
+    const play = byId('audio-play');
+    const download = byId('audio-download');
     const keypad = byId('audio-keypad');
     // Preserve the draft when switching to and from a keypad-only message.
     let alternateDraft = method.value === 'dtmf' ? data.defaultValue : '12#';
@@ -167,12 +171,21 @@
         count.dataset.invalid = length < 1 || length > MAX_BYTES ? 'true' : 'false';
       } catch (_) { count.textContent = 'Invalid Base64'; count.dataset.invalid = 'true'; }
     }
+    // The button plays the sound, stops it while it plays, and plays it again. A sound that is there is one the form
+    // still describes: any change takes it away.
+    let heard = false;
+    let changed = 0;
+    function playing(value) {
+      heard = value || heard && !output.hidden;
+      lab.dataset.playing = String(value);
+      play.textContent = value ? 'Stop' : heard ? 'Play again' : 'Play sound';
+    }
     function inputChanged() {
       updateCount();
       if (output.hidden) return;
-      player.pause(); player.removeAttribute('src'); player.load();
-      lab.dataset.playing = 'false'; output.hidden = true; revokeUrls();
-      say('The input changed. Create a new sound before sending it.');
+      output.hidden = true; playing(false); changed = 0;
+      player.pause(); player.removeAttribute('src'); player.load(); revokeUrls();
+      say('The input changed. Press Play sound to hear it.');
     }
     data.addEventListener('input', inputChanged);
     keypad.addEventListener('click', event => {
@@ -194,11 +207,20 @@
     });
     mode.addEventListener('change', () => { updateModeNote(); inputChanged(); });
     updateCount();
-    player.addEventListener('play', () => { lab.dataset.playing = 'true'; });
-    for (const event of ['pause', 'ended', 'error']) player.addEventListener(event, () => { lab.dataset.playing = 'false'; });
-    form.addEventListener('submit', async event => {
-      event.preventDefault();
-      if (busy) return;
+    player.addEventListener('play', () => { changed = Date.now(); playing(true); say('Playing your message.'); });
+    for (const event of ['pause', 'ended', 'error']) player.addEventListener(event, () => {
+      if (lab.dataset.playing !== 'true') return;
+      changed = Date.now();
+      playing(false);
+      say(player.ended ? 'Not received? Start listening on the other device first, then press Play again.' : 'Stopped. Press Play again to start over.');
+    });
+    async function start() {
+      try { player.currentTime = 0; await player.play(); }
+      catch (error) { if (error.name === 'NotAllowedError') say('The sound is ready. Press ' + play.textContent + ' to hear it.'); }
+    }
+    // The WAV of what the form says. False when there is none, and the status then says why.
+    async function make() {
+      show(play, status, output);
       try {
         const length = inputBytes(data.value, encoding.value).length;
         if (!length || length > MAX_BYTES) throw new Error('Enter 1 to 128 bytes. Accented letters and emoji can use more than one byte.');
@@ -208,22 +230,40 @@
         if (method.value === 'dtmf' && /[^0-9A-D*#]/.test(data.value)) {
           throw new Error('Use only 0-9, uppercase A-D, * and # without spaces. Try 12#.');
         }
-        setBusy(true); player.pause(); output.hidden = true; revokeUrls();
+        setBusy(true);
         say('Turning ' + length + ' bytes into sound...');
         const body = { data: data.value, input_encoding: encoding.value, mode: mode.value };
         if (method.value !== 'fsk') body.method = method.value;
         const blob = await request('audio_encode', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'audio/wav' }, body: JSON.stringify(body) }, 'wav');
-        if (disposed) return;
-        const url = blobUrl(blob);
-        player.src = url;
-        byId('audio-download').href = url;
+        if (disposed) return false;
+        player.src = download.href = blobUrl(blob);
         const selected = METHODS[method.value];
         byId('audio-result-meta').textContent = selected.label + ' · ' + selected[mode.value] +
           (selected.textOnly ? ' · No checksum.' : ' · ' + length + ' bytes encoded.');
         output.hidden = false;
-        say('Sound ready. Choose ' + METHODS[method.value].label + ' on the receiver and start listening before you press Play.');
-      } catch (error) { if (!disposed) say(errorText(error), true); }
+        return true;
+      } catch (error) { if (!disposed) say(errorText(error), true); return false; }
       finally { if (!disposed) setBusy(false); }
+    }
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      // The button has just turned to Stop or back. A press this soon, as in a double click, was for what it said before.
+      if (busy || Date.now() - changed < 500) return;
+      if (lab.dataset.playing === 'true') { player.pause(); return; }
+      if (output.hidden) {
+        // In the visitor's own press, so that Safari lets the sound play when it comes.
+        player.load();
+        if (!await make()) return;
+      }
+      await start();
+    });
+    // Without a sound the link makes one first, and is then an ordinary link to the file.
+    download.addEventListener('click', async event => {
+      if (!output.hidden) return;
+      event.preventDefault();
+      if (busy || !await make()) return;
+      say('Your WAV is ready.');
+      download.click();
     });
   } else {
     const start = byId('audio-listen');
@@ -303,6 +343,7 @@
         byId('audio-bytes-download').href = blobUrl(new Blob([bytes], { type: 'application/octet-stream' }));
         output.hidden = false;
         say(selected.textOnly ? 'Transcription ready. Noise can change the result.' : 'Message received. The data below came from the sound.');
+        show(status, output);
       } catch (error) { if (!disposed && epoch === cancelEpoch) say(errorText(error), true); }
       finally { if (!disposed && epoch === cancelEpoch) setBusy(false); }
     }
@@ -344,6 +385,7 @@
       recorder = capture;
       setBusy(true); cancel.disabled = false; output.hidden = true; progress.value = 0; elapsed.textContent = '0.0 / 40 s'; showTones('none');
       say('Allow microphone access. The recording starts when the browser is ready.');
+      show(start, status);
       try {
         // Resume from the button gesture before the permission prompt (needed on mobile).
         try { capture.context = new AudioContextClass({ sampleRate: 48000 }); }
@@ -389,6 +431,7 @@
         stop.disabled = false;
         lab.dataset.playing = 'true';
         say(capture.autoStop ? 'Listening. Play the sound on the other device now. Decoding starts after the tones end, or choose Stop and decode.' : 'Listening. Play the sound on the other device now. When it ends, press Stop and decode.');
+        show(start, status);
       } catch (error) {
         await closeCapture(capture);
         if (disposed || epoch !== cancelEpoch) return;
@@ -416,6 +459,7 @@
   window.addEventListener('pageshow', event => {
     if (event.persisted) {
       disposed = false; busy = false; setBusy(false); output.hidden = true; lab.dataset.playing = 'false';
+      if (byId('audio-play')) byId('audio-play').textContent = 'Play sound';
       updateModeNote();
       for (const id of ['audio-stop', 'audio-cancel']) if (byId(id)) byId(id).disabled = true;
       if (byId('audio-level')) byId('audio-level').value = 0;

@@ -57,8 +57,8 @@ async function run(mode, method) {
       await page.locator('#audio-data').fill(text);
     }
     await page.locator('#audio-mode').selectOption(mode);
-    await page.getByRole('button', { name: 'Create sound', exact: true }).click();
-    await page.locator('#audio-output').waitFor({ state: 'visible' });
+    await page.getByRole('button', { name: 'Play sound', exact: true }).click();
+    await page.getByRole('button', { name: 'Stop', exact: true }).waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
     const pending = page.waitForEvent('download');
     await page.getByRole('link', { name: 'Download WAV', exact: true }).click();
@@ -122,7 +122,7 @@ async function files() {
       if (binary) await page.locator('#audio-input-encoding').selectOption('base64');
       await page.locator('#audio-data').fill(text);
       const sent = page.waitForResponse(r => r.url().endsWith('/audio_encode'));
-      await page.getByRole('button', { name: 'Create sound' }).click();
+      await page.getByRole('link', { name: 'Download WAV' }).click();
       const encoded = await sent;
       assert.equal(encoded.status(), 200, method);
       const buffer = await encoded.body();

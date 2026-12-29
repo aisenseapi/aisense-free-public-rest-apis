@@ -20,8 +20,8 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://aisense.no/assets/aisense-share.jpg?v=20261219">
 
-<link rel="stylesheet" href="/assets/aisense.css?v=20261224notes">
-<script src="/assets/aisense-theme.js?v=20261224notes"></script>
+<link rel="stylesheet" href="/assets/aisense.css?v=20261229show">
+<script src="/assets/aisense-theme.js?v=20261229show"></script>
 <link rel="stylesheet" href="/assets/aisense-tools.css?v=20261010a">
 
 <script type="application/ld+json">
@@ -341,7 +341,7 @@
   </div>
 </footer>
 
-<script src="/assets/aisense-tools.js"></script>
+<script src="/assets/aisense-tools.js?v=20261229a"></script>
 <script>
 (function () {
   var T = window.AisenseTools;
@@ -426,11 +426,13 @@
         [['Matched', out.matched.length], ['Only left', out.only_left.length], ['Only right', out.only_right.length], ['Ambiguous', out.ambiguous.length]].forEach(function (c) {
           counts.appendChild(T.make('span', '', c[0] + ': ' + c[1]));
         });
-        report.appendChild(counts);
+        result.insertBefore(counts, result.firstChild);
         list('Matched', out.matched, function (m) { return ['left row ' + m.left_index, 'right row ' + m.right_index, key(a.rows[m.left_index], 'left')]; });
         list('Only in the left table', out.only_left, function (i) { return ['left row ' + i, key(a.rows[i], 'left')]; });
         list('Only in the right table', out.only_right, function (i) { return ['right row ' + i, key(b.rows[i], 'right')]; });
         list('Ambiguous', out.ambiguous, function (g) { return ['left rows ' + g.left_indices.join(', '), 'right rows ' + g.right_indices.join(', '), key(a.rows[g.left_indices[0]], 'left')]; });
+        // The lists people read come before the JSON they were read from.
+        report.appendChild(result.querySelector('.tool-preview'));
       });
     }).catch(function (error) { T.showError(result, error); });
   });

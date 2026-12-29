@@ -396,7 +396,7 @@ def page(slug, title, description, h1, lede, badges, operation, tool_html, body_
 
 %(footer)s
 
-<script src="/assets/aisense-tools.js"></script>
+<script src="/assets/aisense-tools.js?v=20261229a"></script>
 <script>
 %(script)s
 </script>

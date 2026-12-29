@@ -88,6 +88,7 @@ single row here. Each one is listed in `sitemap.xml`.
 | `privacy.html` | `/privacy` - **needs legal review, see below** |
 | `terms.html` | `/terms` - **needs legal review, see below** |
 | `assets/aisense.css` | shared stylesheet |
+| `assets/aisense-theme.js` | on every page: the moon button, the menus, and `aisenseShow`, which brings what a button gave into sight |
 | `assets/aisense-tools.css` | stylesheet for the browser tools, on top of `aisense.css` |
 | `assets/aisense-tools.js` | shared script for the browser tools |
 | `assets/aisense-try.css` | stylesheet for the Try box of the endpoint pages, on top of `aisense.css` |
@@ -292,6 +293,17 @@ on the arrow beside it. Phones, touch tablets and windows narrower than 1100px
 get the same links in the menu panel, one level at a time. The menus open
 without a script; `assets/aisense-theme.js` closes one when a link in it goes
 to a place on the same page, which `../tools/check-site-menu.cjs` checks.
+
+What a button gives must appear where the visitor is, without a scroll. A page
+that shows an answer calls `window.aisenseShow(button, answer)` from
+`assets/aisense-theme.js` at the press: the page follows the answer while it
+fills, keeps the button on the screen and leaves a visitor who has moved on
+alone. The Try boxes and the browser tools do it for their pages, and a sound
+plays at the press that made it, with Stop on the same button.
+`node ../tools/check-answer-in-view.cjs` presses the button of every such page
+in a phone and a laptop window, with the API played by the check, and fails
+when an answer stays off the screen. It finds the Try boxes and the tools by
+itself. Add a page with a script of its own to its `pages` list.
 
 `../test.sh` exercises production endpoints and can create temporary state.
 Run it only when those live calls are in scope. Offline checks include
