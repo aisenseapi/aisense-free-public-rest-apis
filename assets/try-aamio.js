@@ -2288,7 +2288,7 @@ function playerStep(step) {
   $("earshot-player-tools").open = step !== "talking";
 }
 
-const watchingText = (state) => state.seen ? "" : `The card has played. Waiting for the other device until ${clockTime(state.expires)}...`;
+const watchingText = (state) => state.seen ? "" : `The card has played. Waiting for one or more other devices until ${clockTime(state.expires)}...`;
 
 function showWatching(state) {
   const text = watchingText(state);
@@ -2371,7 +2371,7 @@ function awaitListener(at = "play") {
   peer = null;
   showPeer();
   talk.say("");
-  talk.listening(t("Waiting for the other device..."), mine.inbox.expireAt);
+  talk.listening(t("Waiting for one or more other devices..."), mine.inbox.expireAt);
   placeTalk(at);
 }
 
@@ -2447,7 +2447,7 @@ $("earshot-device-play").addEventListener("click", exclusive(async () => {
   setWaiting(out, "Playing the signed contact...");
   awaitListener();
   await playSound(sound);
-  setText(out, "CZ01 played. Compare keys on both devices. The contact expires at " + clockTime(expires) + ".", "is-ok");
+  setText(out, "CZ01 played. Compare the key on each device. The contact expires at " + clockTime(expires) + ".", "is-ok");
 }, (error) => setText($("earshot-play-out"), "Stopped. " + describe(error), "is-bad")));
 
 $("earshot-play").addEventListener("click", exclusive(async () => {
@@ -2506,7 +2506,7 @@ $("earshot-again").addEventListener("click", exclusive(async () => {
   setWaiting($("earshot-play-out"), "Playing the card again...");
   await playSound(state.sound);
   if (!canReplay(state)) return;
-  if (!state.seen) talk.listening(t("Waiting for the other device..."), mine.inbox.expireAt);
+  if (!state.seen) talk.listening(t("Waiting for one or more other devices..."), mine.inbox.expireAt);
   if (state.watching) showWatching(state);
   else watchScope(state);
 }, (error) => setText($("earshot-play-out"), "Stopped. " + describe(error), "is-bad")));
@@ -3622,11 +3622,11 @@ for (const button of bandButtons) {
     setWaiting(startOut, t("Turning the card into sound in the {band} band...", { band: [BANDS[band]] }));
     const sound = await cardSound(btoa(String.fromCharCode(...card.packet)), band, "base64");
     if (card !== shownCard || !cardTick() || $("start-card").hidden || pendingLink) return;
-    setWaiting(startOut, t("Playing the card. The other device listens under Connect by sound..."));
+    setWaiting(startOut, t("Playing the card. Other devices listen under Connect by sound..."));
     await playSound(sound);
     if (card !== shownCard || !cardTick() || $("start-card").hidden || pendingLink) return;
     setText(startOut, band === "audible" ? t("The card has played.")
-      : t("The card has played in the {band} band. If the other device did not hear it, choose Audible.", { band: [BANDS[band]] }), "is-ok");
+      : t("The card has played in the {band} band. If a device did not hear it, choose Audible.", { band: [BANDS[band]] }), "is-ok");
   }, startFailed));
 }
 function checkExpiry() {
