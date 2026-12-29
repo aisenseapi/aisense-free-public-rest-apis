@@ -71,7 +71,8 @@ function world() {
   const inboxes = new Map();
   // Addresses where aamio.at still knows of an inbox: one that is open, or one a test took from the map, which has just
   // expired and refuses with 410. A while later nothing is left there, and at once when the owner closes it. A message to
-  // such an address opens a new inbox that nobody reads, and is answered like any other. Only the gate tells.
+  // such an address opens a new inbox that nobody reads, and is answered like any other, unless it asks for an open one.
+  // The gate does not know an inbox that a message opened before its owner has read it.
   const kept = new Set();
   const storage = new Map();
   const uploads = [];
@@ -133,7 +134,7 @@ function world() {
         const allow = headers['x-allow']?.split(',') || [];
         const life = rules.life || Number(headers['x-ttl']);
         const end = now() + life;
-        inboxes.set(w, { allow, messages: [], ttl: life, end });
+        inboxes.set(w, { allow, messages: [], ttl: life, end, open: true });
         kept.add(w);
         log.push('open');
         await pause(rules.slow);
@@ -144,17 +145,19 @@ function world() {
         kept.delete(w);
         return json({ deleted: true });
       }
-      if (!kept.has(w)) {
-        if (action === 'gate') return json({ error: 'No thread' }, 404);
-        if (req.method() === 'POST') {
-          inboxes.set(w, { allow: [], messages: [], ttl: 600 });
-          kept.add(w);
-        }
+      if (!kept.has(w) || inboxes.get(w)?.open === false) {
+        if (action === 'gate') return json({ error: 'No thread', w }, 404);
+        if (headers['x-expect']) return json({ error: 'No open inbox', w }, 412);
+      }
+      if (!kept.has(w) && req.method() === 'POST') {
+        inboxes.set(w, { allow: [], messages: [], ttl: 600, open: false });
+        kept.add(w);
       }
       const inbox = inboxes.get(w);
       if (!inbox) return json({ error: 'Thread has expired' }, 410);
       if (action === 'gate') return json({});
       if (action === 'after') {
+        inbox.open = true;
         for (const end = Date.now() + 1200; Date.now() < end && inboxes.has(w) && inbox.messages.length <= Number(after);) await pause(30);
         return json({ exists: true, messages: inbox.messages.slice(Number(after)), next: inbox.messages.length });
       }
@@ -204,7 +207,7 @@ function world() {
     if (url.pathname.includes('/audio_decode/')) return json({ error: 'No intact data packet found.' }, 422);
     return route.abort();
   }
-  return { route, inboxes, posts, log, rules, put, storage, uploads, qr, lists, sweep: (w) => kept.delete(w), get card() { return card; } };
+  return { route, inboxes, posts, log, rules, put, storage, uploads, qr, lists, sweep: (w) => kept.delete(w), reopen(w, inbox) { inboxes.set(w, inbox); kept.add(w); }, get card() { return card; } };
 }
 
 const SCREENS = { computer: [1280, 800], phone: [390, 660], small: [320, 568], side: [667, 331], long: [776, 356], tall: [1110, 1267] };
@@ -400,6 +403,18 @@ async function refused(page, aamio, words, keyboard) {
   assert.equal(await page.locator('#talk-log .is-mine').count(), lines, 'no line looks sent');
   assert.equal(sent(), before, 'nothing is sent');
   await (keyboard ? aboveKeyboard(page, ['#talk-text', '#talk-out'], `closed, ${JSON.stringify(keyboard)}`) : inView(page, ['#talk-text', '#talk-out']));
+}
+
+// The inbox at w is open when this page looks for it, and has run out or been closed when the next message gets there.
+async function closing(page, aamio, w) {
+  const inbox = aamio.inboxes.get(w);
+  let next = 'open';
+  await page.route('https://aamio.at/' + w, (route) => {
+    if (route.request().method() === 'POST' && next !== 'open') aamio.inboxes.delete(w);
+    if (route.request().method() === 'POST' && next === 'closed') aamio.sweep(w);
+    return route.fallback();
+  });
+  return { w, inbox, closes: (how) => { next = how; aamio.reopen(w, inbox); } };
 }
 
 const played = async (page) => {
@@ -3791,6 +3806,7 @@ const scenarios = {
     await a.setViewportSize({ width: 320, height: 568 });
     await a.fill('#talk-text', 'Half a line');
     const places = () => a.evaluate(() => ['#talk .try-talk-box', '#talk-log > :last-child', '#talk-write'].map((id) => Math.round(document.querySelector(id).getBoundingClientRect().top)));
+    await pause(700); // the log comes to rest after the screen got narrower
     const before = await places();
     way.instead = breaks;
     await saysAway(a);
@@ -3938,6 +3954,50 @@ const scenarios = {
     return [a, b, late];
   },
 
+  // Their inbox was open when the page looked, and closes while the message is on its way. It is stored nowhere, and the page
+  // says the same as when the inbox had closed before.
+  async closesOnTheWay(browser) {
+    const aamio = world();
+    const { a, link } = await cardShown(browser, aamio, 'computer');
+    const b = await device(browser, aamio, 'phone', new URL(link).hash);
+    await b.click('#start-write');
+    await says(b, 'First');
+    await reads(a, 'First');
+    await says(a, 'Hello');
+    await reads(b, 'Hello');
+    const { w, inbox, closes } = await closing(b, aamio, await a.textContent('#recv-w'));
+    for (const how of ['ran out', 'closed']) {
+      closes(how);
+      await refused(b, aamio, 'Second');
+      closes(how);
+      await b.locator('.is-theirs .try-react').last().click();
+      await b.locator('#talk-emojis button', { hasText: '👍' }).click();
+      await b.waitForSelector('#talk-out.is-bad:has-text("Could not send your reaction. Their inbox is closed, so nothing was sent.")');
+      closes(how);
+      await attach(b, { name: 'late.txt', mimeType: 'text/plain', buffer: Buffer.from('Too late') });
+      const before = await b.locator('#talk-log .is-mine:has-text("Could not offer the file.")').count();
+      await b.click('#talk-send');
+      await b.waitForFunction((count) => [...document.querySelectorAll('#talk-log .is-mine')].filter((line) => line.textContent.includes('Could not offer the file.')).length > count, before);
+      await b.waitForFunction(() => !document.querySelector('#talk-send').disabled);
+      assert.deepEqual([await b.isVisible('#talk-file-draft'), await b.inputValue('#talk-text')], [true, 'Second'], how);
+      await b.click('#talk-file-draft button');
+    }
+    assert.equal(inbox.messages.length, 1, 'only the first message was stored');
+    assert.ok(!aamio.inboxes.has(w), 'no message opened the address again');
+    // A workflow that stops at the moment of the answer.
+    const second = world();
+    const { a: c, link: other } = await cardShown(browser, second, 'small');
+    const flow = await workflow(browser, second, other);
+    const asked = await flow.ask('Ship it?');
+    await buttonsShow(c);
+    await readQuestion();
+    (await closing(c, second, asked.w)).closes('closed');
+    await answerButtons(c).first().click();
+    await questionSays(c, 'This question is closed. Your answer was not confirmed.');
+    assert.ok(!second.inboxes.has(asked.w), 'the answer opened nothing');
+    return [a, b, c, flow.page];
+  },
+
   // A phone was asleep, so the message is read after the writer's inbox has run out, and the page has never seen it open.
   // The next message from there brings a new address, and the words that waited go to it.
   async expiredInbox(browser) {
@@ -3978,7 +4038,8 @@ const scenarios = {
   },
 
   // An agent can wait at an address for the first message to open its inbox. Nothing is held back from it, also when that
-  // inbox has run out. An address pasted too late looks the same from here, so the page says what it saw.
+  // inbox has run out. An address pasted too late looks the same from here, so the page says what it saw, until someone has
+  // read there.
   async unopenedInbox(browser) {
     const aamio = world();
     const opened = 'No inbox was open there, so this message opened one. If no one answers, ask for a new address.';
@@ -3991,6 +4052,9 @@ const scenarios = {
     await says(a, 'Here I am');
     assert.ok((await a.textContent('#talk-out')).endsWith(' in all. ' + opened));
     await says(a, 'More to say');
+    assert.ok((await a.textContent('#talk-out')).endsWith(' in all. ' + opened));
+    aamio.inboxes.get(agent).open = true;
+    await says(a, 'So you are there');
     assert.match(await a.textContent('#talk-out'), /It asks for no work\.$/);
     aamio.inboxes.delete(agent);
     aamio.sweep(agent);

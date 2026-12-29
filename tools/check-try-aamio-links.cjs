@@ -45,7 +45,7 @@ const proofVectors = JSON.parse(fs.readFileSync(path.join(__dirname, 'aamio-card
     assert.equal(actual, expected, name);
     paths.add(name);
   }
-  for (const folderName of ['qrcode-jsqr-1.4.0', 'qrcode-qrcast-0.5.0', 'aamio-0.8.18', 'aamio-files-0.5.2', 'aamio-wasm-0.1.2']) {
+  for (const folderName of ['qrcode-jsqr-1.4.0', 'qrcode-qrcast-0.5.0', 'aamio-0.8.21', 'aamio-files-0.5.2', 'aamio-wasm-0.1.2']) {
     for (const file of fs.readdirSync(path.join(folder, folderName), { recursive: true, withFileTypes: true })) {
       if (!file.isFile()) continue;
       const name = path.relative(folder, path.join(file.parentPath, file.name)).split(path.sep).join('/');
@@ -98,7 +98,7 @@ const silence = (() => {
   wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(samples * 2, 40);
   return wav;
 })();
-const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type, accept, x-key, x-sig, x-read, x-ttl', 'access-control-allow-methods': 'GET, PUT, POST' };
+const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type, accept, x-key, x-sig, x-expect, x-read, x-ttl', 'access-control-allow-methods': 'GET, PUT, POST' };
 let findCalls = 0;
 async function earshotRoute(route, url) {
   const request = route.request();

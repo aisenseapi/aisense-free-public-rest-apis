@@ -28,7 +28,7 @@ async function mock(route) {
   }
   const method = req.method();
   const headers = { 'access-control-allow-origin': origin, 'access-control-allow-methods': 'GET, PUT, POST',
-    'access-control-allow-headers': 'accept, authorization, content-type, x-key, x-sig, x-read, x-ttl, x-allow' };
+    'access-control-allow-headers': 'accept, authorization, content-type, x-key, x-sig, x-expect, x-read, x-ttl, x-allow' };
   const json = value => route.fulfill({ headers, json: value });
   if (method === 'OPTIONS') return route.fulfill({ status: 204, headers });
   if (host === 'https://aamio.at') {
@@ -47,6 +47,8 @@ async function mock(route) {
     if (argument === 'gate') return json({});
     const box = boxes.get(w);
     if (method === 'POST') {
+      assert.equal(req.headers()['x-expect'], 'open', 'a message opens no inbox of its own');
+      if (!box) return route.fulfill({ status: 412, headers, json: { error: 'No open inbox', w } });
       const from = req.headers()['x-key'];
       const sig = req.headers()['x-sig'];
       const body = req.postData();
@@ -184,6 +186,11 @@ function fakeDirectory() {
     corrupt = false;
     refuses = true;
     await transfer('kept.bin', large, false, /Saved by your partner: kept\.bin.*The encrypted copy may stay in Storage for up to 24 hours\.$/);
+    // The partner has just gone, and for up to two minutes its presence still names the inbox it closed.
+    boxes.delete(presence.get(await key(take)));
+    await review('late.bin', large.subarray(0, 16384));
+    await send.click('#files-approve');
+    await send.locator('#files-send-out.is-bad').filter({ hasText: /^Your partner's inbox has closed\. Start again when your partner is online\.$/ }).waitFor();
     assert.deepEqual(errors, []);
     console.log('OK: two tabs, both approvals, decline, direct, encrypted Storage, read-back receipt, duplicate, conflict, truncated download and the deletion of the encrypted copy');
   } finally {

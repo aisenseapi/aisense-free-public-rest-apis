@@ -243,6 +243,7 @@ class Peer extends Aamio {
   async request(method, path, { body, headers }) {
     assert.equal(method, "POST");
     assert.equal(path, "/" + b.inbox().w);
+    assert.equal(headers["X-Expect"], "open", "the question opens no inbox of its own");
     const message = b.client.decode({ body, sha256: sha256hex(body), from: headers["X-Key"], sig: headers["X-Sig"] }, b.inbox().w);
     assert.ok(message.encrypted && message.verified && message.checked && !message.error);
     this.requestMessage = message;

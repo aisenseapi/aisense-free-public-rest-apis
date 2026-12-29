@@ -1,17 +1,16 @@
 Modules served for https://aisense.no/try-aamio
 
-Upstream code except for the QRcast browser adapter. aamio 0.8.18, aamio-files 0.5.2 and
-aamio-wasm 0.1.2 on 25 December 2026, QRcast and jsQR on 21 December 2026, tweetnacl on
-18 September 2026. The versions marked (previous page) stay for tabs opened before the change:
-aamio 0.8.15 from 18 December, aamio-files 0.5.0 from 21 December and aamio-wasm 0.1.1 from
-18 September 2026. Nothing on the page loads code from any other host.
+Upstream code except for the QRcast browser adapter. aamio 0.8.21 on 29 December 2026,
+aamio-files 0.5.2 and aamio-wasm 0.1.2 on 25 December 2026, QRcast and jsQR on 21 December 2026,
+tweetnacl on 18 September 2026. The version marked (previous page) stays for tabs opened before
+the change: aamio 0.8.18 from 25 December. Nothing on the page loads code from any other host.
 
-aamio 0.8.18, MIT, Copyright (c) 2026 AI SENSE AS
-  source   https://registry.npmjs.org/aamio/-/aamio-0.8.18.tgz
-           npm shasum e1a3a52e3bb6d3eb17ea526535b551aa127ccd86, tag v0.8.18
-  aamio-0.8.18/aamio.js                     package/src/aamio.js
-    sha256 05dcc58ab8b84499848f4da2a3674cfa9f6bc1fad78c1d98c94350913795d31b
-  aamio-0.8.18/LICENSE                      package/LICENSE
+aamio 0.8.21, MIT, Copyright (c) 2026 AI SENSE AS
+  source   https://registry.npmjs.org/aamio/-/aamio-0.8.21.tgz
+           npm shasum 72d610eb20224bb662b97d35d4549ef5c1fbdafc, tag v0.8.21
+  aamio-0.8.21/aamio.js                     package/src/aamio.js
+    sha256 6681fbcd70b83c9f59ed19b4288825daf5d385c14b2eedd49f9619fb977db4a6
+  aamio-0.8.21/LICENSE                      package/LICENSE
     sha256 d571e9f51e4fc3d113266434b5133f04eecfae165f27814b4213109ed773dea3
 
 aamio-wasm 0.1.2, MIT, Copyright (c) 2026 AI SENSE AS
@@ -45,37 +44,13 @@ aamio-files 0.5.2, MIT No Attribution, Copyright 2026 AI SENSE AS
   aamio-files-0.5.2/LICENSE                 package/LICENSE
     sha256 3e9ac03485f7bf95a943137ec0e630558b0191b1be3e2d5c5199fbcc21c9b6d5
 
-aamio 0.8.15, MIT, Copyright (c) 2026 AI SENSE AS (previous page)
-  source   https://registry.npmjs.org/aamio/-/aamio-0.8.15.tgz
-           npm shasum bd94298c4e97514e88bedad0257e99168d93f33d, tag v0.8.15
-  aamio-0.8.15/aamio.js                     package/src/aamio.js
-    sha256 1c3b3e82bfe847de3cced32418ee27513d5ea38d5dc595830716a1254f157315
-
-aamio-wasm 0.1.1, MIT, Copyright (c) 2026 AI SENSE AS (previous page)
-  source   https://registry.npmjs.org/aamio-wasm/-/aamio-wasm-0.1.1.tgz
-  aamio-wasm-0.1.1/index.js                 package/index.js
-    sha256 aeba09931481342080718b0f9399b9cfa1b1a5daea6fc95a5117230180d14f61
-  aamio-wasm-0.1.1/web/aamio_wasm.js        package/web/aamio_wasm.js
-    sha256 f433ca2393d9f0c583909042743ee426121d7c5ed838e52931fa379f5829e34e
-  aamio-wasm-0.1.1/web/aamio_wasm_bg.wasm   package/web/aamio_wasm_bg.wasm
-    sha256 894c2dd05a20e8fe2ff58e381f37143cc51920cc9136aadf66d7e479d3b75303
-
-aamio-files 0.5.0, MIT No Attribution, Copyright 2026 AI SENSE AS (previous page)
-  source   https://github.com/aisenseapi/aamio-js/tree/e6e2c8455a2494f634c31606f0916d9ef9b6eff6/addons/files
-           Browser APIs for formats 1 and 3. The import map resolves
-           tweetnacl to the local module listed below.
-  aamio-files-0.5.0/core.js                 addons/files/src/core.js
-    sha256 967fc31f86e277ea83cb493c0c5cbf635b9e46a699e8373cc0d6acdd4c1f2492
-  aamio-files-0.5.0/json.js                 addons/files/src/json.js
-    sha256 5a63f0df336905a771a29b902e30ea2f805146d48ca60e472588b671063c861b
-  aamio-files-0.5.0/accept-rules.js         addons/files/src/accept-rules.js
-    sha256 c08c00baec1817cfde7a0a1a79dd104fe5ae96601e57e3b797f1f27d55b72a25
-  aamio-files-0.5.0/storage.js              addons/files/src/storage.js
-    sha256 1d042471ba9442f4975a767708119fa8f0de4705b4e5cb84d90ea3114ac4225d
-  aamio-files-0.5.0/storage-http.js         addons/files/src/storage-http.js
-    sha256 593855544c60d6e39a63230584ca51fb4ad9f43e5a7fa0d1e0e511f9e17fd3de
-  aamio-files-0.5.0/LICENSE                 addons/files/LICENSE
-    sha256 3e9ac03485f7bf95a943137ec0e630558b0191b1be3e2d5c5199fbcc21c9b6d5
+aamio 0.8.18, MIT, Copyright (c) 2026 AI SENSE AS (previous page)
+  source   https://registry.npmjs.org/aamio/-/aamio-0.8.18.tgz
+           npm shasum e1a3a52e3bb6d3eb17ea526535b551aa127ccd86, tag v0.8.18
+  aamio-0.8.18/aamio.js                     package/src/aamio.js
+    sha256 05dcc58ab8b84499848f4da2a3674cfa9f6bc1fad78c1d98c94350913795d31b
+  aamio-0.8.18/LICENSE                      package/LICENSE
+    sha256 d571e9f51e4fc3d113266434b5133f04eecfae165f27814b4213109ed773dea3
 
 tweetnacl 1.0.3, public domain (Unlicense)
   source   https://cdn.jsdelivr.net/npm/tweetnacl@1.0.3/+esm

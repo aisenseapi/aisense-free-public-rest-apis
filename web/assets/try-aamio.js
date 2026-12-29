@@ -72,8 +72,12 @@ const kept = await unlock({ setText, setWaiting });
 // make their own keys.
 const tabKeys = kept.state ? Keys.fromSeedHex(kept.state.seed) : Keys.generate();
 
+const inboxClosed = () => failure("Their inbox is closed, so nothing was sent. Ask for a new contact card, or wait for their next message.", null,
+  { status: 410 });
+
 // aamio.at keeps nothing of an inbox that was closed, or that ran out some minutes ago. A message to its address opens a
-// new inbox there, which nobody reads, and is answered like any other. So this tab looks for the inbox before each message.
+// new inbox there, which nobody reads, and is answered like any other. So this tab looks for the inbox before each message,
+// and a message to one it found goes into an open inbox or nowhere, since it can close while the message is on its way.
 // An agent can also wait at an address for the first message to open its inbox. So a message is held back only when they are
 // known to have opened the inbox themselves.
 class TabClient extends Aamio {
@@ -88,8 +92,7 @@ class TabClient extends Aamio {
     } catch (error) {
       if (error.status === 404 && !this.theirs.has(w)) return false;
       if (error.status !== 404 && error.status !== 410) throw error;
-      throw failure("Their inbox is closed, so nothing was sent. Ask for a new contact card, or wait for their next message.", null,
-        { status: error.status });
+      throw inboxClosed();
     }
   }
 
@@ -104,9 +107,13 @@ class TabClient extends Aamio {
     // The board takes a post only with an open inbox behind it.
     if (body?.post) this.theirs.add(w);
     const found = await this.look(w);
-    const sent = await super.send(w, body, options);
-    if (!found) this.ours.add(w);
-    return { ...sent, found };
+    try {
+      const sent = await super.send(w, body, found ? { ...options, expect: "open" } : options);
+      if (!found) this.ours.add(w);
+      return { ...sent, found };
+    } catch (error) {
+      throw error.status === 410 || error.status === 412 ? inboxClosed() : error;
+    }
   }
 }
 const tabClient = new TabClient({ keys: tabKeys });
@@ -1824,7 +1831,11 @@ async function filesInbox(partner) {
 }
 
 async function sendFileFrame(frame) {
-  await filesClient.send(fileLink.target, aamioFiles.bodyOf(frame, fileLink.inbox.w), { encryptTo: fileLink.partner });
+  try {
+    await filesClient.send(fileLink.target, aamioFiles.bodyOf(frame, fileLink.inbox.w), { encryptTo: fileLink.partner, expect: "open" });
+  } catch (error) {
+    throw error.status === 410 || error.status === 412 ? new FileStop("Your partner's inbox has closed. Start again when your partner is online.") : error;
+  }
 }
 
 // What is in the inbox when a take starts came before it: an offer there is passed over, as the program passes it
@@ -3067,7 +3078,8 @@ async function askModel(signal) {
     // Sealed here rather than by send(), so the SHA-256 the answer must name is the one of these bytes.
     const envelope = client.keys.seal(key, JSON.stringify({ text: question, reply_to: inbox.w, data: { ollama: { v: 1, kind: "ask", id } } }));
     const digest = sha256hex(envelope);
-    const headers = { "Content-Type": "application/json", "X-Key": client.keys.public, "X-Sig": client.keys.sign(threadSigningInput(door, envelope)) };
+    const headers = { "Content-Type": "application/json", "X-Expect": "open", "X-Key": client.keys.public,
+      "X-Sig": client.keys.sign(threadSigningInput(door, envelope)) };
     const plan = await client.planFor(door);
     if (signal.aborted) throw new AskStop("Stopped. The question was not sent.");
     if (plan.bits) {
