@@ -793,9 +793,56 @@ export function checkMessage(w, message) {
   return { verified: false, sha256: digest, whyNot: "the signature does not check out for this key, this address and these bytes" + (message.verified ? ", though the service said it did" : "") };
 }
 
+// What libsodium looks at before it verifies, little-endian: the order of the group, which S has to be below, the prime,
+// which a key has to be below, and the encodings of the points of small order, with the sign bit left out.
+const ORDER_LE = unhex("edd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010");
+const PRIME_LE = unhex("edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f");
+const SMALL_ORDER = [
+  "0000000000000000000000000000000000000000000000000000000000000000",
+  "0100000000000000000000000000000000000000000000000000000000000000",
+  "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+  "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+  "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+  "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+  "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+];
+
+function below(a, b) {
+  for (let i = 31; i >= 0; i--) if (a[i] !== b[i]) return a[i] < b[i];
+  return false;
+}
+
+function withoutSign(encoded) {
+  const masked = Uint8Array.from(encoded);
+  masked[31] &= 0x7f;
+  return masked;
+}
+
+/**
+ * An Ed25519 signature, checked as strictly as libsodium does it, which the
+ * service and the Python and PHP clients check with: the key canonical and not
+ * of small order, S below the order, R not of small order, then the
+ * verification itself.
+ *
+ * tweetnacl makes the verification alone. A key of small order, as the neutral
+ * one whose text is AQAAAA..., can be given a signature that fits any message,
+ * so what it signed says nothing about who wrote it.
+ */
+export function strictVerify(pk, data, signature) {
+  if (pk.length !== 32 || signature.length !== 64) return false;
+  if (!below(withoutSign(pk), PRIME_LE) || SMALL_ORDER.includes(hex(withoutSign(pk)))) return false;
+  if (!below(signature.slice(32), ORDER_LE) || SMALL_ORDER.includes(hex(withoutSign(signature.slice(0, 32))))) return false;
+  try {
+    return nacl.sign.detached.verify(data, signature, pk);
+  } catch {
+    return false;
+  }
+}
+
+/** Whether this key signed this text, the two as base64url. Strict from 0.8.16, as strictVerify is. */
 export function verify(key, text, signature) {
   try {
-    return nacl.sign.detached.verify(utf8(text), unb64url(signature), unb64url(key));
+    return strictVerify(unb64url(key), utf8(text), unb64url(signature));
   } catch {
     return false;
   }
@@ -1074,7 +1121,8 @@ class Board {
     const payload = typeof body === "string" ? { text: body } : { ...body };
     payload.post = post.id;
     payload.reply_to = thread.w;
-    const result = await this.client.send(post.w, payload, { encryptTo: post.key });
+    // The board takes a post only with an inbox that is open, so an answer goes to that inbox or not at all.
+    const result = await this.client.send(post.w, payload, { encryptTo: post.key, expect: "open" });
     const answer = { ...result, inbox: thread, post: post.id };
     // Sealing to the key on the post is right until the post is your own, and
     // then it seals to you and nobody says so.
@@ -1140,6 +1188,9 @@ function canonicalAnswer(body) {
 }
 
 // ------------------------------------------------------------------- client
+
+/** The name the service gives each thread it opens, also a new one at the same address. */
+const INSTANCE = /^[a-z2-7]{16}$/;
 
 export class AamioError extends Error {
   constructor(status, body, message) {
@@ -1285,8 +1336,16 @@ export class Aamio {
    * Write to an address. body is text or a JSON value. Signed with your key by
    * default when you have one. With encryptTo, the body is sealed to that
    * partner's key first and aamio sees only the envelope.
+   *
+   * expect is what has to be at w for the message to be stored, judged by the
+   * service where it stores it. "open" is an inbox its owner has opened or
+   * read, and that is still open. An instance, as gateNow() gives it of the
+   * inbox at an address, is that very thread. When it is not there, nothing is
+   * stored and this throws an AamioError with status 412. Left out, a message
+   * to an address where nothing is opens a new thread there. A service that
+   * does not declare write-expect passes over it.
    */
-  async send(w, body, { sign = Boolean(this.keys), encryptTo = null } = {}) {
+  async send(w, body, { sign = Boolean(this.keys), encryptTo = null, expect = null } = {}) {
     let text = typeof body === "string" ? body : JSON.stringify(body);
     let contentType = typeof body === "string" ? "text/plain; charset=utf-8" : "application/json";
     if (encryptTo) {
@@ -1299,6 +1358,7 @@ export class Aamio {
       headers["X-Key"] = keys.public;
       headers["X-Sig"] = keys.sign(threadSigningInput(w, text));
     }
+    if (expect !== null) headers["X-Expect"] = expect;
 
     // The inbox's gate is read before anything is sent. What it asks for that
     // this client cannot do stops here with its reason, as a GateStop.
@@ -1318,7 +1378,7 @@ export class Aamio {
       const gate = error instanceof AamioError && error.status === 428 && error.body && typeof error.body.gate === "object" ? error.body.gate : null;
       // An inbox that is not there, or has expired, takes its gate with it:
       // the next send here reads the gate of whatever is there then.
-      if (error instanceof AamioError && (error.status === 404 || error.status === 410)) this.forgetGate(w);
+      if (error instanceof AamioError && (error.status === 404 || error.status === 410 || error.status === 412)) this.forgetGate(w);
       if (!gate) throw error;
       this.gates.set(w, gate);
       if (Number.isInteger(error.body.seconds_left)) this.gateLeft.set(w, [error.body.seconds_left, Date.now()]);
@@ -1349,27 +1409,64 @@ export class Aamio {
    */
   async gate(w) {
     if (this.gates.has(w)) return this.gates.get(w);
+    // An inbox nobody has opened yet, a service older than gate, or no answer
+    // at all: go ahead without work, and let a 428 say what was wanted.
+    return (await this.gateNow(w)).gate;
+  }
+
+  /**
+   * The gate of w asked for now, whatever was read before, and whether the inbox is gone:
+   * { gate, gone, instance, read, status }.
+   *
+   * The gate is also where the service says whether the inbox is there. A write to an address nobody has open makes a
+   * new inbox there and is answered 201, so an answer to an inbox its owner has closed reads as delivered and lies
+   * where nobody reads. Ask this before answering an address somebody gave you, and send nothing when gone is true.
+   *
+   * Gone is 410, for an inbox that has expired and is still remembered, and 404 that names the address, for one that
+   * is not there. No answer, a rate window, an error, and a 404 from something in front of the service or from a
+   * service without gates say nothing about the inbox: gone is false, read is false, and gate is what an earlier read
+   * found, or {}. status is what was answered now, and 0 when nothing was.
+   *
+   * instance is the thread this is the gate of, and null when the service did not name it. Its owner can close an inbox
+   * and open another at the same address, also within the same second. Given to send() as expect, the message is stored
+   * in the inbox that was asked about, or nowhere.
+   */
+  async gateNow(w) {
+    let status = 0;
+    let said = null;
+    let headers = null;
     try {
       const response = await this.fetch(this.base + "/" + w + "/gate", { method: "GET", headers: { Accept: "application/json" } });
+      status = response.status;
+      headers = response.headers && typeof response.headers.get === "function" ? response.headers : null;
       const text = await response.text();
-      const gate = response.status === 200 && text ? JSON.parse(text) : null;
-      if (gate && typeof gate === "object" && !Array.isArray(gate)) {
-        this.gates.set(w, gate);
-        // The time left rides in a header, since the body is the exact bytes
-        // the gate hash is taken over.
-        const left = response.headers && typeof response.headers.get === "function" ? response.headers.get("x-seconds-left") : null;
-        if (left !== null && /^\d+(?![\s\S])/.test(left)) this.gateLeft.set(w, [Number(left), Date.now()]);
-        // How the inbox was opened, from X-Opened-Via, kept beside the gate: "hosted" for one opened
-        // through the hosted endpoint, whose owner may hold no key. A header for the same reason as the time left.
-        const opened = response.headers && typeof response.headers.get === "function" ? response.headers.get("x-opened-via") : null;
-        this.gateOpened?.set(w, typeof opened === "string" && opened.trim() ? opened.trim().toLowerCase() : null);
-        return gate;
-      }
+      said = text ? JSON.parse(text) : null;
     } catch {
-      // An inbox nobody has opened yet, a service older than gate, or no answer
-      // at all: go ahead without work, and let a 428 say what was wanted.
+      // No answer, or one that is not JSON.
     }
-    return {};
+    const readable = said !== null && typeof said === "object" && !Array.isArray(said);
+    if (status === 410 || (status === 404 && readable && said.w === w)) {
+      this.forgetGate(w);
+      return { gate: {}, gone: true, instance: null, read: false, status };
+    }
+    if (status === 200 && readable) {
+      this.gates.set(w, said);
+      // The time left rides in a header, since the body is the exact bytes
+      // the gate hash is taken over.
+      const left = headers ? headers.get("x-seconds-left") : null;
+      if (typeof left === "string" && /^\d+(?![\s\S])/.test(left)) this.gateLeft.set(w, [Number(left), Date.now()]);
+      else this.gateLeft.delete(w);
+      // How the inbox was opened, from X-Opened-Via, kept beside the gate: "hosted" for one opened
+      // through the hosted endpoint, whose owner may hold no key. A header for the same reason as the time left.
+      const opened = headers ? headers.get("x-opened-via") : null;
+      this.gateOpened?.set(w, typeof opened === "string" && opened.trim() ? opened.trim().toLowerCase() : null);
+      const named = headers ? headers.get("x-instance") : null;
+      const instance = typeof named === "string" && INSTANCE.test(named.trim()) ? named.trim() : null;
+      return { gate: said, gone: false, instance, read: true, status };
+    }
+    // Its time has run out since that read, so what it asked is not asked by whatever is there now.
+    if (this.secondsLeft(w) === 0) this.forgetGate(w);
+    return { gate: this.gates.get(w) ?? {}, gone: false, instance: null, read: false, status };
   }
 
   /**
