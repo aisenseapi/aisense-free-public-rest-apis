@@ -26,8 +26,8 @@ const origin = "https://desk-qr.invalid";
     const sizes = [195, 241, 260, 288, 320, 374, 390, 520];
     const total = await page.evaluate(async (sizes) => {
       const { Keys, scopeAddress } = await import("aamio");
-      const { deskCard, drawDeskQr } = await import("/assets/try-aamio-desk.js?v=20261229a");
-      const { deskLink } = await import("/assets/try-aamio-desk-link.js?v=20261229a");
+      const { deskCard, drawDeskQr } = await import("/assets/try-aamio-desk.js?v=20261229b");
+      const { deskLink } = await import("/assets/try-aamio-desk-link.js?v=20261229b");
       await import("/assets/aamio/qrcode-jsqr-1.4.0/jsQR.js");
       const canvas = document.getElementById("desk-qr");
       const resized = document.createElement("canvas");

@@ -312,6 +312,7 @@ export default {
   "unsigned, {address}": "unsigniert, {address}",
   "unsigned": "unsigniert",
   "Waiting for messages...": "Warten auf Nachrichten...",
+  "No connection to aamio right now. Trying again...": "Gerade keine Verbindung zu aamio. Neuer Versuch läuft...",
   "To {address}": "An {address}",
   "The audio endpoint answered HTTP {status}.{words}": "Der Audiodienst antwortete mit HTTP {status}.{words}",
   "The browser could not play the sound.": "Der Browser konnte den Ton nicht abspielen.",

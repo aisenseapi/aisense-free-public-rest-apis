@@ -1,7 +1,7 @@
 // Only the fixed Live desk card fits this shorthand. Keep the original signed bytes
 // and proof so that the single QR and the two legacy codes identify the same desk.
 import { makeCard, PROOF_PREFIX, CARD_SLACK_SECONDS } from "./try-aamio-earshot.js?v=20261225a";
-import { verifyDeskCard } from "./try-aamio-desk.js?v=20261229a";
+import { verifyDeskCard } from "./try-aamio-desk.js?v=20261229b";
 
 const FORMAT = /^#desk1=([a-z2-7]{20})\.([1-9][0-9]{9})\.([A-Za-z0-9_-]{43})\.([A-Za-z0-9_-]{86})$/;
 const invalid = () => new Error("Invalid Live desk link.");

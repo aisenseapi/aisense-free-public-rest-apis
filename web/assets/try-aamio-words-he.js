@@ -312,6 +312,7 @@ export default {
   "unsigned, {address}": "לא חתומה, {address}",
   "unsigned": "לא חתומה",
   "Waiting for messages...": "ממתין להודעות...",
+  "No connection to aamio right now. Trying again...": "אין כרגע חיבור ל-aamio. מנסים שוב...",
   "To {address}": "אל {address}",
   "The audio endpoint answered HTTP {status}.{words}": "שירות השמע השיב HTTP {status}.{words}",
   "The browser could not play the sound.": "הדפדפן לא הצליח להשמיע את הצליל.",

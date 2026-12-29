@@ -162,8 +162,8 @@ async function earshotRoute(route, url) {
   if (url.href === 'https://board.aamio.at/find') {
     const scope = scopeOf(JSON.parse(request.postData() || '{}').scope_key || '');
     findCalls++;
-    // The first read fails, so Play again has to watch again; the second brings a post.
-    if (findCalls === 1) return route.fulfill({ status: 500, headers: { ...cors, 'content-type': 'application/json' }, body: '{"error":"stand-in failure"}' }).catch(() => {});
+    // The first read is refused, so Play again has to watch again; the second brings a post.
+    if (findCalls === 1) return route.fulfill({ status: 403, headers: { ...cors, 'content-type': 'application/json' }, body: '{"error":"stand-in refusal"}' }).catch(() => {});
     if (findCalls > 2) await new Promise((resolve) => setTimeout(resolve, 1500));
     const posts = findCalls === 2 ? [{ id: 'abcdefghijklmnopqrst', w: 'bcdefghijklmnopqrstu', key: poster, title: 'Heard your card', text: 'Hello from the test', seq: 1 }] : [];
     return route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'application/json' },

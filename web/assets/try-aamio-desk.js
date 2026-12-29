@@ -4,7 +4,7 @@
 import { hashPrefix, scopeAddress, verify } from "aamio";
 import { makeCard, readCard, checkCard, usableKey, PROOF_PREFIX, randomScopeKey } from "./try-aamio-earshot.js?v=20261225a";
 import { encode } from "./aamio/qrcode-qrcast-0.5.0/symbol.js";
-import { wordsOf } from "./try-aamio-talk.js?v=20261229a";
+import { wordsOf } from "./try-aamio-talk.js?v=20261229b";
 import { openCamera } from "./try-aamio-camera.js?v=20261223b";
 
 const ADDRESS = /^[a-z2-7]{20}$/;
@@ -47,29 +47,52 @@ export function readReply(message, key) {
   return message.json.text.slice(0, 2000);
 }
 
-// One read after the other for as long as something is open. A break in the network, as when a phone has slept or a room
-// has lost its wifi for a moment, ends nothing: what came meanwhile is waiting. lost(true) says that a break lasts, and
-// lost(false) that it is over. A refusal is no break and is thrown.
+// A read that a break in the network does not end, as when a phone has slept or a room has lost its wifi for a moment: what
+// came meanwhile is waiting. It is asked again for as long as something is open, soon after a break with a short wait, so
+// the end of it is seen at once. lost(true) says that a break lasts, and lost(false) that it is over. A refusal is no
+// break and is thrown.
 const RETRY_MS = 1500;
-async function* reads(read, open, lost = () => {}) {
+function steady(read, open, lost = () => {}) {
   let missed = 0;
+  return async (...asked) => {
+    for (;;) {
+      try {
+        const page = await read(missed > 0, ...asked);
+        if (missed > 2 && open()) lost(false);
+        missed = 0;
+        return page;
+      } catch (error) {
+        if (!open() || (error.status && error.status !== 429 && error.status < 500)) throw error;
+        missed += 1;
+        if (missed === 3) lost(true);
+        await new Promise((done) => setTimeout(done, RETRY_MS));
+        if (!open()) throw error;
+      }
+    }
+  };
+}
+
+// One such read after the other, until nothing is open any more.
+export async function* reads(read, open, lost) {
+  const next = steady(read, open, lost);
   while (open()) {
     let page;
     try {
-      page = await read(missed > 0);
+      page = await next();
     } catch (error) {
       if (!open()) return;
-      if (error.status && error.status !== 429 && error.status < 500) throw error;
-      missed += 1;
-      if (missed === 3) lost(true);
-      await new Promise((done) => setTimeout(done, RETRY_MS));
-      continue;
+      throw error;
     }
     if (!open()) return;
-    if (missed > 2) lost(false);
-    missed = 0;
     yield page;
   }
+}
+
+// aamio's own listener, with its rules for an inbox that was opened again at the same address. Only its reads go on.
+export function keepListening(client, inbox, { after, signal, open, lost }) {
+  const own = Object.create(client);
+  own.read = steady((soon, thread, asked) => client.read(thread, soon ? { ...asked, wait: 1 } : asked), open, lost);
+  return own.listen(inbox, { after, wait: 25, signal });
 }
 
 // The messages of an inbox, until it is no longer open here. One that is gone, or was opened again at the same address
@@ -248,7 +271,7 @@ export function initDesk({ client, exclusive, describe, setText, talkBox, arrive
     const find = (soon) => client.board.find({ scopeKey: s.scopeKey, kind: "need", tags: ["poke." + s.prefix],
       after, wait: soon ? 1 : Math.max(1, Math.min(25, s.expires - now())) }, { signal: s.stop.signal });
     const lost = (gone) => {
-      if (gone) setText(deskOut, "No contact with aamio right now. Trying again...", "is-bad");
+      if (gone) setText(deskOut, "No connection to aamio right now. Trying again...", "is-bad");
       else status(s);
     };
     try {

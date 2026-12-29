@@ -407,6 +407,18 @@ const played = async (page) => {
   await page.click('#earshot-play');
   await page.waitForFunction(() => document.getElementById('earshot-play-out').textContent.startsWith('The card has played'));
 };
+// What the page asks aamio for goes to instead() for as long as there is one, and is counted.
+const AWAY = 'No connection to aamio right now. Trying again...';
+async function onTheWay(page) {
+  const way = { asked: 0, instead: null };
+  await page.route(/^https:\/\/(board\.)?aamio\.at\//, (route) => {
+    way.asked++;
+    return way.instead ? way.instead(route) : route.fallback();
+  });
+  return way;
+}
+const breaks = (route) => route.abort();
+const saysAway = (page, box = '#talk-away') => page.waitForFunction(([id, words]) => document.querySelector(id).textContent === words, [box, AWAY]);
 const heard = async (page) => {
   await page.click('#earshot-listen');
   await pause(700);
@@ -2737,6 +2749,15 @@ const scenarios = {
     assert.equal(aamio.qr.calls, 0, 'playing a card needs no QR service');
     assert.ok(await a.isVisible('#talk-empty'), 'the box says that it waits');
     assert.ok(await a.isHidden('#talk-write'), 'there is no one to write to yet');
+    // A break in the network ends neither the card nor its inbox. Both say so for as long as it lasts.
+    if (player === 'phone') {
+      const way = await onTheWay(a);
+      way.instead = breaks;
+      await saysAway(a);
+      await saysAway(a, '#earshot-play-out');
+      way.instead = null;
+      await a.waitForFunction(() => !document.querySelector('#talk-away').textContent && document.querySelector('#earshot-play-out').textContent.startsWith('The card has played'));
+    }
     await heard(b);
     assert.equal(await b.inputValue('#talk-text'), 'Hello, I heard your card.');
     assert.deepEqual(aamio.log, ['open'], 'hearing a card sends nothing and opens nothing');
@@ -3736,6 +3757,90 @@ const scenarios = {
     return [a, b];
   },
 
+  // A break in the network, as when a phone has slept, ends nothing. The card stays, and what is written meanwhile comes
+  // afterwards. A break that lasts is said beside the spinner, in every language, and nothing moves for it.
+  async networkBreak(browser) {
+    const aamio = world();
+    const { a, link } = await cardShown(browser, aamio, 'phone');
+    const b = await device(browser, aamio, 'computer', new URL(link).hash);
+    const way = await onTheWay(a);
+    way.instead = breaks;
+    await saysAway(a);
+    assert.ok(await a.isVisible('#start-card') && await a.isHidden('#talk-empty'), 'the card is still there, and one text stands in the middle');
+    await b.click('#start-write');
+    await says(b, 'First');
+    way.instead = null;
+    await reads(a, 'First');
+    await says(a, 'Hello');
+    await reads(b, 'Hello');
+    // One read that fails is not worth a word.
+    await a.evaluate(() => {
+      window.told = 0;
+      new MutationObserver(() => told++).observe(document.querySelector('#talk-away'), { childList: true });
+    });
+    way.instead = (route) => {
+      way.instead = null;
+      return route.abort();
+    };
+    for (let i = 0; i < 60 && way.instead; i++) await pause(50);
+    assert.equal(way.instead, null, 'a read has failed');
+    await says(b, 'After a moment');
+    await reads(a, 'After a moment');
+    assert.equal(await a.evaluate(() => told), 0);
+    // On the narrowest phone, in the middle of a line.
+    await a.setViewportSize({ width: 320, height: 568 });
+    await a.fill('#talk-text', 'Half a line');
+    const places = () => a.evaluate(() => ['#talk .try-talk-box', '#talk-log > :last-child', '#talk-write'].map((id) => Math.round(document.querySelector(id).getBoundingClientRect().top)));
+    const before = await places();
+    way.instead = breaks;
+    await saysAway(a);
+    assert.deepEqual(await places(), before, 'nothing moves');
+    const names = await a.locator('#try-language option').evaluateAll((all) => all.map(({ value }) => value));
+    for (const name of names) {
+      await speaks(a, name);
+      const [words, line, spinner, box] = await a.evaluate(() => ['#talk-away', '#talk-log > :last-child', '#talk .try-spinner', '#talk .try-talk-box'].map((id) => document.querySelector(id).getBoundingClientRect().toJSON()));
+      assert.ok(words.top >= line.bottom && words.bottom <= box.bottom && (words.right <= spinner.left || words.left >= spinner.right), `${name}: the words stand between the newest line and the spinner`);
+      assert.equal(await a.textContent('#talk-away') === AWAY, name === 'en', `${name}: in the visitor's language`);
+      assert.deepEqual(await cramped(a), [], name);
+    }
+    await speaks(a, 'en');
+    // Nothing goes out either. The words stay in the field.
+    await a.click('#talk-send');
+    await a.waitForSelector('#talk-out.is-bad');
+    assert.equal(await a.inputValue('#talk-text'), 'Half a line');
+    await says(b, 'Are you still there?');
+    await b.waitForFunction(() => document.querySelector('#talk-out').textContent === 'Delivered to inbox');
+    way.instead = null;
+    await reads(a, 'Are you still there?');
+    assert.equal(await a.textContent('#talk-away'), '');
+    await a.click('#talk-send');
+    await reads(b, 'Half a line');
+    return [a, b];
+  },
+  // A refusal is no break, so it is not asked again, and neither is an inbox that has ended meanwhile.
+  async networkBreakEnds(browser) {
+    const { aamio, a, b } = await twoMet(browser, 'phone');
+    const way = await onTheWay(b);
+    const ended = async (words) => {
+      await b.waitForFunction(() => document.querySelector('#talk').dataset.state === 'still', null, { timeout: 14000 });
+      assert.equal(await b.locator('#talk-log > *').last().textContent(), words + ' Your next message opens a new one.');
+      assert.equal(await b.textContent('#talk-away'), '');
+      way.asked = 0;
+      await pause(1800);
+      assert.equal(way.asked, 0, 'nothing is asked for any more');
+    };
+    way.instead = (route) => route.fulfill({ status: 403, headers: cors, contentType: 'application/json', body: '{"error":"Not yours"}' });
+    await ended('Stopped listening. aamio.at answered 403: Not yours');
+    way.instead = null;
+    aamio.rules.life = 12;
+    await says(b, 'Here again');
+    await reads(a, 'Here again');
+    way.instead = breaks;
+    await saysAway(b);
+    await ended('The inbox has expired.');
+    assert.deepEqual(b.problems, []);
+    return [a];
+  },
   // Someone opens a new inbox while others still have the address of the old one. aamio.at answers a message there like
   // any other, so the page has to say that nobody would read it. With a new card the same words go out.
   async closedInbox(browser) {

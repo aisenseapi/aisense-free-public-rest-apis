@@ -268,6 +268,18 @@ try {
   assert.equal(scopePosts.length, 0);
   assert.equal(inboxes.size, 0);
   assert.ok(!await asks(visitor));
+  // One read of each kind fails, as when a network is gone for a moment.
+  const misses = async (page, ...kinds) => {
+    const left = new Set(kinds);
+    await page.route(/^https:\/\/(board\.)?aamio\.at\//, (route) => {
+      const kind = [...left].find((part) => route.request().url().includes(part));
+      if (!kind) return route.fallback();
+      left.delete(kind);
+      return route.abort();
+    });
+    for (let i = 0; i < 100 && left.size; i++) await pause(50);
+    assert.equal(left.size, 0, "one read of each kind has failed");
+  };
   const askFromPair = async (page) => {
     assert.ok(await page.locator("#contact-text").evaluate((field) => field.readOnly));
     assert.equal(await page.inputValue("#contact-text"), "I need help.");
@@ -285,6 +297,7 @@ try {
   const stranger = new Aamio({ keys: Keys.generate(), fetch: strangerFetch });
   await stranger.send(scopePosts[0].w, { from: hashPrefix(await host.textContent("#qr-key")), post: scopePosts[0].id, reply_to: "a".repeat(20),
     text: "I am not the host." }, { encryptTo: scopePosts[0].key });
+  await misses(visitor, "/after/");
   await host.fill("#request-1-text", "On my way.");
   await host.click("#request-1-send");
   await visitor.waitForFunction(() => document.querySelector("#contact-log").textContent.includes("On my way."));
@@ -519,17 +532,8 @@ try {
   await host.waitForFunction(() => document.getElementById("request-1-log").textContent.includes("Where is the exit?"));
   assert.deepEqual(inboxes.get(sent.at(-1).w).allow, [knock.key]);
   // A network that is gone for a moment ends nothing on either side: neither the desk, nor its inboxes, nor the visitor's.
-  for (const [page, ...kinds] of [[mobile, "/after/"], [host, "/after/", "/find"]]) {
-    const left = new Set(kinds);
-    await page.route(/^https:\/\/(board\.)?aamio\.at\//, (route) => {
-      const kind = [...left].find((part) => route.request().url().includes(part));
-      if (!kind) return route.fallback();
-      left.delete(kind);
-      return route.abort();
-    });
-    for (let i = 0; i < 100 && left.size; i++) await pause(50);
-    assert.equal(left.size, 0, "one read of each kind has failed");
-  }
+  await misses(mobile, "/after/");
+  await misses(host, "/after/", "/find");
   await host.fill("#request-1-text", "Next to the stairs.");
   await host.click("#request-1-send");
   await mobile.waitForFunction(() => document.getElementById("desk-guest-talk-log").textContent.includes("Next to the stairs."));

@@ -19,7 +19,7 @@ register("data:text/javascript," + encodeURIComponent(`
   }
 `));
 const { Keys, Aamio, hashPrefix, scopeAddress } = await import("aamio");
-const { deskCard, verifyDeskCard, isKnock, readReply } = await import("../web/assets/try-aamio-desk.js?v=20261229a");
+const { deskCard, verifyDeskCard, isKnock, readReply, reads, keepListening } = await import("../web/assets/try-aamio-desk.js?v=20261229b");
 const { deskLink, readDeskLink } = await import("../web/assets/try-aamio-desk-link.js");
 
 const keys = new Keys(new Uint8Array(32).fill(23));
@@ -166,4 +166,58 @@ test("desk ignores forged, unsigned, unsealed, wrong-key and broken follow-ups",
   assert.equal(readReply(msg, post.key), "Thank you");
   for (const change of [{ verified: false }, { checked: false }, { encrypted: false }, { from: keys.public },
     { error: "could not decrypt" }, { json: {} }]) assert.equal(readReply({ ...msg, ...change }, post.key), null);
+});
+
+// Lets the pauses between the tries go by at once.
+const hurry = (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const going = setInterval(() => t.mock.timers.tick(1500), 1);
+  t.after(() => clearInterval(going));
+};
+const status = (code) => Object.assign(new Error("answered " + code), { status: code });
+
+test("reading goes on after a break in the network, says one that lasts, and stops at a refusal", async (t) => {
+  hurry(t);
+  const gone = () => new TypeError("Failed to fetch");
+  const answers = ["one", gone(), "two", gone(), status(500), status(429), gone(), "three", status(403), "never"];
+  const soon = [];
+  const told = [];
+  const got = [];
+  const read = async (short) => {
+    soon.push(short);
+    const answer = answers.shift();
+    if (answer instanceof Error) throw answer;
+    return answer;
+  };
+  await assert.rejects(async () => {
+    for await (const page of reads(read, () => true, (lost) => told.push([lost, soon.length]))) got.push(page);
+  }, { status: 403 });
+  assert.deepEqual(got, ["one", "two", "three"]);
+  assert.deepEqual(told, [[true, 6], [false, 8]], "a single miss is not worth a word");
+  assert.deepEqual(soon, [false, false, true, false, true, true, true, true, false], "a short wait only after a miss");
+  assert.deepEqual(answers, ["never"]);
+  // What is no longer open ends without an error, also in the middle of a break.
+  let left = 3;
+  for await (const page of reads(async () => { throw gone(); }, () => left-- > 0)) assert.fail(page);
+});
+
+test("aamio's listener keeps its place through a break, and reads an inbox that was opened again from the start", async (t) => {
+  hurry(t);
+  const page = (instance, seq, ...texts) => ({ exists: true, instance, next: seq, count: seq,
+    messages: texts.map((text, i) => ({ seq: seq - texts.length + i + 1, body: JSON.stringify({ text }) })) });
+  const answers = [page("a", 1, "first"), null, page("a", 2, "second"), null, page("b", 2), page("b", 2, "third", "fourth"), 410];
+  const asked = [];
+  const client = new Aamio({ keys, fetch: async (url) => {
+    asked.push(new URL(url).pathname.split("/").slice(2).join("/"));
+    const answer = answers.shift();
+    if (!answer) throw new TypeError("Failed to fetch");
+    return new Response(JSON.stringify(answer === 410 ? { error: "expired" } : answer), { status: answer === 410 ? 410 : 200 });
+  } });
+  t.mock.method(console, "warn", () => {});
+  const got = [];
+  await assert.rejects(async () => {
+    for await (const { json } of keepListening(client, { w: "a".repeat(20), id: "b".repeat(26), instance: "a" }, { after: 0, open: () => true })) got.push(json.text);
+  }, { status: 410 });
+  assert.deepEqual(got, ["first", "second", "third", "fourth"]);
+  assert.deepEqual(asked, ["after/0/wait/25", "after/1/wait/25", "after/1/wait/1", "after/2/wait/25", "after/2/wait/1", "after/0/wait/25", "after/2/wait/25"]);
 });

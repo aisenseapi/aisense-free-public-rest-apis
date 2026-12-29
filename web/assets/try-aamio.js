@@ -35,17 +35,17 @@ import {
 import * as aamioFiles from "./try-aamio-files.js?v=20261225a";
 import { makeCard, readCard, usableCard, usableKey, decodedBytes, decodedText, makeDevicePacket, readDevicePacket, meterValue, toneState, randomScopeKey, wavFromChunks, checkCard, proofBand, pokeFields,
   firstAnswer, PROOF_PREFIX, CARD_SLACK_SECONDS, CONTACT_TEXT, CONTACT_SECONDS, CONTACT_FRAGMENT, contactFragment, readContactFragment } from "./try-aamio-earshot.js?v=20261225a";
-import { makeTalk, seen, partyOf, sameParty, nextPeer, draftId, wordsOf, HEARD_TITLE } from "./try-aamio-talk.js?v=20261229a";
-import { makePeople } from "./try-aamio-people.js?v=20261229a";
+import { makeTalk, seen, partyOf, sameParty, nextPeer, draftId, wordsOf, HEARD_TITLE } from "./try-aamio-talk.js?v=20261229b";
+import { makePeople } from "./try-aamio-people.js?v=20261229b";
 import { makeAttachments } from "./try-aamio-attachments.js?v=20261228d";
-import { mountEmoji } from "./try-aamio-emoji.js?v=20261229a";
+import { mountEmoji } from "./try-aamio-emoji.js?v=20261229b";
 import { makeDecisions } from "./try-aamio-decision-ui.js?v=20261228d";
 import { questionOf, mountQuestion } from "./try-aamio-question.js?v=20261228d";
 import { openCamera } from "./try-aamio-camera.js?v=20261223b";
-import { initDesk, draw as drawCode } from "./try-aamio-desk.js?v=20261229a";
-import { deskLink } from "./try-aamio-desk-link.js?v=20261229a";
-import { initDeskGuest, HELP_REQUEST } from "./try-aamio-desk-guest.js?v=20261229a";
-import { mountPoke, parsePartner } from "./try-aamio-poke.js?v=20261229a";
+import { initDesk, keepListening, reads, draw as drawCode } from "./try-aamio-desk.js?v=20261229b";
+import { deskLink } from "./try-aamio-desk-link.js?v=20261229b";
+import { initDeskGuest, HELP_REQUEST } from "./try-aamio-desk-guest.js?v=20261229b";
+import { mountPoke, parsePartner } from "./try-aamio-poke.js?v=20261229b";
 import { unlock, mountKeep } from "./try-aamio-keep.js?v=20261228d";
 import { again as sayAgain, beside, english, failure, follow, mark, region, said as remember, spoken, t, timeLeft, together } from "./try-aamio-words.js?v=20261228d";
 
@@ -1581,8 +1581,10 @@ function inboxEnded(session, error = null) {
 }
 
 async function listenTo(session) {
+  const { signal } = session.stop;
+  const open = () => mine === session && !session.ended && !signal.aborted;
   try {
-    for await (const message of session.client.listen(session.inbox, { after: session.after, wait: 25, signal: session.stop.signal })) {
+    for await (const message of keepListening(session.client, session.inbox, { after: session.after, signal, open, lost: talk.lost })) {
       if (mine !== session) return;
       // What is kept on the device goes on after this message. Its line is there before anything is saved.
       session.after = message.seq;
@@ -1608,7 +1610,7 @@ async function listenTo(session) {
         post: message.json?.post, id: message.json?.chat_id?.length === 26 ? message.json.chat_id : null, question });
     }
   } catch (error) {
-    if (session.stop.signal.aborted) return;
+    if (signal.aborted) return;
     inboxEnded(session, error instanceof AamioError && error.status === 410 ? null : error);
   }
 }
@@ -1660,6 +1662,7 @@ function attend({ inbox, given, after }, show) {
   $("recv-open").textContent = "Open a new inbox";
   $("recv-open").className = "try-small-button";
   setText($("recv-state"), "");
+  talk.lost(false);
   talk.listening(t("Waiting for messages..."), inbox.expireAt);
   startCountdown(inbox.expireAt);
   renderCode();
@@ -2300,11 +2303,14 @@ async function watchScope(state) {
   if (!state.seen) playerStep("waiting");
   showWatching(state);
   let after = state.after || 0;
+  const find = (soon) => state.client.board.find({ scopeKey: state.scopeKey, after,
+    wait: soon ? 1 : Math.max(1, Math.min(25, Math.floor(state.expires - Date.now() / 1000))) }, { signal: state.stop.signal });
+  const lost = (gone) => {
+    if (gone) setText(out, "No connection to aamio right now. Trying again...", "is-bad");
+    else showWatching(state);
+  };
   try {
-    while (!state.stop.signal.aborted && Date.now() / 1000 < state.expires) {
-      const wait = Math.max(1, Math.min(25, Math.floor(state.expires - Date.now() / 1000)));
-      const page = await state.client.board.find({ scopeKey: state.scopeKey, after, wait }, { signal: state.stop.signal });
-      if (state.stop.signal.aborted || played !== state) break;
+    for await (const page of reads(find, () => played === state && !state.stop.signal.aborted && Date.now() / 1000 < state.expires, lost)) {
       for (const post of Array.isArray(page.posts) ? page.posts : []) showPost(state, post);
       if (Number.isInteger(page.next) && page.next > after) after = state.after = page.next;
     }
@@ -2813,21 +2819,10 @@ function endContact(message) {
 }
 
 async function watchContact(state) {
+  const read = (soon) => state.client.read(state.inbox, { after: state.after,
+    wait: soon ? 1 : Math.max(1, Math.min(25, Math.floor((state.until - Date.now()) / 1000))), signal: state.stop.signal });
   try {
-    while (contact === state && !state.stop.signal.aborted && Date.now() < state.until) {
-      const wait = Math.max(1, Math.min(25, Math.floor((state.until - Date.now()) / 1000)));
-      let page;
-      try {
-        page = await state.client.read(state.inbox, { after: state.after, wait, signal: state.stop.signal });
-      } catch (error) {
-        if (state.stop.signal.aborted) break;
-        if (error instanceof AamioError && error.status === 429) {
-          await fileSleep(2000);
-          continue;
-        }
-        throw error;
-      }
-      if (contact !== state || state.stop.signal.aborted) break;
+    for await (const page of reads(read, () => contact === state && !state.stop.signal.aborted && Date.now() < state.until, contactBox.lost)) {
       for (const message of page.messages || []) {
         if (Number.isInteger(message.seq) && message.seq > state.after) state.after = message.seq;
         if (message.verified !== true || message.checked !== true || message.from !== state.key || message.encrypted !== true || message.error) continue;

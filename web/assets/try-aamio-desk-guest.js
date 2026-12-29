@@ -2,8 +2,8 @@
 // The unlisted board gets a fixed request. The writing field opens on a sealed reply to that request.
 import { hashPrefix, BOARD_POST_MARGIN } from "aamio";
 import { pokeFields, firstAnswer } from "./try-aamio-earshot.js?v=20261225a";
-import { readReply, messages } from "./try-aamio-desk.js?v=20261229a";
-import { readDeskLink } from "./try-aamio-desk-link.js?v=20261229a";
+import { readReply, messages } from "./try-aamio-desk.js?v=20261229b";
+import { readDeskLink } from "./try-aamio-desk-link.js?v=20261229b";
 import { t } from "./try-aamio-words.js?v=20261228d";
 
 export const HELP_REQUEST = "I need help.";
@@ -156,7 +156,7 @@ export function initDeskGuest({ client, exclusive, talkBox, setText, solve }) {
 
   async function listen(s) {
     const lost = (gone) => {
-      if (gone) setText(out, t("Please check your connection and try again."), "is-bad");
+      if (gone) setText(out, t("No connection to aamio right now. Trying again..."), "is-bad");
       else waiting(s);
     };
     try {
