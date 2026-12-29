@@ -312,6 +312,7 @@ export default {
   "unsigned, {address}": "署名なし、{address}",
   "unsigned": "署名なし",
   "Waiting for messages...": "メッセージを待っています...",
+  "No connection to aamio right now. Trying again...": "現在、aamio に接続できません。再試行しています...",
   "To {address}": "宛先 {address}",
   "The audio endpoint answered HTTP {status}.{words}": "音声サービスの応答は HTTP {status} です。{words}",
   "The browser could not play the sound.": "ブラウザーが音を再生できませんでした。",

@@ -312,6 +312,7 @@ export default {
   "unsigned, {address}": "बिना हस्ताक्षर, {address}",
   "unsigned": "बिना हस्ताक्षर",
   "Waiting for messages...": "संदेशों का इंतज़ार है...",
+  "No connection to aamio right now. Trying again...": "अभी aamio से कनेक्शन नहीं है। फिर से कोशिश हो रही है...",
   "To {address}": "{address} को",
   "The audio endpoint answered HTTP {status}.{words}": "ऑडियो सेवा का जवाब HTTP {status}।{words}",
   "The browser could not play the sound.": "ब्राउज़र ध्वनि नहीं चला सका।",

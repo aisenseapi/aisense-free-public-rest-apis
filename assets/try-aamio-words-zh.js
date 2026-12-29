@@ -312,6 +312,7 @@ export default {
   "unsigned, {address}": "未签名，{address}",
   "unsigned": "未签名",
   "Waiting for messages...": "正在等待消息...",
+  "No connection to aamio right now. Trying again...": "目前无法连接 aamio。正在重试...",
   "To {address}": "发给 {address}",
   "The audio endpoint answered HTTP {status}.{words}": "音频服务返回 HTTP {status}。{words}",
   "The browser could not play the sound.": "浏览器无法播放该声音。",

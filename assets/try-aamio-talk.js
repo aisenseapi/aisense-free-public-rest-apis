@@ -89,6 +89,7 @@ export function makeTalk({ id, name, translated = false, placeholder, onSend, ca
   const frame = element("div", "try-talk-box");
   const log = element("div", "try-talk-log", { id: id + "-log", tabIndex: 0 });
   const empty = element("div", "try-talk-empty", { id: id + "-empty" });
+  const away = element("div", "try-talk-away", { id: id + "-away" });
   const spinner = element("span", "try-spinner");
   const latest = element("button", "try-talk-latest", { id: id + "-latest", type: "button", hidden: true, textContent: t("New message ↓") });
   const form = element("form", "try-talk-write", { id: id + "-write", hidden: true, noValidate: true });
@@ -99,6 +100,7 @@ export function makeTalk({ id, name, translated = false, placeholder, onSend, ca
   box.setAttribute("aria-labelledby", title.id);
   log.setAttribute("role", "log");
   log.setAttribute("aria-labelledby", title.id);
+  away.setAttribute("role", "status");
   spinner.setAttribute("aria-hidden", "true");
   latest.setAttribute("aria-controls", log.id);
   field.setAttribute("aria-label", placeholder);
@@ -106,7 +108,7 @@ export function makeTalk({ id, name, translated = false, placeholder, onSend, ca
   out.setAttribute("role", "status");
   button.dataset.exclusive = "";
   head.append(title, whom, until, end);
-  frame.append(log, empty, spinner, latest);
+  frame.append(log, away, empty, spinner, latest);
   form.append(field, button);
   box.append(head, frame, form, hint, out);
   box.dataset.state = "still";
@@ -302,7 +304,11 @@ export function makeTalk({ id, name, translated = false, placeholder, onSend, ca
     still(words = "") {
       box.dataset.state = "still";
       empty.textContent = words;
-      until.textContent = "";
+      until.textContent = away.textContent = "";
+    },
+    // A break in the network that lasts. The spinner goes on, the words stand beside it, and nothing else moves.
+    lost(gone) {
+      away.textContent = gone ? t("No connection to aamio right now. Trying again...") : "";
     },
     // Who the field writes to, or nobody yet. A draft is put in only where the visitor has written nothing.
     write(on, { whom: to = "", recipientId = to, same = false, draft = "", send = t("Send"), help = "" } = {}) {

@@ -312,6 +312,7 @@ export default {
   "unsigned, {address}": "sin firmar, {address}",
   "unsigned": "sin firmar",
   "Waiting for messages...": "Esperando mensajes...",
+  "No connection to aamio right now. Trying again...": "Ahora mismo no hay conexión con aamio. Intentándolo de nuevo...",
   "To {address}": "Para {address}",
   "The audio endpoint answered HTTP {status}.{words}": "El servicio de audio respondió HTTP {status}.{words}",
   "The browser could not play the sound.": "El navegador no pudo reproducir el sonido.",
