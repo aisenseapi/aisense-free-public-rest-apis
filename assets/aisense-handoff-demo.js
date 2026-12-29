@@ -86,6 +86,8 @@
     rows.textContent = '';
     receipt.hidden = true;
     say('Agent A is creating the handoff…');
+    // Each step comes into sight as it is made (assets/aisense-theme.js).
+    if (window.aisenseShow) { window.aisenseShow(button, status, steps, receipt); }
 
     var made = await call('POST', '', null, {
       payload: { task: 'Summarize the release notes in three points', words: 120 },

@@ -32,6 +32,7 @@
 .audio-byte-count[data-invalid="true"] { color: var(--bad); }
 .audio-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .7rem; margin: 1rem 0; }
 .audio-lab button { cursor: pointer; }
+.audio-lab #audio-play { min-width: 8.6rem; }
 .audio-lab button:disabled { cursor: not-allowed; opacity: .55; }
 .audio-status { min-height: 1.8em; padding: .8rem 1rem; border-radius: 8px; background: var(--tint); overflow-wrap: anywhere; margin: 1rem 0; }
 .audio-status[data-error="true"] { color: var(--bad-ink); background: var(--bad-bg); }

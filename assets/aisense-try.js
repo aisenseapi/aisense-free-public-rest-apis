@@ -10,7 +10,8 @@
  *   data-try-file      how a file goes: raw, the request body itself, or multipart, a form field
  *   data-try-field     the name of that form field, file unless it says otherwise
  *   data-try-image     a JSON field of the answer that holds a base64 image, which the box shows
- *   data-try-audio     a JSON field of the answer that holds a base64 WAV, which the box plays, asking for JSON
+ *   data-try-audio     a JSON field of the answer that holds a base64 WAV, which the box plays at once, asking for JSON;
+ *                      the run button stops it, and the same request again plays it again without a new call
  *   data-try-download  a JSON field of the answer that holds a base64 file, which the box offers to save, asking for JSON
  *   data-try-sample    a file the run button sends when the box has no text field
  *   data-try-chars     present when the status line should count the characters of the answer
@@ -30,7 +31,8 @@
  * Accept header. An answer of application/octet-stream is shown as text when it is readable UTF-8 and as
  * hex otherwise, with a Save button for the bytes; an image field is drawn in .try-image, with a Save
  * button for the image, and a download field gets a Save button of its own; the JSON shown shortens these
- * base64 fields. The answer area stays hidden until there is one.
+ * base64 fields. The answer area stays hidden until there is one, and window.aisenseShow of aisense-theme.js
+ * brings it into sight.
  */
 (function () {
   var API = 'https://aisenseapi.com/services/v1/';
@@ -408,6 +410,9 @@
     var noteText = note ? note.textContent : '';
     var chosen = null;
     var url = null;
+    var label = run ? run.textContent : '';
+    var heard = null;
+    var changed = 0;
     // The captcha box asks for a level beside its button: normal, hard, harder or hardest.
     var captchaLevel = null;
     if (captcha && run) {
@@ -425,16 +430,22 @@
       run.parentNode.appendChild(levelLabel);
     }
 
+    // Brings what comes in the card into sight, with the button, or what is given instead, still on the screen.
+    function reveal(from) {
+      if (window.aisenseShow) { window.aisenseShow(from || run, card); }
+    }
+
     function show(text, state) {
       status.textContent = text;
       status.className = 'try-status' + (state ? ' is-' + state : '');
     }
 
+    // load() also stops a sound that is playing, and in the visitor's own press it lets Safari play the next one later.
     function clear() {
       result.hidden = true;
       out.textContent = '';
       if (image) { image.hidden = true; }
-      if (audio) { audio.hidden = true; if (player) { player.removeAttribute('src'); } }
+      if (audio) { audio.hidden = true; if (player) { player.removeAttribute('src'); player.load(); run.textContent = label; } }
       if (saveRow) { saveRow.hidden = true; }
       if (viewRow) { viewRow.hidden = true; }
       answerHtml = null;
@@ -497,10 +508,18 @@
       return shortened(json, imageField, 'drawn above');
     }
 
+    // From the start. A browser that wants a press of its own first leaves the sound ready in the player.
+    function start() {
+      player.currentTime = 0;
+      var playing = player.play();
+      if (playing) { playing.catch(function () {}); }
+    }
+
     // Plays the base64 WAV of the answer and offers it for saving.
     function played(json) {
       player.src = offer(new Blob([decoded(json[audioField])], { type: json.mime_type || 'audio/wav' }));
       audio.hidden = false;
+      start();
       named();
       return shortened(json, audioField, 'playable above');
     }
@@ -746,6 +765,7 @@
       var current = function () { return mine === captchaRun; };
       var level = captchaLevel ? captchaLevel.value : 'normal';
       var making = level === 'normal' ? 'captcha' : 'captcha/' + level;
+      reveal();
       run.disabled = true;
       // The level stays as chosen while a picture loads, so the menu always names the level of the picture shown.
       if (captchaLevel) { captchaLevel.disabled = true; }
@@ -772,6 +792,7 @@
         var written = clicks.map(function (point) { return point[0] + '-' + point[1]; }).join('_');
         var path = 'captcha_verify/' + made.id + '/' + nonce + '/' + written;
         show('Checking');
+        reveal(captchaBox);
         // The check gets 15 s for its whole reply, the body included, as making the challenge does. One that never
         // answers may have used the challenge all the same, so the box asks for a new one and never sends it again.
         var checkAbort = typeof AbortController === 'function' ? new AbortController() : null;
@@ -895,6 +916,7 @@
         sendCaptcha();
         return;
       }
+      reveal();
       if (method === 'GET') {
         sendGet();
         return;
@@ -925,6 +947,11 @@
       }
       if (accept) { options.headers.Accept = accept.value; }
       if (audioField || downloadField) { options.headers.Accept = 'application/json'; }
+      if (player) {
+        var asked = file || options.body + (path ? path.value : '');
+        if (asked === heard && player.getAttribute('src')) { start(); return; }
+        heard = asked;
+      }
       run.disabled = true;
       clear();
       show(busy + (file ? ' ' + file.name : ''));
@@ -945,6 +972,7 @@
     // A box with no text field sends its sample file, fetched from this site, the way it sends a dropped one.
     function sendSample() {
       var name = sampleFile.split('/').pop();
+      reveal();
       run.disabled = true;
       clear();
       show(busy + ' ' + name);
@@ -975,12 +1003,22 @@
     }
 
     run.addEventListener('click', function () {
-      if (!input && sampleFile) {
+      // The button has just turned to Stop or back. A press this soon, as in a double click, was for what it said before.
+      if (Date.now() - changed < 500) { return; }
+      if (player && !player.paused) {
+        player.pause();
+      } else if (!input && sampleFile) {
         sendSample();
       } else {
         send();
       }
     });
+
+    if (player) {
+      var says = function (word) { changed = Date.now(); run.textContent = word; };
+      player.addEventListener('play', function () { says('Stop'); });
+      ['pause', 'ended'].forEach(function (name) { player.addEventListener(name, function () { says(label); }); });
+    }
 
     if (viewOpen) {
       viewOpen.addEventListener('click', function () {

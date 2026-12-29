@@ -32,6 +32,9 @@
     node.hidden = message === '';
   }
 
+  // Brings what comes after a press into sight, with the first element still on the screen (assets/aisense-theme.js).
+  const show = (...parts) => { if (window.aisenseShow) window.aisenseShow(...parts); };
+
   // The sender: the API turns the text into run lengths, and the square plays them on this screen.
   function sender(lab) {
     const text = lab.querySelector('#blink-text');
@@ -111,14 +114,15 @@
     size();
     start.addEventListener('click', async () => {
       const value = text.value.trim();
-      if (value === '') { say(status, 'Type a message first.', true); return; }
-      if (bytes() > MAX_BYTES) { say(status, 'Use at most 128 bytes.', true); return; }
+      if (value === '') { say(status, 'Type a message first.', true); show(start, status); return; }
+      if (bytes() > MAX_BYTES) { say(status, 'Use at most 128 bytes.', true); show(start, status); return; }
       const id = ++run;
       size();
       unit.disabled = true;
       start.disabled = true;
       stop.disabled = false;
       say(status, 'Asking the API for the timing.');
+      show(start, stage);
       try {
         const answer = await post('blink_encode', { data: value, unit_ms: Number(unit.value) });
         if (run !== id) return;
@@ -131,9 +135,10 @@
         const done = await play(answer.timing, id);
         if (run === id) {
           say(status, done ? 'Sent ' + (Math.round(answer.duration_ms / 100) / 10) + ' s of blinking. The receiver reads it when the square stays dark.' : '');
+          show(stage, status);
         }
       } catch (error) {
-        if (run === id) say(status, error.message, true);
+        if (run === id) { say(status, error.message, true); show(start, status); }
       } finally {
         if (run === id) idle();
       }
@@ -217,6 +222,7 @@
         json.textContent = JSON.stringify(answer, null, 2);
         output.hidden = false;
         say(status, '');
+        show(readButton, output);
       } catch (error) {
         const answer = error.answer || {};
         say(status, error.message + (answer.morse ? ' Read as ' + answer.morse + ', quality ' + answer.quality + '.' : ''), true);
@@ -281,6 +287,7 @@
         readButton.disabled = false;
         cancelButton.disabled = false;
         say(status, 'Fit the square in the marked frame and choose Blink on the sender.');
+        show(view, status);
         if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(sample);
         else requestAnimationFrame(sample);
       } catch (error) {

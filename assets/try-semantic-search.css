@@ -72,6 +72,7 @@
 .semantic-model { margin: 22px 0 0; }
 .semantic-model select { display: block; margin: 6px 0 8px; }
 .semantic-send-row { margin-top: 18px; }
+.semantic-send-row + .try-status, .semantic-search-row + .try-status { margin: 12px 0 0; }
 .semantic-collection { margin: 14px 0 0; padding: 12px 14px; border-radius: 8px; background: var(--tint); color: var(--ink); font-size: 15px; overflow-wrap: anywhere; }
 .semantic-examples { display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 0 18px; }
 .semantic-example { padding: 9px 14px; font-size: 15px; max-width: 100%; white-space: normal; text-align: left; }
