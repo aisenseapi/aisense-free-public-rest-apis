@@ -122,6 +122,8 @@ export function makeTalk({ id, name, translated = false, placeholder, onSend, ca
   // The lines follow the newest, also when the box changes size with the screen. Someone who reads older lines keeps
   // their place, and a button says that there is more. A box that was closed opens at its end.
   let reading = false;
+  let size = "";
+  const sized = () => log.clientWidth + "x" + log.clientHeight;
   const aboveEnd = () => log.scrollHeight - log.clientHeight - log.scrollTop > 8;
   const settle = () => { if (!reading) log.scrollTop = log.scrollHeight; };
   function jump() {
@@ -134,11 +136,16 @@ export function makeTalk({ id, name, translated = false, placeholder, onSend, ca
     jump();
   });
   log.addEventListener("scroll", () => {
-    if (!log.clientHeight) return;
+    // A box that has just changed size was moved by the browser, and not by someone who reads.
+    if (!log.clientHeight || size !== sized()) return;
     reading = aboveEnd();
     if (!reading) latest.hidden = true;
   }, { passive: true });
-  if (window.ResizeObserver) new ResizeObserver(() => { if (log.clientHeight) settle(); else jump(); }).observe(log);
+  new ResizeObserver(() => {
+    size = sized();
+    if (log.clientHeight) settle();
+    else jump();
+  }).observe(log);
 
   // The lines above the field push it down. While someone writes, the page follows, so the field stays above the
   // bottom edge or the keyboard of a phone. It goes to a place, and not by a distance: of two distances that are asked

@@ -80,7 +80,7 @@
     }
     var usual = (navigator.languages || [navigator.language]).map(known).filter(Boolean)[0] || "en", chosen = "";
     try { chosen = known(localStorage.getItem("try-aamio-language")); } catch (error) { /* This browser keeps nothing for the page. */ }
-    window.tryWords = { usual: usual, language: chosen || usual, list: function (name) { return import("/assets/try-aamio-words-" + name + ".js?v=20261228d"); } };
+    window.tryWords = { usual: usual, language: chosen || usual, list: function (name) { return import("/assets/try-aamio-words-" + name + ".js?v=20261229a"); } };
     if (window.tryWords.language === "en") return;
     document.documentElement.classList.add("is-translating");
     window.tryWords.list(window.tryWords.language).catch(function () {});
@@ -373,6 +373,37 @@ html { scroll-behavior: auto; }
 .try-qr-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr)); gap: 12px; margin: 18px 0; }
 .try-qr-pair figure { text-align: center; margin: 0; font-size: 14px; font-weight: 600; }
 .try-qr-pair canvas { display: block; width: min(100%, 245px); height: auto; margin: 0 auto 6px; image-rendering: pixelated; }
+#qr-codes { text-align: center; scroll-margin-top: 80px; }
+#qr-codes h3 { font-size: clamp(20px, 3.2vw, 28px); margin: 0 0 12px; }
+#desk-qr { display: block; width: min(100%, 390px, 52vh); height: auto; margin: 0 auto; border-radius: 12px; background: white; }
+#qr-codes .try-controls { justify-content: center; gap: 10px; }
+#qr-codes .try-hint { margin: 8px 0; }
+#desk-copy-out:empty, #desk-help-out:empty { display: none; }
+#desk-link { width: 100%; font-family: monospace; }
+#desk-help { color: var(--ink); background: var(--surface); width: min(460px, calc(100% - 24px)); max-height: calc(100dvh - 24px); padding: clamp(16px, 4vw, 26px); border: 1px solid var(--border); border-radius: 10px; overscroll-behavior: contain; overflow-wrap: anywhere; }
+#desk-help::backdrop { background: rgba(7, 24, 47, .54); }
+#desk-help h2 { margin: 0 0 14px; font-size: 28px; }
+#desk-help p { margin: 10px 0; }
+#desk-help details { margin: 16px 0 0; }
+#desk-help summary { cursor: pointer; color: var(--blue); }
+#desk-help .try-controls { margin: 16px 0 0; display: flex; flex-wrap: wrap; gap: 10px; }
+#desk-help .try-controls button { margin: 0; min-height: 48px; }
+/* The box keeps its height, and the reason why a line did not go out stands above the field. So the field stays where it is
+   when something comes, and a phone's keyboard does not end up over it. */
+#desk-help .try-talk:not([hidden]) { display: flex; flex-direction: column; height: min(50dvh, 390px); }
+#desk-help .try-talk-box { flex: 1; min-height: 0; }
+#desk-help .try-talk-log { box-sizing: border-box; height: 100%; max-height: none; }
+#desk-help .try-talk > .try-note { order: 1; }
+#desk-help .try-talk-write { order: 2; }
+#desk-help .try-talk-write .button { padding-inline: 12px; }
+@media (max-height: 480px) {
+  #desk-help { padding-block: 10px; }
+  #desk-help h2 { margin: 0 0 6px; padding-bottom: 4px; font-size: 20px; }
+  #desk-help p { margin: 6px 0; }
+  #desk-help .try-talk { margin-top: 6px; }
+  #desk-help .try-talk:not([hidden]) { height: 58dvh; }
+}
+#desk-help [hidden], #qr-codes [hidden] { display: none; }
 /* On an iPhone vh is the height with Safari's bars drawn in, and svh the height with the bars on the screen. */
 :root { --screen: 1vh; }
 @supports (height: 1svh) { :root { --screen: 1svh; } }
@@ -419,6 +450,8 @@ html { scroll-behavior: auto; }
   #desk[data-open="true"] > #desk-host { grid-area: 1 / 1; }
   #desk[data-open="true"] > #qr-pair { grid-area: 2 / 1; padding-inline: 0 26px; border-left: 0; }
   #desk[data-open="true"] > #desk-visitors { grid-area: 1 / 2 / 3; }
+  /* The QR and the first request stay side by side, even after expanding the legacy codes. */
+  #desk-visitors:has(.try-request:only-child) { position: sticky; top: 95px; align-self: start; }
 }
 @media (max-width: 760px) { #desk-visitors:has(#desk-requests:empty) { order: 1; } }
 /* The start: two buttons, and three small ways beside them. The card, the camera, the key check and the conversation
@@ -634,6 +667,25 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
 
 <div class="article-body try-aamio">
 <button type="button" id="talk-decision" class="try-small-button" data-words aria-haspopup="dialog" aria-controls="decision-dialog" hidden>Ask yes or no</button>
+<dialog id="desk-help" aria-labelledby="desk-help-title" aria-describedby="desk-help-info desk-help-out" data-words>
+  <h2 id="desk-help-title" tabindex="-1" autofocus translate="no">Live desk</h2>
+  <div id="desk-help-info">
+    <p>This link is for a Live desk. No request has been sent.</p>
+    <p>aamio can read the preset request for help. You can write privately once the desk replies.</p>
+    <p class="try-hint">The signature confirms the link. It cannot tell you who runs the desk.</p>
+  </div>
+  <p id="desk-help-out" class="try-note" role="status"></p>
+  <div id="desk-replies"></div>
+  <div class="try-controls">
+    <button id="desk-ask" type="button" class="button button-primary" data-exclusive>Ask for help</button>
+    <button id="desk-cancel" type="button" class="try-small-button">Cancel</button>
+  </div>
+  <details id="desk-help-details">
+    <summary>Desk details</summary>
+    <span class="try-inbox-label">Public key</span>
+    <code id="desk-help-key" class="try-address try-key" dir="ltr"></code>
+  </details>
+</dialog>
 <dialog id="decision-dialog" aria-labelledby="decision-heading" data-words>
   <form id="decision-form" autocomplete="off" novalidate>
     <div class="decision-fields">
@@ -1085,12 +1137,12 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
   </div>
   <div id="qrcast" hidden>
   <h2>QRcast</h2>
-  <p>Two codes make one introduction. The card says where to knock, and the proof shows that the holder of its key signed that exact card.</p>
+  <p>Scan a Live desk code with your phone's camera to ask for help. For older cards, scan both the card and its proof here.</p>
   <div class="try-grid try-desk-grid">
     <div class="try-card" id="qr-read">
-      <h3>Read a card or a poke link</h3>
+      <h3>Read a QR code</h3>
       <div id="qr-start">
-        <p class="try-hint">Scan a contact card, a Cardputer poke link to review a public invitation, or a signed card and its proof in either order. Frames stay in this tab. The camera stops when it has read what it needs, or 45 seconds after you last moved a slider.</p>
+        <p class="try-hint">Scan a Live desk code, a contact card or a Cardputer poke link. Older cards and their proofs work in either order. Frames stay in this tab. The camera stops when it has read what it needs, or 45 seconds after you last moved a slider.</p>
         <div class="try-controls">
           <button type="button" class="button button-primary" id="qr-camera">Start camera</button>
         </div>
@@ -1112,10 +1164,10 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
         <div data-contact="qr"></div>
       </div>
       <details id="qr-paste">
-        <summary>No camera? Paste a poke link or the two codes</summary>
-        <p class="try-hint">For a poke link, leave Proof empty. Compare keys with the owner, since a code can be copied. The card needs an expiry time at least a minute ahead and an internet route.</p>
-        <label class="try-inbox-label" for="qr-input-card">Card or poke link</label>
-        <textarea class="try-inbox-text" id="qr-input-card" rows="3" maxlength="128" autocomplete="off" spellcheck="false" placeholder="aamio:scope/..."></textarea>
+        <summary>Paste a desk link, a poke link or the two older codes</summary>
+        <p class="try-hint">For a link, leave Proof empty. Older cards need a matching proof, an internet route and at least a minute left.</p>
+        <label class="try-inbox-label" for="qr-input-card">Link or card</label>
+        <textarea class="try-inbox-text" id="qr-input-card" rows="3" maxlength="256" autocomplete="off" spellcheck="false" placeholder="https://aisense.no/try-aamio#desk1=..."></textarea>
         <label class="try-inbox-label" for="qr-input-proof">Proof</label>
         <textarea class="try-inbox-text" id="qr-input-proof" rows="3" maxlength="105" autocomplete="off" spellcheck="false" placeholder="aamio:card-proof/1/..."></textarea>
         <div class="try-controls"><button type="button" class="try-small-button" id="qr-check">Check codes or review link</button></div>
@@ -1123,8 +1175,8 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
       <button type="button" class="try-small-button" id="qr-again" hidden>Read another card</button>
     </div>
     <div class="try-card">
-      <h3>Show a signed card</h3>
-      <p class="try-hint">A Live desk shows the two codes and takes the requests in the same view, for ten minutes. The codes are drawn in this tab.</p>
+      <h3>Show a Live desk code</h3>
+      <p class="try-hint">A Live desk shows one QR code and takes requests for ten minutes. The code is drawn in this tab.</p>
       <div class="try-controls"><button type="button" class="try-small-button" id="qr-show">Open a Live desk</button></div>
     </div>
   </div>
@@ -1230,11 +1282,11 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
 
 <section class="try-panel" id="live-desk" role="tabpanel" aria-labelledby="tab-live-desk" hidden>
   <h2>Live desk</h2>
-  <p>Put a help desk on one screen. Visitors scan its two signed QR codes with their phones, and their requests show up beside the codes. You choose whom to answer.</p>
+  <p>Put a help desk on one screen. Visitors scan one QR code with their phone camera and tap Ask for help. You choose whom to answer.</p>
   <div class="try-grid try-desk-grid" id="desk" data-open="false">
     <div class="try-card" id="desk-host">
       <h3>Host a desk</h3>
-      <p class="try-hint" id="desk-intro">This tab listens for ten minutes. Keep it open while the codes are up.</p>
+      <p class="try-hint" id="desk-intro">Keep this tab open for up to ten minutes. You can also send the link to someone who is elsewhere.</p>
       <div class="try-controls">
         <button type="button" class="button button-primary" id="desk-open">Open desk</button>
         <button type="button" class="try-small-button" id="desk-stop" hidden>Close desk</button>
@@ -1243,29 +1295,45 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
     </div>
     <div class="try-card" id="desk-visitors" hidden>
       <h3>Requests</h3>
-      <p class="try-hint" id="desk-none">No one has knocked yet. What visitors write shows up here, with a field to answer in.</p>
+      <p class="try-hint" id="desk-none">Waiting for a request. Reply to let the visitor write to you privately.</p>
       <div id="desk-requests"></div>
     </div>
     <div class="try-card" id="qr-pair" hidden>
-      <div class="try-qr-pair" id="qr-codes">
-        <figure><canvas id="qr-card" role="img" aria-label="QR code for the desk card"></canvas><figcaption>1 - Card</figcaption></figure>
-        <figure><canvas id="qr-proof" role="img" aria-label="QR code for the matching proof"></canvas><figcaption>2 - Proof</figcaption></figure>
+      <div id="qr-codes" data-words>
+        <h3 id="desk-qr-title">Scan to ask for help</h3>
+        <canvas id="desk-qr" role="img" aria-labelledby="desk-qr-title"></canvas>
+        <p class="try-hint">Use your phone's camera or share the link.</p>
+        <div class="try-controls">
+          <button class="try-small-button" id="desk-copy" type="button">Copy desk link</button>
+          <button class="try-small-button" id="desk-share" type="button" hidden>Share desk link</button>
+        </div>
+        <p class="try-note" id="desk-copy-out" role="status"></p>
       </div>
-      <span class="try-inbox-label">Your public key, for visitors to compare</span>
-      <code class="try-address try-key" id="qr-key"></code>
-      <details>
-        <summary>Copy the two codes as text</summary>
-        <label class="try-inbox-label" for="qr-card-text">Card</label>
-        <textarea class="try-inbox-text" rows="3" id="qr-card-text" readonly></textarea>
-        <label class="try-inbox-label" for="qr-proof-text">Proof</label>
-        <textarea class="try-inbox-text" rows="3" id="qr-proof-text" readonly></textarea>
+      <details id="desk-advanced">
+        <summary>Advanced: link, public key and two codes for older readers</summary>
+        <label class="try-inbox-label" for="desk-link">Desk link</label>
+        <input type="text" id="desk-link" dir="ltr" readonly autocomplete="off">
+        <p class="try-hint">Older readers need both codes below. Anyone with the link or the two codes can request help.</p>
+        <div class="try-qr-pair">
+          <figure><canvas id="qr-card" role="img" aria-label="QR code for the desk card"></canvas><figcaption>1 - Card</figcaption></figure>
+          <figure><canvas id="qr-proof" role="img" aria-label="QR code for the matching proof"></canvas><figcaption>2 - Proof</figcaption></figure>
+        </div>
+        <span class="try-inbox-label">Your public key, for visitors to compare</span>
+        <code class="try-address try-key" id="qr-key"></code>
+        <details>
+          <summary>Copy the two codes as text</summary>
+          <label class="try-inbox-label" for="qr-card-text">Card</label>
+          <textarea class="try-inbox-text" rows="3" id="qr-card-text" readonly></textarea>
+          <label class="try-inbox-label" for="qr-proof-text">Proof</label>
+          <textarea class="try-inbox-text" rows="3" id="qr-proof-text" readonly></textarea>
+        </details>
       </details>
     </div>
     <div class="try-card" id="desk-guest">
       <h3>Visit a desk</h3>
-      <p class="try-hint">On a second device, scan the card and the proof, compare the public key with your host, and press Make contact. The answers show up right there.</p>
-      <div class="try-controls"><button type="button" class="try-small-button" id="desk-visit">Read a signed card</button></div>
-      <p class="try-hint">Anyone with the card can knock. Requests are unlisted on the board, but aamio can read them. Keep private details for sealed replies.</p>
+      <p class="try-hint">Open the link or point your phone's camera at the QR code. Nothing is sent until you ask for help. Wait for the desk to reply before writing anything private.</p>
+      <div class="try-controls"><button type="button" class="try-small-button" id="desk-visit">Scan or paste a desk link</button></div>
+      <p class="try-hint">aamio can read the initial request on the unlisted board. A signed code does not identify the business behind a desk.</p>
     </div>
   </div>
   <p class="try-hint">A desk takes up to eight requests and can answer three visitors at once, each with a separate inbox. Closing the desk ends them all.</p>
@@ -1343,7 +1411,7 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
 <footer class="site-footer"><div class="inner"><nav aria-label="Footer"><ul><li><a href="/free-public-apis">Free public REST APIs</a></li><li><a href="/free-public-mcp-server">Free MCP server</a></li><li><a href="/custom-apis">Custom APIs</a></li><li><a href="/ai-sense-posts">Posts</a></li><li><a href="/about">About</a></li><li><a href="/contact-us">Contact us</a></li><li><a href="/terms">Terms of Service</a></li><li><a href="/privacy">Privacy</a></li></ul></nav><address><strong>AI SENSE AS</strong><br>Postboks 1202 Vika<br>0110 Oslo<br>Norway</address><p>Free public tools and custom technology. Copyright 2026 AI SENSE AS</p></div></footer>
 
 <script type="module" src="/assets/try-aamio-words.js?v=20261228d"></script>
-<script type="module" src="/assets/try-aamio.js?v=20261228d"></script>
+<script type="module" src="/assets/try-aamio.js?v=20261229a"></script>
 <script>
   // If the module never ran, say so instead of leaving "Loading" on screen.
   setTimeout(function () {
