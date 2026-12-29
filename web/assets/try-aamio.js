@@ -35,15 +35,17 @@ import {
 import * as aamioFiles from "./try-aamio-files.js?v=20261225a";
 import { makeCard, readCard, usableCard, usableKey, decodedBytes, decodedText, makeDevicePacket, readDevicePacket, meterValue, toneState, randomScopeKey, wavFromChunks, checkCard, proofBand, pokeFields,
   firstAnswer, PROOF_PREFIX, CARD_SLACK_SECONDS, CONTACT_TEXT, CONTACT_SECONDS, CONTACT_FRAGMENT, contactFragment, readContactFragment } from "./try-aamio-earshot.js?v=20261225a";
-import { makeTalk, seen, partyOf, sameParty, nextPeer, draftId, wordsOf, HEARD_TITLE } from "./try-aamio-talk.js?v=20261228d";
-import { makePeople } from "./try-aamio-people.js?v=20261228d";
+import { makeTalk, seen, partyOf, sameParty, nextPeer, draftId, wordsOf, HEARD_TITLE } from "./try-aamio-talk.js?v=20261229a";
+import { makePeople } from "./try-aamio-people.js?v=20261229a";
 import { makeAttachments } from "./try-aamio-attachments.js?v=20261228d";
-import { mountEmoji } from "./try-aamio-emoji.js?v=20261228d";
+import { mountEmoji } from "./try-aamio-emoji.js?v=20261229a";
 import { makeDecisions } from "./try-aamio-decision-ui.js?v=20261228d";
 import { questionOf, mountQuestion } from "./try-aamio-question.js?v=20261228d";
 import { openCamera } from "./try-aamio-camera.js?v=20261223b";
-import { initDesk, draw as drawCode } from "./try-aamio-desk.js?v=20261228d";
-import { mountPoke, parsePartner } from "./try-aamio-poke.js?v=20261228d";
+import { initDesk, draw as drawCode } from "./try-aamio-desk.js?v=20261229a";
+import { deskLink } from "./try-aamio-desk-link.js?v=20261229a";
+import { initDeskGuest, HELP_REQUEST } from "./try-aamio-desk-guest.js?v=20261229a";
+import { mountPoke, parsePartner } from "./try-aamio-poke.js?v=20261229a";
 import { unlock, mountKeep } from "./try-aamio-keep.js?v=20261228d";
 import { again as sayAgain, beside, english, failure, follow, mark, region, said as remember, spoken, t, timeLeft, together } from "./try-aamio-words.js?v=20261228d";
 
@@ -54,6 +56,14 @@ const PAGE = "https://aisense.no/try-aamio";
 const TABS = ["another-device", "earshot", "files", "ask-a-model", "live-desk", "inside"];
 const LAB = ["proof-of-work", "round-trip", "receipts"];
 const ADDRESS = /^[a-z2-7]{20}$/;
+// Consume even a malformed desk link. Never copy it into saved messages or replay it on reload.
+function takeDeskFragment() {
+  if (!/^#desk1/i.test(location.hash)) return "";
+  const fragment = location.hash;
+  history.replaceState(history.state, "", "#start");
+  return fragment;
+}
+let arrivalDesk = takeDeskFragment();
 // What someone asked this page to keep on their device waits behind its lock. Nothing here starts, and there is no key, before
 // it has been opened, left alone or deleted.
 const kept = await unlock({ setText, setWaiting });
@@ -1019,8 +1029,8 @@ if (header && window.ResizeObserver) {
 const PLACES = { inbox: "another-device", send: "another-device", "poke-in": "another-device", "poke-out": "another-device",
   play: "earshot", listen: "earshot", start: "start" };
 // Why a message did not go out stands under the field, and both come into sight, also above the keyboard of a phone.
-const talkBox = (options) => makeTalk({ exclusive, setText, setWaiting, describe, readable, strayed: () => strayed, ...options,
-  showWhy: (form, out) => { if (near(form) || (writing()?.form === form && !strayed)) bring(form, out); } });
+const talkBox = (options) => makeTalk({ exclusive, setText, setWaiting, describe, readable, strayed: () => strayed,
+  showWhy: (form, out) => { if (near(form) || (writing()?.form === form && !strayed)) bring(form, out); }, ...options });
 const talk = talkBox({ id: "talk", name: t("Messages"), translated: true, describe: explain, onSend: sendLine, canSendEmpty: () => attachments.hasDraft() });
 let mine = null;
 // The inbox's QR code while it is on its way. It belongs to one inbox and stops when that inbox goes.
@@ -2768,8 +2778,12 @@ function reviewCard(card, at) {
   if (contact?.key === card.key) return;
   if (!contact) contactBox.clear();
   door = card;
-  contactBox.write(true, { whom: contactName(card.key), recipientId: card.key, draft: CONTACT_TEXT, send: "Make contact",
-    help: "Your words go out as a contact request through the card, and an inbox opens here for an hour. Only answers signed by the card's key are shown." });
+  const isDesk = card.name === "live-desk";
+  contactBox.field.readOnly = isDesk;
+  contactBox.write(true, { whom: contactName(card.key), recipientId: card.key, draft: isDesk ? HELP_REQUEST : CONTACT_TEXT, send: "Make contact",
+    help: isDesk ? t("aamio can read the preset request for help. You can write privately once the desk replies.")
+      : "Your words go out as a contact request through the card, and an inbox opens here for an hour. Only answers signed by the card's key are shown." });
+  if (isDesk) contactBox.field.value = HELP_REQUEST;
   readyToWrite(contactBox);
 }
 
@@ -2777,6 +2791,7 @@ function reviewCard(card, at) {
 function closeReview(at) {
   if (contactBox.element.parentElement?.dataset.contact !== at) return false;
   door = null;
+  contactBox.field.readOnly = false;
   if (contact) {
     contactBox.write(Boolean(contact.replyTo), { whom: contactName(contact.key), recipientId: contact.key });
     return true;
@@ -2831,7 +2846,10 @@ async function watchContact(state) {
         const text = typeof body.text === "string" && body.text.trim() ? body.text : "(a message without words)";
         const line = contactBox.add({ who: short(state.key), text, how: "sealed, signed by the card's key", at: message.at });
         contactBox.say("");
-        if (!door) contactBox.write(true, { whom: contactName(state.key), recipientId: state.key });
+        if (!door) {
+          contactBox.field.readOnly = false;
+          contactBox.write(true, { whom: contactName(state.key), recipientId: state.key });
+        }
         arrive("contact", { tab: "earshot", title: "The card's owner wrote to you", words: text, action: "Open",
           element: contactBox.element, end: [line, contactBox.form], go: () => {
             if (!shown(contactBox.element)) selectTab(contactBox.element.parentElement.dataset.contact === "qr" ? "qrcast" : "earshot");
@@ -2853,7 +2871,7 @@ async function knock(text) {
   if (selected.expires_at === null || Date.now() / 1000 >= selected.expires_at) {
     throw new Error("The card's end has passed, so this tab does not knock: the aamio core would refuse it as well. Ask for a new card.");
   }
-  const fields = pokeFields(selected, hashPrefix(selected.key), text);
+  const fields = pokeFields(selected, hashPrefix(selected.key), selected.name === "live-desk" ? HELP_REQUEST : text);
   const client = tabClient;
   setWorkSolver(wasmSolver || null);
   contactBox.wait("Opening an inbox for the contact's hour...");
@@ -3165,7 +3183,8 @@ function reviewPoke(link) {
   showPokeForm();
 }
 
-const desk = initDesk({ reviewPoke, scannedCode, client: tabClient, exclusive, describe, setText, talkBox, arrive, bring, bringTalk, near, keep, reviewCard, closeReview, go, nameOf: short });
+const desk = initDesk({ deskLink, t, loadReader, checkedQr, reviewPoke, scannedCode, client: tabClient, exclusive, describe, setText, talkBox, arrive, bring, bringTalk, near, keep, reviewCard, closeReview, go, nameOf: short });
+const deskGuest = initDeskGuest({ client: tabClient, exclusive, talkBox, setText, solve: () => setWorkSolver(wasmSolver || null) });
 
 // ------------------------------------------------------------------ the start --
 //
@@ -3380,10 +3399,15 @@ function endScan(said) {
   if (here) bring($("start-scan"), startOut);
 }
 
-// What the camera may open: a contact card, an address from Messages, or a Cardputer's poke link. Nothing else.
+// What the camera may open: a contact card, a Live desk, an address from Messages, or a Cardputer's poke link.
 function scannedCode(code) {
   if (code.startsWith(PAGE + CONTACT_FRAGMENT)) return () => readContact(code.slice(PAGE.length));
   const hash = code.startsWith(PAGE + "#") ? code.slice(PAGE.length) : "";
+  if (/^#desk1/i.test(hash)) return () => {
+    if (!$("start-camera").hidden) startStep("choose");
+    setText(startOut, "");
+    deskGuest.show(hash);
+  };
   if (/^#another-device&to=[a-z2-7]{20}$/.test(hash)) return () => { location.hash = hash; };
   if (code.startsWith("https://poke.aamio.at/")) {
     return () => {
@@ -3615,7 +3639,7 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 // What goes with the tab whatever is kept on the device.
-const going = () => Boolean(contact || desk.isOpen() || fileRun || askRun || (keeping.on() && attachments.holds()));
+const going = () => Boolean(contact || desk.isOpen() || deskGuest.active() || fileRun || askRun || (keeping.on() && attachments.holds()));
 // A tab that is closed or loaded anew loses its messages and drafts, and nobody can answer it any more. So the browser asks
 // first, in its own words, for as long as anything is open here. Safari on an iPhone has no such question.
 window.addEventListener("beforeunload", (event) => {
@@ -3631,6 +3655,11 @@ window.addEventListener("pagehide", () => {
 });
 
 function followHash({ scroll }) {
+  const fragment = takeDeskFragment();
+  if (fragment) {
+    deskGuest.show(fragment);
+    return;
+  }
   if (busy) {
     cancelCard();
     pendingLink = true;
@@ -3770,8 +3799,10 @@ follow(() => {
 // fragment without loading the page again.
 const initialHash = /^#poke[&?%]/i.test(location.hash) ? "" : location.hash;
 followHash({ scroll: true });
+if (arrivalDesk && location.hash === "#start") deskGuest.show(arrivalDesk);
+arrivalDesk = "";
 // Whoever opened what is kept here sees it, unless a link they came by asks for something first.
-if (kept.state && talk.lines().length && $("start-review").hidden && shown(talk.element)) {
+if (!$("desk-help").open && kept.state && talk.lines().length && $("start-review").hidden && shown(talk.element)) {
   bringTalk(talk);
   readyToWrite(talk);
 }

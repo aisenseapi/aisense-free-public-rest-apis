@@ -4,7 +4,7 @@
 import { hashPrefix, scopeAddress, verify } from "aamio";
 import { makeCard, readCard, checkCard, usableKey, PROOF_PREFIX, randomScopeKey } from "./try-aamio-earshot.js?v=20261225a";
 import { encode } from "./aamio/qrcode-qrcast-0.5.0/symbol.js";
-import { wordsOf } from "./try-aamio-talk.js?v=20261228d";
+import { wordsOf } from "./try-aamio-talk.js?v=20261229a";
 import { openCamera } from "./try-aamio-camera.js?v=20261223b";
 
 const ADDRESS = /^[a-z2-7]{20}$/;
@@ -22,11 +22,11 @@ export function deskCard(keys, address, expires) {
 
 export function verifyDeskCard(text, proof, at, ownKey) {
   const status = checkCard(text, proof || null, at, verify);
-  if (status === "expired") throw new Error("That card has expired. Ask for a new pair.");
+  if (status === "expired") throw Object.assign(new Error("That card has expired. Ask for a new pair."), { code: "expired" });
   if (status !== "verified") throw new Error("Check both codes. A signed card and its matching proof are required.");
   const { card } = readCard(text);
   if (card.expires_at === null) throw new Error("This demo requires a card with an expiry time.");
-  if (card.key === ownKey) throw new Error("This is your card. Read it on a second device or in another tab.");
+  if (card.key === ownKey) throw Object.assign(new Error("This is your card. Read it on a second device or in another tab."), { code: "own" });
   if (card.via && !card.via.includes("internet")) throw new Error("This card asks for a local transport. Use a card with an internet route.");
   return { ...card, verified: true, ended: false, proofUnknown: false };
 }
@@ -47,21 +47,97 @@ export function readReply(message, key) {
   return message.json.text.slice(0, 2000);
 }
 
-// Live desk's codes are drawn here in the tab, so the scope key they carry goes nowhere before it is shown. The contact
+// One read after the other for as long as something is open. A break in the network, as when a phone has slept or a room
+// has lost its wifi for a moment, ends nothing: what came meanwhile is waiting. lost(true) says that a break lasts, and
+// lost(false) that it is over. A refusal is no break and is thrown.
+const RETRY_MS = 1500;
+async function* reads(read, open, lost = () => {}) {
+  let missed = 0;
+  while (open()) {
+    let page;
+    try {
+      page = await read(missed > 0);
+    } catch (error) {
+      if (!open()) return;
+      if (error.status && error.status !== 429 && error.status < 500) throw error;
+      missed += 1;
+      if (missed === 3) lost(true);
+      await new Promise((done) => setTimeout(done, RETRY_MS));
+      continue;
+    }
+    if (!open()) return;
+    if (missed > 2) lost(false);
+    missed = 0;
+    yield page;
+  }
+}
+
+// The messages of an inbox, until it is no longer open here. One that is gone, or was opened again at the same address
+// after a restart there, may have lost some of them, so that is an error.
+export async function* messages(client, inbox, { signal, open, lost }) {
+  let after = 0;
+  for await (const page of reads((soon) => client.read(inbox, { after, wait: soon ? 1 : 25, signal }), open, lost)) {
+    if (page.exists === false || page.reset || (page.instance && inbox.instance && page.instance !== inbox.instance)) {
+      throw new Error("The inbox ended or was replaced.");
+    }
+    for (const message of page.messages) {
+      if (!open()) return;
+      yield message;
+    }
+    if (Number.isInteger(page.next)) after = page.next;
+  }
+}
+
+// The desk codes are drawn locally. Only the public scope address is on them, never the scope read key. The contact
 // card and inbox also use this drawing by choice or if the service picture cannot be verified.
 export function draw(canvas, text, scale = 8) {
-  const rows = encode(text).rows();
+  paint(canvas, encode(text).rows(), scale, false);
+}
+
+// Same blue as the AI SENSE QR service. Round only exposed corners, so neighbouring cells
+// still touch. Leave every module centre and all four white margins intact.
+function paint(canvas, rows, scale, rounded) {
   canvas.width = canvas.height = rows.length * scale;
   const ctx = canvas.getContext("2d");
   ctx.fillStyle = "white";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.fillStyle = "black";
+  ctx.fillStyle = rounded ? "#1D588D" : "black";
+  const r = scale * 0.46;
+  ctx.beginPath();
   rows.forEach((row, y) => row.forEach((dark, x) => {
-    if (dark) ctx.fillRect(x * scale, y * scale, scale, scale);
+    if (!dark) return;
+    if (!rounded) return ctx.fillRect(x * scale, y * scale, scale, scale);
+    const up = rows[y - 1][x], down = rows[y + 1][x];
+    const left = row[x - 1], right = row[x + 1];
+    ctx.roundRect(x * scale, y * scale, scale, scale,
+      [up || left ? 0 : r, up || right ? 0 : r, down || right ? 0 : r, down || left ? 0 : r]);
   }));
+  if (rounded) ctx.fill();
 }
 
-export function initDesk({ client, exclusive, describe, setText, talkBox, arrive, bring, bringTalk, near, keep, reviewCard, closeReview, reviewPoke, scannedCode, go, nameOf }) {
+// Show a usable code immediately. A slow decoder must never repaint a closed or replaced desk.
+export function drawDeskQr(canvas, text, options) {
+  const rows = encode(text).rows();
+  paint(canvas, rows, 8, false);
+  canvas.dataset.style = "plain";
+  return checkBlue(canvas, rows, text, options);
+}
+
+async function checkBlue(canvas, rows, text, { loadReader, checkedQr, current }) {
+  try {
+    if (!await loadReader() || !current()) return;
+    const blue = document.createElement("canvas");
+    paint(blue, rows, 8, true);
+    checkedQr(blue, text, "tab");
+    if (!current()) return;
+    canvas.getContext("2d").drawImage(blue, 0, 0);
+    canvas.dataset.style = "rounded";
+  } catch {
+    // An older canvas, a missing reader or a failed read leaves the original qrcast drawing in place.
+  }
+}
+
+export function initDesk({ client, exclusive, describe, setText, talkBox, arrive, bring, bringTalk, near, keep, reviewCard, closeReview, reviewPoke, scannedCode, go, nameOf, deskLink, t, loadReader, checkedQr }) {
   const $ = (id) => document.getElementById(id);
   const deskOut = $("desk-out");
   const qrOut = $("qr-out");
@@ -79,6 +155,7 @@ export function initDesk({ client, exclusive, describe, setText, talkBox, arrive
   let camera = null;
   let expiryTimer;
   const active = (s) => desk === s && s.expires > now();
+  const inviting = (s) => active(s) && s.seen.size < LIMIT && s.expires - Math.ceil(Date.now() / 1000) >= 60;
 
   function closeDesk(reason = "Desk closed. This tab has stopped listening.") {
     if (!desk) return;
@@ -86,23 +163,57 @@ export function initDesk({ client, exclusive, describe, setText, talkBox, arrive
     desk = null;
     s.stop.abort();
     clearTimeout(s.timer);
+    clearTimeout(s.lastMinute);
     for (const inbox of s.inboxes) client.close(inbox).catch(() => {});
     list.replaceChildren();
     $("desk").dataset.open = "false";
     $("desk-open").hidden = false;
     $("desk-stop").hidden = $("qr-pair").hidden = $("desk-visitors").hidden = true;
     $("qr-card-text").value = $("qr-proof-text").value = "";
-    $("qr-card").width = $("qr-proof").width = 0;
+    $("desk-link").value = $("qr-key").textContent = "";
+    $("desk-advanced").open = false;
+    $("desk-qr").width = $("qr-card").width = $("qr-proof").width = 0;
+    delete $("desk-qr").dataset.style;
+    setText($("desk-copy-out"), "");
     setText(deskOut, reason);
   }
 
   function status(s) {
+    // Board requires at least a minute. Visitors already in contact can keep writing.
+    $("qr-pair").hidden = !inviting(s);
     setText(deskOut, "Desk open until " + until(s.expires) + ". " + s.seen.size + " of " + LIMIT + " requests received."
-      + (s.seen.size === LIMIT ? " Reopen for a new card and more requests." : " Listening for knocks."), "is-ok");
-    $("desk-none").hidden = list.childElementCount > 0;
+      + (inviting(s) ? " Waiting for requests." : " No new requests. Reopen the desk for a new code."), "is-ok");
+    $("desk-none").hidden = list.childElementCount > 0 || !inviting(s);
   }
 
-  // The codes and the requests stand side by side in one view, so the host never has to choose between them.
+  // A share sheet and the phone's normal camera both open the exact same signed link.
+  function selectLink(s) {
+    if (!inviting(s)) return;
+    $("desk-advanced").open = true;
+    $("desk-link").focus();
+    $("desk-link").select();
+    setText($("desk-copy-out"), t("The link is ready to copy."));
+  }
+  $("desk-copy").addEventListener("click", async () => {
+    const s = desk;
+    if (!s || !inviting(s)) return;
+    try {
+      await navigator.clipboard.writeText(s.link);
+      if (active(s)) setText($("desk-copy-out"), t("Desk link copied."), "is-ok");
+    } catch { selectLink(s); }
+  });
+  $("desk-share").hidden = typeof navigator.share !== "function";
+  $("desk-advanced").addEventListener("toggle", () => {
+    if (desk && !$("desk-advanced").open && near($("desk-advanced"))) bring($("qr-codes"));
+  });
+  $("desk-share").addEventListener("click", async () => {
+    const s = desk;
+    if (!s || !inviting(s)) return;
+    try { await navigator.share({ url: s.link }); }
+    catch (error) { if (error?.name !== "AbortError") selectLink(s); }
+  });
+
+  // The two original codes are retained under Advanced for older readers.
   function startDesk() {
     if (!desk) {
       const scopeKey = randomScopeKey();
@@ -110,6 +221,9 @@ export function initDesk({ client, exclusive, describe, setText, talkBox, arrive
       const address = scopeAddress(scopeKey);
       const expires = now() + 600;
       const pair = deskCard(client.keys, address, expires);
+      const link = deskLink(pair);
+      drawDeskQr($("desk-qr"), link, { loadReader, checkedQr, current: () => desk?.link === link && active(desk) });
+      $("desk-link").value = link;
       draw($("qr-card"), pair.card);
       draw($("qr-proof"), pair.proof);
       $("qr-card-text").value = pair.card;
@@ -118,9 +232,10 @@ export function initDesk({ client, exclusive, describe, setText, talkBox, arrive
       $("desk").dataset.open = "true";
       $("desk-open").hidden = true;
       $("desk-stop").hidden = $("qr-pair").hidden = $("desk-visitors").hidden = false;
-      const s = { scopeKey, address, expires, own, prefix: hashPrefix(own),
+      const s = { scopeKey, address, expires, own, link, prefix: hashPrefix(own),
         seen: new Set(), inboxes: new Set(), stop: new AbortController() };
       desk = s;
+      s.lastMinute = setTimeout(() => { if (desk === s) status(s); }, (expires - 60) * 1000 - Date.now() + 1);
       s.timer = setTimeout(() => { if (desk === s) closeDesk("Ten minutes are up. Open a new desk to continue."); }, expires * 1000 - Date.now());
       status(s);
       watch(s);
@@ -130,11 +245,14 @@ export function initDesk({ client, exclusive, describe, setText, talkBox, arrive
 
   async function watch(s) {
     let after = 0;
+    const find = (soon) => client.board.find({ scopeKey: s.scopeKey, kind: "need", tags: ["poke." + s.prefix],
+      after, wait: soon ? 1 : Math.max(1, Math.min(25, s.expires - now())) }, { signal: s.stop.signal });
+    const lost = (gone) => {
+      if (gone) setText(deskOut, "No contact with aamio right now. Trying again...", "is-bad");
+      else status(s);
+    };
     try {
-      while (active(s) && s.seen.size < LIMIT) {
-        const page = await client.board.find({ scopeKey: s.scopeKey, kind: "need", tags: ["poke." + s.prefix],
-          after, wait: Math.max(1, Math.min(25, s.expires - now())) }, { signal: s.stop.signal });
-        if (!active(s)) return;
+      for await (const page of reads(find, () => active(s) && s.seen.size < LIMIT, lost)) {
         if (!Array.isArray(page.posts) || !Number.isSafeInteger(page.next) || page.next < after) {
           throw new Error("The board did not return a usable cursor.");
         }
@@ -191,10 +309,8 @@ export function initDesk({ client, exclusive, describe, setText, talkBox, arrive
     s.stop.signal.addEventListener("abort", finish, { once: true });
 
     async function listen() {
-      const gone = () => { throw new Error("The inbox for this visitor ended or was replaced."); };
       try {
-        for await (const message of client.listen(inbox, { signal: stop.signal, onGone: gone, onReset: gone })) {
-          if (!current()) break;
+        for await (const message of messages(client, inbox, { signal: stop.signal, open: current })) {
           const text = readReply(message, post.key);
           if (text === null) continue;
           if (validAddress(message.json.reply_to)) recipient = message.json.reply_to;
@@ -265,6 +381,14 @@ export function initDesk({ client, exclusive, describe, setText, talkBox, arrive
     resetCheck();
     try {
       const text = input.value.trim();
+      if (text.startsWith("https://aisense.no/try-aamio#desk1")) {
+        if (proof.value.trim()) throw new Error("Paste the desk link on its own.");
+        const open = scannedCode(text);
+        if (!open) throw new Error("Check the desk link.");
+        input.value = "";
+        open();
+        return;
+      }
       if (text.startsWith("https://poke.aamio.at/")) {
         if (proof.value.trim()) throw new Error("Use a poke link on its own, without a card proof.");
         reviewPoke(text);
@@ -402,7 +526,10 @@ export function initDesk({ client, exclusive, describe, setText, talkBox, arrive
   for (const part of [panel, panel.closest(".try-panel")]) {
     if (part) changed.observe(part, { attributes: true, attributeFilter: ["hidden"] });
   }
-  document.addEventListener("visibilitychange", () => { if (document.hidden) stopCamera(); });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) stopCamera();
+    else if (desk) status(desk);
+  });
   window.addEventListener("pagehide", () => { stopCamera(); closeDesk(); });
   return { stopCamera, closeDesk, isOpen: () => Boolean(desk) };
 }

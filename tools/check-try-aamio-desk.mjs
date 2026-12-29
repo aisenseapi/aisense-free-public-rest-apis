@@ -2,22 +2,25 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { createRequire } from "node:module";
+import { createRequire, register } from "node:module";
 import { test } from "node:test";
 import { encode } from "../web/assets/aamio/qrcode-qrcast-0.5.0/symbol.js";
-import { firstAnswer, pokeFields } from "../web/assets/try-aamio-earshot.js";
+import { firstAnswer, pokeFields, PROOF_PREFIX } from "../web/assets/try-aamio-earshot.js";
 
 const jsQR = createRequire(import.meta.url)("../web/assets/aamio/qrcode-jsqr-1.4.0/jsQR.js");
 const web = new URL("../web/", import.meta.url);
 const read = (name) => readFileSync(new URL(name, web), "utf8");
 const imports = JSON.parse(read("try-aamio.html").match(/<script type="importmap">([\s\S]*?)<\/script>/)[1]).imports;
-const local = (id) => new URL(imports[id].slice(1), web).href;
-const inline = (source) => "data:text/javascript;base64," + Buffer.from(source).toString("base64");
-const module = inline(read(imports.aamio.slice(1)).replace('"tweetnacl"', JSON.stringify(local("tweetnacl"))));
-const { Keys, Aamio, hashPrefix, scopeAddress } = await import(module);
-const { deskCard, verifyDeskCard, isKnock, readReply } = await import(inline(read("assets/try-aamio-desk.js")
-  .replace('"aamio"', JSON.stringify(module))
-  .replaceAll('"./', '"' + new URL("assets/", web).href)));
+const nodeImports = Object.fromEntries(["aamio", "tweetnacl"].map((id) => [id, new URL(imports[id].slice(1), web).href]));
+register("data:text/javascript," + encodeURIComponent(`
+  const imports = ${JSON.stringify(nodeImports)};
+  export function resolve(specifier, context, next) {
+    return Object.hasOwn(imports, specifier) ? { shortCircuit: true, url: imports[specifier] } : next(specifier, context);
+  }
+`));
+const { Keys, Aamio, hashPrefix, scopeAddress } = await import("aamio");
+const { deskCard, verifyDeskCard, isKnock, readReply } = await import("../web/assets/try-aamio-desk.js?v=20261229a");
+const { deskLink, readDeskLink } = await import("../web/assets/try-aamio-desk-link.js");
 
 const keys = new Keys(new Uint8Array(32).fill(23));
 const visitor = new Keys(new Uint8Array(32).fill(54));
@@ -38,17 +41,77 @@ test("QR matrix matches the qrcast reference in aamio-js, Python and PHP", () =>
     "27deb2321902abd642a7730bad86121fc1f1106985e126c834b9a74d580e35d6");
 });
 
+function scan(rows, scale = 6) {
+  const size = rows.length * scale;
+  const rgba = new Uint8ClampedArray(size * size * 4).fill(255);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const offset = (y * size + x) * 4;
+    if (rows[Math.floor(y / scale)][Math.floor(x / scale)]) rgba.fill(0, offset, offset + 3);
+  }
+  return jsQR(rgba, size, size, { inversionAttempts: "dontInvert" })?.data;
+}
+
 test("local decoder reads both QR images including quiet zone", () => {
-  for (const text of [pair.card, pair.proof]) {
-    const rows = encode(text).rows();
-    const scale = 6;
-    const size = rows.length * scale;
-    const rgba = new Uint8ClampedArray(size * size * 4).fill(255);
-    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-      const offset = (y * size + x) * 4;
-      if (rows[Math.floor(y / scale)][Math.floor(x / scale)]) rgba.fill(0, offset, offset + 3);
-    }
-    assert.equal(jsQR(rgba, size, size, { inversionAttempts: "dontInvert" })?.data, text);
+  for (const text of [pair.card, pair.proof]) assert.equal(scan(encode(text).rows()), text);
+});
+
+test("20 single QR codes decode to the exact signed desk, reject expiry and reject altered deadlines", () => {
+  for (let i = 0; i < 20; i++) {
+    const host = new Keys(new Uint8Array(32).fill(i + 1));
+    const scope = scopeAddress(String.fromCharCode(97 + i).repeat(32));
+    const signed = deskCard(host, scope, expires);
+    const link = deskLink(signed);
+    assert.equal(link, "https://aisense.no/try-aamio#desk1=" +
+      [scope, expires, host.public, signed.proof.slice(PROOF_PREFIX.length)].join("."));
+    assert.equal(Buffer.byteLength(link), 197);
+    const symbol = encode(link);
+    assert.equal(symbol.version, 10);
+    const rows = symbol.rows();
+    assert.equal(rows.length, 65);
+    const decoded = scan(rows, 4);
+    assert.equal(decoded, link);
+    const fragment = new URL(decoded).hash;
+    assert.deepEqual(readDeskLink(fragment, now, visitor.public), readCard(signed.card, signed.proof));
+    assert.throws(() => readDeskLink(fragment, expires, visitor.public), { code: "expired" });
+    assert.throws(() => readDeskLink(fragment.replace(String(expires), String(expires - 1)), now, visitor.public));
+  }
+});
+
+const fragment = new URL(deskLink(pair)).hash;
+const open = (value, at = now) => readDeskLink(value, at, visitor.public);
+
+test("desk link lasts ten minutes, allows for a clock two minutes behind, rejects the same tab and requires the fixed card", () => {
+  for (const clock of [expires - 1, now - 120]) assert.deepEqual(open(fragment, clock), readCard());
+  for (const clock of [null, NaN, -1, now + 0.5]) assert.throws(() => open(fragment, clock));
+  assert.throws(() => open(fragment, now - 121), { code: "clock" });
+  assert.throws(() => open(new URL(deskLink(deskCard(keys, address, expires + 121))).hash), { code: "clock" });
+  assert.throws(() => deskLink(deskCard(keys, address, null)));
+  const card = pair.card.replace("live-desk", "another-desk");
+  const proof = PROOF_PREFIX + keys.sign("aamio:card-proof/1\u0000" + card);
+  assert.throws(() => deskLink({ card, proof }));
+  assert.throws(() => readDeskLink(fragment, now, keys.public), { code: "own" });
+});
+
+test("only one canonical fragment, with a matching proof, can open a desk", () => {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  // Flip only unused padding bits so even a decoder that yields the same bytes must reject this spelling.
+  const alias = (text) => text.slice(0, -1) + alphabet[alphabet.indexOf(text.at(-1)) + 1];
+  const signature = pair.proof.slice(PROOF_PREFIX.length);
+  const changed = (text) => (text[0] === "a" ? "b" : "a") + text.slice(1);
+  for (const value of [
+    "", null, [fragment], deskLink(pair), pair.card, pair.proof, fragment.replace("#desk1=", "#cz01="),
+    fragment.slice(1), fragment.slice(0, -1), fragment + "=", fragment + "\n", fragment + "&other=1",
+    fragment.replace(".", "%2E"), fragment.replace(".", "/"), fragment.replace(address, scopeKey),
+    fragment.replace(address, address.toUpperCase()), fragment.replace(address, changed(address)),
+    fragment.replace(String(expires), "0" + expires), fragment.replace(keys.public, visitor.public),
+    fragment.replace(keys.public, alias(keys.public)), fragment.replace(signature, changed(signature)), alias(fragment),
+  ]) assert.throws(() => open(value), (error) => error instanceof Error && !["expired", "own"].includes(error.code));
+  // The original card permits 9 to 11 digits. The link permits only an unpadded 10.
+  for (const time of ["999999999", "0999999999", "10000000000"]) {
+    const signed = deskCard(keys, address, Number(time));
+    assert.throws(() => deskLink(signed));
+    const value = "#desk1=" + [address, time, keys.public, signed.proof.slice(PROOF_PREFIX.length)].join(".");
+    assert.throws(() => open(value, Number(time) - 1));
   }
 });
 

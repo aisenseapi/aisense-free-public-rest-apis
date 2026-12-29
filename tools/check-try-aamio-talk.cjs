@@ -221,6 +221,24 @@ async function run(browser, width) {
     ok.reopened = end() && latest.hidden;
     t.add({ text: 'last' });
     ok.followsAgain = end();
+    // A phone that is turned can lay the page out twice, and the browser then moves the lines by itself.
+    const height = log.style.height;
+    log.style.maxHeight = 'none';
+    log.style.height = '60px';
+    await wait();
+    log.style.height = '900px';
+    void log.scrollTop;
+    log.style.height = '200px';
+    log.dispatchEvent(new Event('scroll'));
+    await wait();
+    ok.turned = end() && latest.hidden;
+    log.scrollTop = 20;
+    await wait();
+    log.style.height = '120px';
+    await wait();
+    ok.turnedWhileReading = Math.abs(log.scrollTop - 20) <= 2;
+    log.style.maxHeight = '';
+    log.style.height = height;
     return ok;
   });
   await page.emulateMedia({ reducedMotion: 'reduce' });

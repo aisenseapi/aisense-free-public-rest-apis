@@ -222,7 +222,7 @@ async function inSight(page, ...selectors) {
 }
 
 async function run(browser, width) {
-  const page = await browser.newPage({ viewport: { width, height: width === 320 ? 568 : 844 }, serviceWorkers: 'block', permissions: ['microphone'] });
+  const page = await browser.newPage({ locale: 'en-US', viewport: { width, height: width === 320 ? 568 : 844 }, serviceWorkers: 'block', permissions: ['microphone'] });
   const errors = [];
   if (width === 390) {
     await page.addInitScript(() => { window.showDirectoryPicker = undefined; });
@@ -814,7 +814,7 @@ async function arrivals(browser) {
   const sizes = [[1110, 1267], [981, 1119], [1280, 800], [768, 1024], [390, 760], [320, 568]];
   await Promise.all(sizes.map(async ([width, height]) => {
     for (const hash of ['#earshot', '#live-desk', '#qrcast', '', '#start']) {
-      const page = await browser.newPage({ viewport: { width, height }, serviceWorkers: 'block' });
+      const page = await browser.newPage({ locale: 'en-US', viewport: { width, height }, serviceWorkers: 'block' });
       await page.route('**/*', async (route) => {
         if (route.request().url().endsWith('.wasm')) await new Promise((resolve) => setTimeout(resolve, 300));
         await serve(route).catch(() => {});
@@ -843,7 +843,8 @@ async function linksOut(browser) {
   const inFirefox = 'https://addons.mozilla.org/firefox/addon/aamio/';
   // This one is read and never followed here: Edge 159 closes every page of a test that answers for the Chrome Web Store.
   const inChrome = 'https://chromewebstore.google.com/detail/aamio/jniepclnpdicpnhgomooehohccalopda';
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  // This test asserts the English text read by a screen reader, regardless of the machine's language.
+  const context = await browser.newContext({ locale: 'en-US', viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
   await context.route('**/*', (route) => [install, inFirefox].some((url) => route.request().url().startsWith(url))
     ? route.fulfill({ contentType: 'text/html', body: '<title>Install aamio</title>' }) : serve(route));
   context.setDefaultTimeout(5000);
