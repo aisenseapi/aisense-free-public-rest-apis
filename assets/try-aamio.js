@@ -2964,9 +2964,54 @@ function ollamaOf(body) {
   return spec && typeof spec === "object" && Number.isInteger(spec.v) && spec.v === 1 ? spec : {};
 }
 
+// Since aamio-ollama 0.4.0 a bot can say what an answer came from. That is its own word, and the name of a model counts
+// only in the form Ollama writes one.
+function sourceOf({ source, model }) {
+  if (source === "faq") return " It says its owner wrote this answer and no model was used.";
+  if (source === "missing") return " It says its owner has written no answer to this and no model was used.";
+  if (typeof model !== "string" || model.length > 256 || !/^\w[\w.:/-]*$/.test(model)) return "";
+  if (source === "documents") return ` It says ${model} wrote this from the owner's guide.`;
+  return source === "model" ? ` It says ${model} wrote this.` : "";
+}
+
+// The bot is given nothing of what was asked before. A follow-up takes the last questions and answers along, and only when
+// the visitor says so for that one question: an answer its owner approved is found when the question comes alone. Q and A
+// with the new question last gave the best answers in the languages tried, since the form is in no language of its own.
+const ASK_ROUNDS = 3;
+const ASK_BYTES = 4096; // what aamio-ollama takes as one question, unless its owner has set another limit
+let asked = [];
+let askedOf = ""; // the key of the bot that answered them
+function followUp(question) {
+  for (let rounds = asked; rounds.length; rounds = rounds.slice(1)) {
+    const text = rounds.map(([earlier, answer]) => `Q: ${earlier}\nA: ${answer}\n`).join("") + "\n" + question;
+    if (new TextEncoder().encode(text).length <= ASK_BYTES) return { text, count: rounds.length };
+  }
+  return { text: question, count: 0 };
+}
+function refreshAlong() {
+  const { text, count } = followUp($("ask-question").value.trim());
+  $("ask-along-row").hidden = !asked.length;
+  $("ask-along").disabled = !count;
+  if (!count) $("ask-along").checked = false;
+  $("ask-along-words").textContent = !count ? "The last answer is too long to send along."
+    : `Send your last ${count > 1 ? `${count} questions and their answers` : "question and its answer"} along. The bot remembers nothing by itself.`;
+  $("ask-along-see").hidden = !$("ask-along").checked;
+  $("ask-along-text").textContent = text;
+}
+$("ask-along").addEventListener("change", refreshAlong);
+$("ask-question").addEventListener("input", refreshAlong);
+$("ask-more").addEventListener("click", () => {
+  $("ask-question").value = "";
+  $("ask-along").checked = true;
+  refreshAlong();
+  $("ask-question").focus({ preventScroll: true });
+  bring($("ask-question"), $("ask-send"));
+});
+
 // Editing either field invalidates approval and moves old answers out of the way. The three steps to a bot stand open
 // until there is a link to use, and fold then, so that the question is what comes next.
 const askExamples = [...document.querySelectorAll("#ask-examples button")];
+const askPastes = [...document.querySelectorAll("#ask-setup [data-paste]")];
 let linked = null;
 // aamio-ollama prints the link at the end of a line. The whole line will do as well.
 const printed = (text) => /https:\/\/poke\.aamio\.at\/[0-9a-f]{8}#key=[\w-]{43}(?![\w-])/.exec(text)?.[0] ?? text.trim();
@@ -2986,14 +3031,20 @@ function refreshPartner() {
     custom && value && !bot ? "is-bad" : "");
   $("ask-answer").hidden = true;
   $("ask-answer").textContent = "";
+  $("ask-more").hidden = true;
   setText($("ask-out"), "");
   dismiss("ask");
+  // What one bot answered never goes to another.
+  asked = [];
+  refreshAlong();
 }
 $("ask-partner").addEventListener("change", refreshPartner);
 $("ask-key").addEventListener("input", refreshPartner);
 refreshPartner();
 for (const example of askExamples) example.addEventListener("click", () => {
   $("ask-question").value = example.dataset.question;
+  $("ask-along").checked = false;
+  refreshAlong();
   bring($("ask-question"), $("ask-send"));
 });
 for (const button of document.querySelectorAll("#ask-setup [data-copy]")) bindCopy(button, $(button.dataset.copy));
@@ -3004,9 +3055,10 @@ $("ask-mine").addEventListener("click", () => {
   const card = $("ask-partner").parentElement;
   bring(card, card, [card.firstElementChild, $("ask-setup").firstElementChild]);
 });
-// The end of the steps: the link goes from the clipboard to its field, and what is left to do comes into sight. Other words
-// on the clipboard are left alone, and a browser that does not let the page read it leaves the pasting to the visitor.
-$("ask-paste").addEventListener("click", async () => {
+// The end of the steps, and of the guide: the link goes from the clipboard to its field, and what is left to do comes into
+// sight. The guide's whole invitation will do. Other words on the clipboard are left alone, and a browser that does not let
+// the page read it leaves the pasting to the visitor.
+for (const button of askPastes) button.addEventListener("click", async () => {
   let copied = "";
   try {
     copied = await navigator.clipboard.readText();
@@ -3097,10 +3149,17 @@ async function askModel(signal) {
   const answer = $("ask-answer");
   answer.hidden = true;
   answer.textContent = "";
+  $("ask-more").hidden = true;
   const question = $("ask-question").value.trim();
   if (!question) throw new AskStop("Write a question first.");
+  const text = $("ask-along").checked ? followUp(question).text : question;
   const { key, prefix } = await askTarget(signal);
   if (signal.aborted) throw new AskStop("Stopped. Nothing was sent.");
+  if (asked.length && askedOf !== key) {
+    // aamio.at can point to another bot from one question to the next.
+    asked = [];
+    if (text !== question) throw new AskStop("The public bot has a new key. Your earlier questions and answers do not go to it. Nothing was sent.");
+  }
   setWaiting(out, `Selected bot with prefix ${prefix}. Opening an inbox for its answer...`);
   const client = new Aamio({ keys: Keys.generate() });
   setWorkSolver(wasmSolver || null);
@@ -3121,7 +3180,7 @@ async function askModel(signal) {
     const door = hello.reply_to;
     const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
     // Sealed here rather than by send(), so the SHA-256 the answer must name is the one of these bytes.
-    const envelope = client.keys.seal(key, JSON.stringify({ text: question, reply_to: inbox.w, data: { ollama: { v: 1, kind: "ask", id } } }));
+    const envelope = client.keys.seal(key, JSON.stringify({ text, reply_to: inbox.w, data: { ollama: { v: 1, kind: "ask", id } } }));
     const digest = sha256hex(envelope);
     const headers = { "Content-Type": "application/json", "X-Expect": "open", "X-Key": client.keys.public,
       "X-Sig": client.keys.sign(threadSigningInput(door, envelope)) };
@@ -3156,12 +3215,19 @@ async function askModel(signal) {
     answer.textContent = reply.text;
     answer.hidden = false;
     if (spec.kind === "answer") {
-      setText(out, `The model answered, sealed to this tab's key and signed by the key with prefix ${prefix}.`, "is-ok");
+      // An own bot can also answer without a model. What the public one runs on is not told here.
+      const source = $("ask-partner").value === "mine" ? sourceOf(spec) : "";
+      setText(out, `The bot answered, sealed to this tab's key and signed by the key with prefix ${prefix}.${source}`, "is-ok");
+      asked = [...asked, [question, reply.text]].slice(-ASK_ROUNDS);
+      askedOf = key;
+      $("ask-along").checked = false;
+      refreshAlong();
+      $("ask-more").hidden = !followUp("").count;
     } else {
-      setText(out, `The model could not answer${typeof spec.code === "string" ? ` (${spec.code})` : ""}. Its own words are below. Nothing is sent again by itself.`, "is-bad");
+      setText(out, `The bot could not answer${typeof spec.code === "string" ? ` (${spec.code})` : ""}. Its own words are below. Nothing is sent again by itself.`, "is-bad");
     }
-    arrive("ask", { tab: "ask-a-model", title: spec.kind === "answer" ? "The model answered" : "The model could not answer", words: reply.text,
-      element: answer, go: lead("ask-a-model", answer) });
+    arrive("ask", { tab: "ask-a-model", title: spec.kind === "answer" ? "The bot answered" : "The bot could not answer", words: reply.text,
+      element: $("ask-reply"), go: lead("ask-a-model", $("ask-reply")) });
   } finally {
     stopClock();
     if (postId) client.board.withdraw(postId).catch(() => {});
@@ -3174,7 +3240,7 @@ $("ask-send").addEventListener("click", async () => {
   if (askRun) return;
   const stop = new AbortController();
   askRun = stop;
-  const controls = [...["ask-partner", "ask-key", "ask-confirm", "ask-question", "ask-send", "ask-mine", "ask-paste"].map($), ...askExamples];
+  const controls = [...["ask-partner", "ask-key", "ask-confirm", "ask-question", "ask-send", "ask-mine", "ask-along", "ask-more"].map($), ...askExamples, ...askPastes];
   controls.forEach((control) => { control.disabled = true; });
   $("ask-stop").hidden = false;
   try {
@@ -3187,6 +3253,7 @@ $("ask-send").addEventListener("click", async () => {
   } finally {
     askRun = null;
     controls.forEach((control) => { control.disabled = false; });
+    refreshAlong();
     $("ask-stop").hidden = true;
   }
 });

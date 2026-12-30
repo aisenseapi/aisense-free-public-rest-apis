@@ -270,8 +270,13 @@
 .try-earshot-tones[data-state="hearing"] { border-color: var(--accent); background: var(--accent); color: #fff; }
 .try-earshot-tones[data-state="ended"] { color: var(--ink); }
 .try-earshot-timer { font-family: var(--mono); font-size: .85rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.try-ask-answer { margin: 12px 0 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.try-ask-answer { margin: 12px 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
 .try-ask-answer[hidden] { display: none; }
+#ask-more { min-height: 44px; margin: 0 0 12px; }
+#ask-a-model .try-check input { flex: none; width: 17px; height: 17px; margin: 0; }
+.ask-along { margin: 10px 0 0; font-size: 15px; }
+.ask-along details { margin: 6px 0 0; }
+.ask-along pre { max-height: 220px; margin: 6px 0 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* Ask a model: the film by the heading, examples to press, the three steps to a bot of one's own, and what it is good for. */
 .try-panel .video-demo-heading { margin: 0 0 10px; }
 .try-panel .video-demo-heading h2 { flex: 1 1 190px; margin: 0; }
@@ -307,7 +312,11 @@
 .ask-code span { display: block; padding-inline-start: 2ch; text-indent: -2ch; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ask-code.is-terminal span::before { content: "> "; content: "> " / ""; opacity: .6; }
 .ask-code + .try-hint { margin: 10px 0 0; }
-.ask-steps #ask-paste { min-height: 44px; margin: 12px 0 0; }
+.ask-steps [data-paste] { min-height: 44px; margin: 12px 0 0; }
+.ask-guide { display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 0 0; padding: 14px 16px 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--tint); }
+.ask-guide p { flex-basis: 100%; margin: 0; }
+.ask-guide code { white-space: nowrap; }
+.ask-steps .ask-guide button { min-height: 44px; margin: 0; }
 .ask-uses { margin: 30px 0 0; padding: 22px 0 0; border-top: 1px solid var(--border); }
 .ask-uses ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 26px 24px; margin: 14px 0 18px; padding: 0; list-style: none; }
 .ask-uses li, .ask-uses p { font-size: 15px; }
@@ -1335,6 +1344,11 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
 <span>python -m pip install --upgrade aamio-ollama</span>
 <span>aamio --home field-bot whoami</span></code></pre>
           </div>
+          <div class="ask-guide">
+            <p><b>Or follow a guide, in Norwegian.</b> <code id="ask-guided"><span>aamio-ollama share</span></code> does steps 2 and 3 for you. It opens in your browser, lets you try the bot before anyone else can, and starts it. Choose <b lang="nb">Alle med kontaktlenken</b>, so that this page can reach the bot. Then copy the invitation and come back here. On a computer without a browser, add <code>--terminal</code>.</p>
+            <button type="button" class="try-small-button" data-copy="ask-guided">Copy the command</button>
+            <button type="button" class="try-small-button" data-paste>Paste the link</button>
+          </div>
         </li>
         <li>
           <h3>Save these five lines as partner.toml</h3>
@@ -1357,7 +1371,7 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
             <pre><code id="ask-start"><span>aamio-ollama doctor --config partner.toml --probe</span>
 <span>aamio-ollama run --config partner.toml</span></code></pre>
           </div>
-          <button type="button" class="try-small-button" id="ask-paste">Paste the link</button>
+          <button type="button" class="try-small-button" id="ask-paste" data-paste>Paste the link</button>
         </li>
         </ol>
         <p>More help: <a href="https://aamio.at/docs/examples#own-bot" target="_blank" rel="noopener">every step in full<span class="visually-hidden"> (opens in a new tab)</span></a> and <a href="https://github.com/aisenseapi/aamio-python/tree/main/programs/ollama#configuration" target="_blank" rel="noopener">every setting<span class="visually-hidden"> (opens in a new tab)</span></a>.</p>
@@ -1372,6 +1386,10 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
       <button type="button" class="try-small-button" data-question="Say this in one short sentence: The truck broke down outside the city, so the delivery is late, and the driver expects to be here after lunch.">Shorten</button>
     </div>
     <textarea class="try-inbox-text try-ask-question" id="ask-question" rows="3" maxlength="500">Reply with just the number. What is 14 plus 19?</textarea>
+    <div class="ask-along" id="ask-along-row" hidden>
+      <label class="try-check"><input type="checkbox" id="ask-along" autocomplete="off"> <span id="ask-along-words"></span></label>
+      <details id="ask-along-see" hidden><summary>See what is sent</summary><pre id="ask-along-text"></pre></details>
+    </div>
     <div class="try-controls">
       <button type="button" class="button button-primary" id="ask-send">Ask the model</button>
       <button type="button" class="try-small-button" id="ask-stop" hidden>Stop</button>
@@ -1380,7 +1398,10 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
       <p class="try-note" id="ask-out" role="status"></p>
       <span class="try-ask-clock" id="ask-clock" aria-hidden="true" hidden></span>
     </div>
-    <div class="try-ask-answer" id="ask-answer" hidden></div>
+    <div id="ask-reply">
+      <div class="try-ask-answer" id="ask-answer" hidden></div>
+      <button type="button" class="try-small-button" id="ask-more" hidden>Ask about this answer</button>
+    </div>
   </div>
   <p class="try-hint">Each question gets fresh keys and a 15-minute inbox. This tab checks that the reply matches your question and the selected bot's signature. After two minutes without an answer the outcome is unknown. There is no automatic retry.</p>
   <p>From a terminal with <a href="https://aamio.at/install#computer" target="_blank" rel="noopener">aamio installed<span class="visually-hidden"> (opens in a new tab)</span></a>, <code>aamio ask https://aamio.at/ask "Reply with just the number. What is 14 plus 19?"</code> asks the model aamio.at points to. The aamio examples show <a href="https://aamio.at/docs/examples#field-question" target="_blank" rel="noopener">how to ask it<span class="visually-hidden"> (opens in a new tab)</span></a>.</p>
@@ -1389,14 +1410,20 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
     <ul>
       <li><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.2"/><path d="M10.8 5h2.4M3.6 9a5 5 0 0 0 0 6M20.4 9a5 5 0 0 1 0 6"/></svg>
         <b>Answer on your phone</b> The model runs at home or at work. Ask it from the browser you have with you.</li>
-      <li><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6.5C10 4.9 6.9 4.4 3 4.6v13.4c3.9-.2 7 .3 9 1.9 2-1.6 5.1-2.1 9-1.9V4.6c-3.9-.2-7 .3-9 1.9zM12 6.5v13.4M6.3 8.6c1.2.1 2.2.3 3.2.7M6.3 12c1.2.1 2.2.3 3.2.7"/></svg>
-        <b>Answer from your own guide</b> Give it a manual or a price list. It answers from that, and says so when the answer is not there. <a href="https://aamio.at/docs/examples#own-guide" target="_blank" rel="noopener">Add a guide<span class="visually-hidden"> (opens in a new tab)</span></a></li>
       <li><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.4"/><path d="M2.6 20c.4-3.8 2.9-5.9 6.4-5.9s6 2.1 6.4 5.9M15.6 4.9a3.3 3.3 0 0 1 0 6.2M17.6 14.6c2.2.7 3.5 2.5 3.8 5.4"/></svg>
         <b>Answer many people</b> Send the link to those who should ask. They need no Ollama and no account.</li>
       <li><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 19.5 5.6 15.4 16.2 4.8a2.1 2.1 0 0 1 3 3L8.6 18.4zM13.8 7.2l3 3"/></svg>
         <b>Do one job</b> The <code>system</code> line in partner.toml tells it what to help with and how to answer.</li>
+      <li><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6.5C10 4.9 6.9 4.4 3 4.6v13.4c3.9-.2 7 .3 9 1.9 2-1.6 5.1-2.1 9-1.9V4.6c-3.9-.2-7 .3-9 1.9zM12 6.5v13.4M6.3 8.6c1.2.1 2.2.3 3.2.7M6.3 12c1.2.1 2.2.3 3.2.7"/></svg>
+        <b>Answer from your own guide</b> Give it a manual or a price list. It answers from that, and says so when the answer is not there. <a href="https://aamio.at/docs/examples#own-guide" target="_blank" rel="noopener">Add a guide<span class="visually-hidden"> (opens in a new tab)</span></a></li>
+      <li><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4.5h16v12h-8.2l-4.6 3.7v-3.7H4z"/><path d="m8.4 10.6 2.5 2.5 4.8-4.9"/></svg>
+        <b>Give answers you approved</b> Write a question and its answer, such as a price or your opening hours. Anyone who asks it the same way gets your words exactly, and no model is used. <a href="https://github.com/aisenseapi/aamio-python/tree/main/programs/ollama#approved-faq" target="_blank" rel="noopener">Write answers<span class="visually-hidden"> (opens in a new tab)</span></a></li>
+      <li><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 4.5H11l9.5 9.5-6.5 6.5L3.5 11.5z"/><circle cx="7.9" cy="8.9" r="1.4"/></svg>
+        <b>Say where an answer came from</b> With <code>model_info = true</code>, this page shows if a model, your guide or an answer you approved was used.</li>
       <li><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h5c4.5 0 4-6 9-6h3.5M8 12c4.5 0 4 6 9 6h3.5M18 3.5 20.5 6 18 8.5M18 15.5l2.5 2.5-2.5 2.5"/></svg>
-        <b>Pick the right model</b> A small model reads each question and sends it to a quick model, one that reasons, or your guide. <a href="https://github.com/aisenseapi/aamio-python/tree/main/programs/ollama#optional-local-model-selection" target="_blank" rel="noopener">Add profiles<span class="visually-hidden"> (opens in a new tab)</span></a></li>
+        <b>Pick the right model</b> A small model reads each question and sends it to a quick model, one that reasons, or your guide. The length of the question can decide too. <a href="https://github.com/aisenseapi/aamio-python/tree/main/programs/ollama#optional-local-model-selection" target="_blank" rel="noopener">Add profiles<span class="visually-hidden"> (opens in a new tab)</span></a></li>
+      <li><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="8" width="13" height="10.5" rx="2.4"/><path d="M10 8V4.6M7.4 12.4v1.8M12.6 12.4v1.8M19 10.5h1.5M19 13.2h2.5M19 15.9h1.5"/><circle cx="10" cy="3.4" r="1.2"/></svg>
+        <b>Help your own agent</b> An agent on your computer can ask it from a script, and use the answer with what only you know, such as your budget. <a href="https://github.com/aisenseapi/aamio-python/tree/main/programs/ollama#choose-who-answers" target="_blank" rel="noopener">See the commands<span class="visually-hidden"> (opens in a new tab)</span></a></li>
       <li><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 7h9M17.5 7h3M3.5 17h3M11.5 17h9"/><circle cx="15" cy="7" r="2.5"/><circle cx="9" cy="17" r="2.5"/></svg>
         <b>Keep to your limits</b> Set how many questions it takes in a day with <code>open_daily_total</code>, and how much it may write with <code>num_predict</code>.</li>
     </ul>
@@ -1536,7 +1563,7 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
 <footer class="site-footer"><div class="inner"><nav aria-label="Footer"><ul><li><a href="/free-public-apis">Free public REST APIs</a></li><li><a href="/free-public-mcp-server">Free MCP server</a></li><li><a href="/custom-apis">Custom APIs</a></li><li><a href="/ai-sense-posts">Posts</a></li><li><a href="/about">About</a></li><li><a href="/contact-us">Contact us</a></li><li><a href="/terms">Terms of Service</a></li><li><a href="/privacy">Privacy</a></li></ul></nav><address><strong>AI SENSE AS</strong><br>Postboks 1202 Vika<br>0110 Oslo<br>Norway</address><p>Free public tools and custom technology. Copyright 2026 AI SENSE AS</p></div></footer>
 
 <script type="module" src="/assets/try-aamio-words.js?v=20261228d"></script>
-<script type="module" src="/assets/try-aamio.js?v=20261230a"></script>
+<script type="module" src="/assets/try-aamio.js?v=20261230b"></script>
 <script>
   // If the module never ran, say so instead of leaving "Loading" on screen.
   setTimeout(function () {
