@@ -280,6 +280,7 @@ runInNewContext(source.slice(start, end), {
   $, Aamio: Peer, Keys, AamioError, AbortController, crypto, aamioFiles, usableKey,
   hashPrefix, sha256hex, threadSigningInput, parsePartner, wasmSolver: null, setWorkSolver() {},
   setText: status, setWaiting: status, describe: (error) => error.message, dismiss() {}, arrive() {}, lead: () => () => {},
+  document: { querySelectorAll: () => [] }, bindCopy() {}, bring() {},
   PAGE_WORK_SECONDS: 60, expectedSeconds: () => 300, setInterval() {}, clearInterval() {},
   async fetch(url) {
     lookups++;

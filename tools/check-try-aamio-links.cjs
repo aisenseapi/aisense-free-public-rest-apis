@@ -385,12 +385,53 @@ async function run(browser, width) {
   assert.ok((await page.textContent('#poke-link')).includes(keyBefore));
   await page.goto(origin + '/try-aamio#ask-a-model');
   await page.waitForSelector('#ask-partner:visible');
-  await page.selectOption('#ask-partner', 'mine');
-  await page.fill('#ask-key', 'invalid');
-  assert.ok(await page.isVisible('#ask-custom'));
   const outgoing = [];
   const collect = request => { if (new URL(request.url()).hostname.endsWith('aamio.at')) outgoing.push(request.method()); };
   page.on('request', collect);
+  // The film by the heading starts by itself when it is opened.
+  await page.click('#ask-a-model .video-demo-trigger');
+  const film = page.locator('.video-demo-dialog video');
+  assert.equal(await film.evaluate(video => video.src), origin + '/assets/demos/ask-a-model.mp4');
+  if (await film.evaluate(video => video.canPlayType('video/mp4; codecs="avc1.640020"'))) {
+    await page.waitForFunction(() => document.querySelector('.video-demo-dialog video').currentTime > 0);
+  }
+  await page.click('.video-demo-dialog .video-demo-close');
+  // An example fills in the question, and the button that sends it comes into sight.
+  const examples = await page.locator('#ask-examples button:visible').all();
+  assert.equal(examples.length, 3);
+  for (const example of examples) {
+    await example.click();
+    assert.equal(await page.inputValue('#ask-question'), await example.getAttribute('data-question'));
+    await inSight(page, '#ask-question', '#ask-send');
+  }
+  // What an own bot can do ends with the way to one: My bot is chosen, and its three steps come into sight.
+  await page.click('#ask-mine');
+  assert.equal(await page.inputValue('#ask-partner'), 'mine');
+  await inSight(page, '#ask-partner', '#ask-setup summary');
+  for (const copy of await page.locator('#ask-setup [data-copy]').all()) {
+    await copy.click();
+    const lines = await page.locator('#' + await copy.getAttribute('data-copy') + ' span').allTextContents();
+    assert.equal(await page.evaluate(() => window.copiedText), lines.join('\n'));
+  }
+  // The end of the steps. A browser that keeps the clipboard to itself gets the field to paste in.
+  const botLink = await page.textContent('#poke-link');
+  await page.click('#ask-paste');
+  await inSight(page, '#ask-key', '#ask-prefix');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'ask-key');
+  assert.equal(await page.inputValue('#ask-key'), '');
+  // The lines that aamio-ollama prints will do, also broken by a narrow window. The steps fold, and what is left comes into sight.
+  const printed = 'public contact link for this identity: ' + botLink;
+  for (const copied of [printed + '\r\nThe model answers.', printed.slice(0, 80) + '\r\n' + printed.slice(80)]) {
+    await page.evaluate((text) => { navigator.clipboard.readText = async () => text; }, copied);
+    await page.click('#ask-paste');
+    await page.waitForFunction(() => !document.getElementById('ask-setup').open);
+    assert.equal(await page.inputValue('#ask-key'), botLink);
+    await inSight(page, '#ask-key', '#ask-confirm');
+    await page.fill('#ask-key', 'invalid');
+    assert.ok(await page.isVisible('#ask-paste'), 'the steps are back when there is no link to use');
+  }
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the steps fit');
+  assert.ok(await page.isVisible('#ask-custom'));
   await page.click('#ask-send');
   await page.waitForSelector('#ask-out.is-bad');
   assert.match(await page.innerText('#ask-out'), /Nothing was sent/);

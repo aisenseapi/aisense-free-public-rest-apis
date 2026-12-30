@@ -272,6 +272,55 @@
 .try-earshot-timer { font-family: var(--mono); font-size: .85rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .try-ask-answer { margin: 12px 0 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
 .try-ask-answer[hidden] { display: none; }
+/* Ask a model: the film by the heading, examples to press, the three steps to a bot of one's own, and what it is good for. */
+.try-panel .video-demo-heading { margin: 0 0 10px; }
+.try-panel .video-demo-heading h2 { flex: 1 1 190px; margin: 0; }
+.ask-examples { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
+.ask-examples button { min-height: 44px; }
+.try-aamio #ask-setup { margin: 14px 0 18px; }
+/* It moves twice when the steps come up, and then stands still. */
+.ask-way { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 14px; max-width: 520px; margin: 0 0 22px; padding: 14px 18px; border: 1px solid var(--border); border-radius: 10px; background: var(--tint); }
+.ask-end { display: grid; justify-items: center; gap: 4px; color: var(--ink); font-size: 14px; font-weight: 600; white-space: nowrap; }
+.ask-end svg { color: var(--blue); }
+.ask-road { display: grid; gap: 8px; }
+.ask-road i { position: relative; display: block; height: 30px; background: radial-gradient(circle, var(--muted) 1.4px, transparent 1.8px) center / 12px 6px repeat-x; font-style: normal; }
+.ask-road b { position: absolute; top: 1px; left: 100%; display: flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px; border-radius: 99px; background: var(--accent); color: #fff; font-size: 13px; font-weight: 600; white-space: nowrap; transform: translateX(-100%); }
+.ask-road i + i b { left: 0; background: var(--ok-bg); color: var(--ok-ink); transform: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .ask-road b { animation: ask-there 2.4s ease-in-out 2; }
+  .ask-road i + i b { animation-name: ask-back; }
+}
+@keyframes ask-there { 0% { left: 0; opacity: 0; transform: none; } 8% { opacity: 1; } 42%, 100% { left: 100%; transform: translateX(-100%); } }
+@keyframes ask-back { 0%, 50% { left: 100%; opacity: 0; transform: translateX(-100%); } 58% { opacity: 1; } 92%, 100% { left: 0; transform: none; } }
+.ask-steps { margin: 0; padding: 0; list-style: none; counter-reset: step; }
+.ask-steps li { position: relative; counter-increment: step; padding-block-end: 20px; padding-inline-start: 44px; }
+.ask-steps li::before { content: counter(step); position: absolute; inset-block-start: 0; inset-inline-start: 0; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: #fff; font: 700 15px/28px var(--sans); text-align: center; }
+.ask-steps li:not(:last-child)::after { content: ""; position: absolute; inset-block: 36px 8px; inset-inline-start: 13px; width: 2px; background: var(--border); }
+.ask-steps h3 { margin: 0 0 4px; font-size: 17px; line-height: 28px; }
+.ask-steps p { margin: 0 0 10px; font-size: 15px; }
+.ask-code { overflow: hidden; border-radius: 8px; background: var(--code-bg); }
+.ask-code > p { display: flex; align-items: center; justify-content: space-between; gap: 12px; max-width: none; margin: 0; padding: 6px 8px 6px 14px; border-bottom: 1px solid #ffffff24; color: var(--code-fg); font-size: 13px; }
+.ask-code .try-small-button { border-color: #ffffff52; background: none; color: inherit; }
+.ask-code .try-small-button:hover { border-color: #fff; background: #ffffff1f; color: #fff; }
+.ask-code pre { margin: 0; padding: 12px 14px; border-radius: 0; white-space: normal; }
+/* Every line is a block of its own, so that a long one that breaks is still seen to be one line. */
+.ask-code span { display: block; padding-inline-start: 2ch; text-indent: -2ch; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ask-code.is-terminal span::before { content: "> "; content: "> " / ""; opacity: .6; }
+.ask-code + .try-hint { margin: 10px 0 0; }
+.ask-steps #ask-paste { min-height: 44px; margin: 12px 0 0; }
+.ask-uses { margin: 30px 0 0; padding: 22px 0 0; border-top: 1px solid var(--border); }
+.ask-uses ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 26px 24px; margin: 14px 0 18px; padding: 0; list-style: none; }
+.ask-uses li, .ask-uses p { font-size: 15px; }
+.ask-uses svg { display: block; margin: 0 0 8px; color: var(--blue); }
+.ask-uses b { display: block; margin: 0 0 4px; color: var(--ink); }
+.ask-uses button { min-height: 44px; }
+@media (max-width: 760px) {
+  .ask-way { gap: 10px; padding: 12px; }
+  .ask-steps li { padding-inline-start: 38px; }
+  .ask-uses ul { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  .ask-uses li { position: relative; padding-inline-start: 42px; }
+  .ask-uses svg { position: absolute; inset-inline-start: 0; top: 2px; }
+}
 /* Notices for what arrives out of sight: one per kind at the bottom of the screen, until it is seen. */
 .try-notices { position: fixed; z-index: 40; inset-inline-end: 20px; bottom: 20px; display: grid; gap: 8px; width: min(380px, calc(100vw - 24px)); pointer-events: none; }
 .try-notice { display: flex; align-items: stretch; overflow: hidden; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--ink); box-shadow: 0 8px 28px rgb(0 0 0 / 0.22); pointer-events: auto; }
@@ -651,7 +700,7 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
 </style>
 <!-- video-demo -->
 <link rel="stylesheet" href="/assets/video-demo.css">
-<script defer src="/assets/video-demo.js" data-page="try-aamio"></script>
+<script defer src="/assets/video-demo.js?v=20261230a" data-page="try-aamio"></script>
 <!-- /video-demo -->
 </head>
 
@@ -1253,8 +1302,8 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
 </section>
 
 <section class="try-panel" id="ask-a-model" role="tabpanel" aria-labelledby="tab-ask-a-model" hidden>
-  <h2>Ask a model</h2>
-  <p>Ask the public field bot or use your own aamio-ollama bot.</p>
+  <h2 data-demo="ask-a-model">Ask a model</h2>
+  <p>Ask the public field bot, or ask a model on your own computer from any browser.</p>
   <div class="try-card">
     <label class="try-inbox-label" for="ask-partner">Who should answer?</label>
     <select id="ask-partner" autocomplete="off">
@@ -1264,12 +1313,64 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
     <div id="ask-custom" hidden>
       <label for="ask-key">Bot contact link or public key</label>
       <input id="ask-key" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="https://poke.aamio.at/...">
-      <p class="try-hint">Use an open aamio-ollama bot that accepts pokes. If it is offline, this page keeps your choice. Only you can switch back.</p>
+      <p class="try-hint">Every open aamio-ollama bot has a link like this. If yours is offline, this page asks no other bot.</p>
       <p class="try-note" id="ask-prefix" role="status"></p>
-      <label class="try-check"><input type="checkbox" id="ask-confirm" autocomplete="off"> I checked the full public key with the bot's owner.</label>
+      <details id="ask-setup" open>
+        <summary>No bot yet? Set one up in three steps</summary>
+        <div class="ask-way" role="img" aria-label="The question goes sealed from this page to your computer. The model answers there, and the signed answer comes back.">
+          <span class="ask-end"><svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="6.5" y="2" width="11" height="20" rx="2.4"/><path d="M10.6 4.4h2.8M9.3 8.5h5.4M9.3 11.5h3.4"/></svg>This page</span>
+          <span class="ask-road">
+            <i><b><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Question</b></i>
+            <i><b><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.6 4.6L19 7.4"/></svg>Answer</b></i>
+          </span>
+          <span class="ask-end"><svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3.5" width="20" height="13.5" rx="1.8"/><path d="M12 17v3.5M8 20.5h8"/><rect x="9.2" y="7.4" width="5.6" height="5.6" rx="1"/><path d="M10.6 7.4V5.9M13.4 7.4V5.9M10.6 14.5V13M13.4 14.5V13M9.2 8.9H7.7M9.2 11.5H7.7M16.3 8.9h-1.5M16.3 11.5h-1.5" stroke-width="1.1"/></svg>Your computer</span>
+        </div>
+        <ol class="ask-steps">
+        <li>
+          <h3>Install the bot where the model will run</h3>
+          <p>You need <a href="https://ollama.com/download" target="_blank" rel="noopener">Ollama<span class="visually-hidden"> (opens in a new tab)</span></a> and Python 3.11 or later. Open a terminal in an empty folder. The model here is a 6 GB download, and one you already have works too. The last line makes the key your bot is known by.</p>
+          <div class="ask-code is-terminal">
+            <p>Terminal <button type="button" class="try-small-button" data-copy="ask-install">Copy</button></p>
+            <pre><code id="ask-install"><span>ollama pull gemma4:e4b-it-qat</span>
+<span>python -m pip install --upgrade aamio-ollama</span>
+<span>aamio --home field-bot whoami</span></code></pre>
+          </div>
+        </li>
+        <li>
+          <h3>Save these five lines as partner.toml</h3>
+          <p>Put the file in the same folder. With <code>open</code>, anyone who has the link can ask. With <code>poke</code>, they can reach the bot.</p>
+          <div class="ask-code">
+            <p>partner.toml <button type="button" class="try-small-button" data-copy="ask-config">Copy</button></p>
+            <pre><code id="ask-config"><span>home = "field-bot"</span>
+<span>model = "gemma4:e4b-it-qat"</span>
+<span>think = false</span>
+<span>open = true</span>
+<span>poke = true</span></code></pre>
+          </div>
+          <p class="try-hint">Another model? Write its name the way <code>ollama list</code> shows it, and leave out <code>think</code> if the check in step 3 says so.</p>
+        </li>
+        <li>
+          <h3>Start the bot and paste its link</h3>
+          <p>The first line checks everything and prints a public contact link. Copy all of it, with <code>#key=</code> and what follows. The second line starts the bot. Leave it running.</p>
+          <div class="ask-code is-terminal">
+            <p>Terminal <button type="button" class="try-small-button" data-copy="ask-start">Copy</button></p>
+            <pre><code id="ask-start"><span>aamio-ollama doctor --config partner.toml --probe</span>
+<span>aamio-ollama run --config partner.toml</span></code></pre>
+          </div>
+          <button type="button" class="try-small-button" id="ask-paste">Paste the link</button>
+        </li>
+        </ol>
+        <p>More help: <a href="https://aamio.at/docs/examples#own-bot" target="_blank" rel="noopener">every step in full<span class="visually-hidden"> (opens in a new tab)</span></a> and <a href="https://github.com/aisenseapi/aamio-python/tree/main/programs/ollama#configuration" target="_blank" rel="noopener">every setting<span class="visually-hidden"> (opens in a new tab)</span></a>.</p>
+      </details>
+      <label class="try-check"><input type="checkbox" id="ask-confirm" autocomplete="off"> This is my bot, or I checked the full public key with its owner.</label>
     </div>
     <p class="try-hint">The public board sees a contact request with the bot's key prefix. Your question is sealed to that bot. Its operator can read it.</p>
     <label class="try-inbox-label" for="ask-question">Your question</label>
+    <div class="ask-examples" id="ask-examples" role="group" aria-label="Examples to try">
+      <button type="button" class="try-small-button" data-question="What does E12 mean? E12 = low voltage.">Explain a code</button>
+      <button type="button" class="try-small-button" data-question="Translate to Spanish: The meeting is moved to Friday at 10.">Translate</button>
+      <button type="button" class="try-small-button" data-question="Say this in one short sentence: The truck broke down outside the city, so the delivery is late, and the driver expects to be here after lunch.">Shorten</button>
+    </div>
     <textarea class="try-inbox-text try-ask-question" id="ask-question" rows="3" maxlength="500">Reply with just the number. What is 14 plus 19?</textarea>
     <div class="try-controls">
       <button type="button" class="button button-primary" id="ask-send">Ask the model</button>
@@ -1283,6 +1384,25 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
   </div>
   <p class="try-hint">Each question gets fresh keys and a 15-minute inbox. This tab checks that the reply matches your question and the selected bot's signature. After two minutes without an answer the outcome is unknown. There is no automatic retry.</p>
   <p>From a terminal with <a href="https://aamio.at/install#computer" target="_blank" rel="noopener">aamio installed<span class="visually-hidden"> (opens in a new tab)</span></a>, <code>aamio ask https://aamio.at/ask "Reply with just the number. What is 14 plus 19?"</code> asks the model aamio.at points to. The aamio examples show <a href="https://aamio.at/docs/examples#field-question" target="_blank" rel="noopener">how to ask it<span class="visually-hidden"> (opens in a new tab)</span></a>.</p>
+  <div class="ask-uses">
+    <h3>What your own bot can do</h3>
+    <ul>
+      <li><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.2"/><path d="M10.8 5h2.4M3.6 9a5 5 0 0 0 0 6M20.4 9a5 5 0 0 1 0 6"/></svg>
+        <b>Answer on your phone</b> The model runs at home or at work. Ask it from the browser you have with you.</li>
+      <li><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6.5C10 4.9 6.9 4.4 3 4.6v13.4c3.9-.2 7 .3 9 1.9 2-1.6 5.1-2.1 9-1.9V4.6c-3.9-.2-7 .3-9 1.9zM12 6.5v13.4M6.3 8.6c1.2.1 2.2.3 3.2.7M6.3 12c1.2.1 2.2.3 3.2.7"/></svg>
+        <b>Answer from your own guide</b> Give it a manual or a price list. It answers from that, and says so when the answer is not there. <a href="https://aamio.at/docs/examples#own-guide" target="_blank" rel="noopener">Add a guide<span class="visually-hidden"> (opens in a new tab)</span></a></li>
+      <li><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.4"/><path d="M2.6 20c.4-3.8 2.9-5.9 6.4-5.9s6 2.1 6.4 5.9M15.6 4.9a3.3 3.3 0 0 1 0 6.2M17.6 14.6c2.2.7 3.5 2.5 3.8 5.4"/></svg>
+        <b>Answer many people</b> Send the link to those who should ask. They need no Ollama and no account.</li>
+      <li><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 19.5 5.6 15.4 16.2 4.8a2.1 2.1 0 0 1 3 3L8.6 18.4zM13.8 7.2l3 3"/></svg>
+        <b>Do one job</b> The <code>system</code> line in partner.toml tells it what to help with and how to answer.</li>
+      <li><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h5c4.5 0 4-6 9-6h3.5M8 12c4.5 0 4 6 9 6h3.5M18 3.5 20.5 6 18 8.5M18 15.5l2.5 2.5-2.5 2.5"/></svg>
+        <b>Pick the right model</b> A small model reads each question and sends it to a quick model, one that reasons, or your guide. <a href="https://github.com/aisenseapi/aamio-python/tree/main/programs/ollama#optional-local-model-selection" target="_blank" rel="noopener">Add profiles<span class="visually-hidden"> (opens in a new tab)</span></a></li>
+      <li><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 7h9M17.5 7h3M3.5 17h3M11.5 17h9"/><circle cx="15" cy="7" r="2.5"/><circle cx="9" cy="17" r="2.5"/></svg>
+        <b>Keep to your limits</b> Set how many questions it takes in a day with <code>open_daily_total</code>, and how much it may write with <code>num_predict</code>.</li>
+    </ul>
+    <p>For people you name there is a private bot. It answers only their keys, also over your local network, and can keep a prepaid balance for each of them with a signed receipt for every answer charged. They ask from a terminal, because this page makes a new key for every question. <a href="https://aamio.at/docs/examples#model" target="_blank" rel="noopener">Start a private bot<span class="visually-hidden"> (opens in a new tab)</span></a></p>
+    <button type="button" class="try-small-button" id="ask-mine">Set up my bot</button>
+  </div>
 </section>
 
 <section class="try-panel" id="live-desk" role="tabpanel" aria-labelledby="tab-live-desk" hidden>
@@ -1416,7 +1536,7 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
 <footer class="site-footer"><div class="inner"><nav aria-label="Footer"><ul><li><a href="/free-public-apis">Free public REST APIs</a></li><li><a href="/free-public-mcp-server">Free MCP server</a></li><li><a href="/custom-apis">Custom APIs</a></li><li><a href="/ai-sense-posts">Posts</a></li><li><a href="/about">About</a></li><li><a href="/contact-us">Contact us</a></li><li><a href="/terms">Terms of Service</a></li><li><a href="/privacy">Privacy</a></li></ul></nav><address><strong>AI SENSE AS</strong><br>Postboks 1202 Vika<br>0110 Oslo<br>Norway</address><p>Free public tools and custom technology. Copyright 2026 AI SENSE AS</p></div></footer>
 
 <script type="module" src="/assets/try-aamio-words.js?v=20261228d"></script>
-<script type="module" src="/assets/try-aamio.js?v=20261229c"></script>
+<script type="module" src="/assets/try-aamio.js?v=20261230a"></script>
 <script>
   // If the module never ran, say so instead of leaving "Loading" on screen.
   setTimeout(function () {

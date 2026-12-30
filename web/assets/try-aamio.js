@@ -2964,13 +2964,23 @@ function ollamaOf(body) {
   return spec && typeof spec === "object" && Number.isInteger(spec.v) && spec.v === 1 ? spec : {};
 }
 
-// Editing either field invalidates approval and moves old answers out of the way.
+// Editing either field invalidates approval and moves old answers out of the way. The three steps to a bot stand open
+// until there is a link to use, and fold then, so that the question is what comes next.
+const askExamples = [...document.querySelectorAll("#ask-examples button")];
+let linked = null;
+// aamio-ollama prints the link at the end of a line. The whole line will do as well.
+const printed = (text) => /https:\/\/poke\.aamio\.at\/[0-9a-f]{8}#key=[\w-]{43}(?![\w-])/.exec(text)?.[0] ?? text.trim();
 function refreshPartner() {
   const custom = $("ask-partner").value === "mine";
   $("ask-custom").hidden = !custom;
   $("ask-confirm").checked = false;
-  const value = $("ask-key").value.trim();
+  const value = printed($("ask-key").value);
+  if (value !== $("ask-key").value.trim()) $("ask-key").value = value;
   const bot = custom && parsePartner(value);
+  if (custom && linked !== Boolean(bot)) {
+    linked = Boolean(bot);
+    $("ask-setup").open = !linked;
+  }
   setText($("ask-prefix"), bot ? `Key prefix ${bot.prefix}. Full key ${bot.key}`
     : custom && value ? "Check the full contact link and its key, or paste the 43-character public key." : "",
     custom && value && !bot ? "is-bad" : "");
@@ -2982,6 +2992,41 @@ function refreshPartner() {
 $("ask-partner").addEventListener("change", refreshPartner);
 $("ask-key").addEventListener("input", refreshPartner);
 refreshPartner();
+for (const example of askExamples) example.addEventListener("click", () => {
+  $("ask-question").value = example.dataset.question;
+  bring($("ask-question"), $("ask-send"));
+});
+for (const button of document.querySelectorAll("#ask-setup [data-copy]")) bindCopy(button, $(button.dataset.copy));
+$("ask-mine").addEventListener("click", () => {
+  $("ask-partner").value = "mine";
+  refreshPartner();
+  $("ask-setup").open = true;
+  const card = $("ask-partner").parentElement;
+  bring(card, card, [card.firstElementChild, $("ask-setup").firstElementChild]);
+});
+// The end of the steps: the link goes from the clipboard to its field, and what is left to do comes into sight. Other words
+// on the clipboard are left alone, and a browser that does not let the page read it leaves the pasting to the visitor.
+$("ask-paste").addEventListener("click", async () => {
+  let copied = "";
+  try {
+    copied = await navigator.clipboard.readText();
+  } catch { /* Then the field is where to paste. */ }
+  if (askRun) return;
+  // A narrow window can break the line in two, and the break comes with it when it is copied.
+  const link = [copied, copied.replace(/[\r\n]+/g, "")].map(printed).find(parsePartner);
+  if (link) {
+    $("ask-key").value = link;
+    refreshPartner();
+  }
+  // The visitor may have pasted it by hand while the browser asked.
+  if (linked) {
+    bring($("ask-key"), $("ask-send"), [$("ask-key"), $("ask-confirm")]);
+    return;
+  }
+  setText($("ask-prefix"), "Paste the link here. It starts with https://poke.aamio.at/ and ends with the key.");
+  $("ask-key").focus({ preventScroll: true });
+  bring($("ask-key"), $("ask-prefix"));
+});
 
 // A pasted contact is data. Only a deliberate choice of the public bot can use the alias.
 async function askTarget(signal) {
@@ -3129,7 +3174,7 @@ $("ask-send").addEventListener("click", async () => {
   if (askRun) return;
   const stop = new AbortController();
   askRun = stop;
-  const controls = ["ask-partner", "ask-key", "ask-confirm", "ask-question", "ask-send"].map($);
+  const controls = [...["ask-partner", "ask-key", "ask-confirm", "ask-question", "ask-send", "ask-mine", "ask-paste"].map($), ...askExamples];
   controls.forEach((control) => { control.disabled = true; });
   $("ask-stop").hidden = false;
   try {
