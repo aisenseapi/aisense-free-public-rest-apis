@@ -2800,6 +2800,79 @@ const scenarios = {
   // The same with the roles turned, on the smallest phone.
   back: (browser) => scenarios.sound(browser, 'computer', 'small'),
 
+  // A bot on another computer, as aamio-ollama 0.4.0 answers from there: it finds the poke, says where to ask, and answers
+  // each question by itself, one of them with words its owner approved. The next question about an answer is one press away.
+  async bot(browser, screen = 'phone') {
+    const aamio = world();
+    const [a, b] = await Promise.all([device(browser, aamio, screen, '#ask-a-model'), device(browser, aamio, 'computer', '')]);
+    const link = await b.evaluate(async () => {
+      const { Aamio, Keys, hashPrefix } = await import('aamio');
+      const client = new Aamio({ keys: Keys.generate() });
+      const prefix = hashPrefix(client.keys.public);
+      const door = await client.open({ ttl: 900, allow: ['*'] });
+      const answers = { 'What does a wheel change cost?': ['240 kroner per wheel.', { source: 'faq' }] };
+      const mark = (kind, more) => ({ auto: 'replied', ollama: { v: 1, kind, ...more } });
+      window.received = [];
+      (async () => {
+        const greeted = new Set();
+        for (let after = 0; ;) {
+          const { posts } = await client.board.find({ tags: ['poke.' + prefix], kind: 'need' });
+          for (const post of posts) {
+            if (greeted.has(post.id)) continue;
+            greeted.add(post.id);
+            await client.send(post.w, { text: 'Hello', reply_to: door.w, post: post.id, data: mark('hello') }, { encryptTo: post.key });
+          }
+          const page = await client.read(door, { after, wait: 1 });
+          for (const { seq, sha256, from, json } of page.messages) {
+            after = seq;
+            window.received.push(json.text);
+            const [text, more] = answers[json.text] ?? ['960 kroner.', { source: 'model', model: 'gemma4:e4b' }];
+            await client.send(json.reply_to, { text, re: sha256, data: mark('answer', { id: json.data.ollama.id, ...more }) }, { encryptTo: from });
+          }
+        }
+      })().catch((error) => { window.botStopped = String(error); });
+      return `https://poke.aamio.at/${prefix}#key=${client.keys.public}`;
+    });
+    const answered = async (words, says) => {
+      await a.waitForFunction((text) => document.getElementById('ask-answer').textContent === text, words);
+      await a.waitForFunction(() => !document.getElementById('ask-send').disabled);
+      assert.ok((await a.innerText('#ask-out')).endsWith(says), await a.innerText('#ask-out'));
+      await inView(a, ['#ask-answer', '#ask-more']);
+    };
+    await a.selectOption('#ask-partner', 'mine');
+    await a.fill('#ask-key', link);
+    await a.check('#ask-confirm');
+    assert.ok(await a.isHidden('#ask-along-row') && await a.isHidden('#ask-more'));
+    await a.fill('#ask-question', 'What does a wheel change cost?');
+    await a.click('#ask-send');
+    await answered('240 kroner per wheel.', 'It says its owner wrote this answer and no model was used.');
+    // One press: the field is empty and ready to write in, and what goes along is said right by it.
+    await a.click('#ask-more');
+    await inView(a, ['#ask-question', '#ask-along-row', '#ask-send']);
+    assert.deepEqual(await a.evaluate(() => [document.activeElement.id, document.activeElement.value, document.getElementById('ask-along').checked]), ['ask-question', '', true]);
+    await a.keyboard.type('What do four wheels cost?');
+    await a.click('#ask-along-see summary');
+    const both = 'Q: What does a wheel change cost?\nA: 240 kroner per wheel.\n\nWhat do four wheels cost?';
+    assert.equal(await a.textContent('#ask-along-text'), both);
+    await a.click('#ask-send');
+    await answered('960 kroner.', 'It says gemma4:e4b wrote this.');
+    // The next one goes alone unless the visitor says otherwise, and the bot gives its owner's words again.
+    assert.ok(!await a.isChecked('#ask-along') && await a.isHidden('#ask-along-see'));
+    await a.fill('#ask-question', 'What does a wheel change cost?');
+    await a.click('#ask-send');
+    await answered('240 kroner per wheel.', 'no model was used.');
+    assert.deepEqual(await b.evaluate(() => [window.received, window.botStopped]), [['What does a wheel change cost?', both, 'What does a wheel change cost?'], undefined]);
+    assert.ok(await a.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'everything fits across the screen');
+    assert.equal(aamio.inboxes.size, 1, 'every question closed its own inbox, and the door is left');
+    assert.ok(aamio.posts.every((post) => post.gone), 'no contact request is left on the board');
+    // Another bot gets nothing of this.
+    await a.selectOption('#ask-partner', 'public');
+    assert.ok(await a.isHidden('#ask-along-row') && await a.isHidden('#ask-more'));
+    return [a, b];
+  },
+  botSmall: (browser) => scenarios.bot(browser, 'small'),
+  botComputer: (browser) => scenarios.bot(browser, 'computer'),
+
   // In another view the words come as a notice, and the conversation is one press away.
   async elsewhere(browser) {
     const aamio = world();
@@ -3114,7 +3187,7 @@ const scenarios = {
   // what came while the question stood there.
   async leaving(browser) {
     const aamio = world();
-    const asks = async (page, leave, { meanwhile = async () => {}, stay = true } = {}) => {
+    const asks = async (page, leave, { meanwhile = async () => {}, stay = true, goes = !stay } = {}) => {
       const asked = [];
       const answer = async (dialog) => {
         asked.push(dialog.type());
@@ -3124,6 +3197,8 @@ const scenarios = {
       page.on('dialog', answer);
       await page.evaluate(() => { window.mark = 7; });
       await leave();
+      // A new page can take seconds to begin on a machine that looks names up slowly, so one that is due is waited for.
+      if (goes) await page.waitForFunction(() => window.mark !== 7, null, { timeout: 15000 }).catch(() => {});
       await pause(800);
       page.off('dialog', answer);
       return [asked.join(), await page.evaluate(() => window.mark === 7)];
@@ -3133,7 +3208,7 @@ const scenarios = {
     // Someone who has pressed around, and has nothing open.
     const c = await device(browser, aamio, 'phone', '');
     await c.click('#start-scan');
-    assert.deepEqual(await asks(c, anew(c)), gone, 'nothing is open, and nothing is asked');
+    assert.deepEqual(await asks(c, anew(c), { goes: true }), gone, 'nothing is open, and nothing is asked');
     const { a, link } = await cardShown(browser, aamio, 'computer');
     assert.deepEqual(await asks(a, anew(a)), asked, 'a card is shown');
     const b = await device(browser, aamio, 'small', new URL(link).hash);
@@ -3154,7 +3229,7 @@ const scenarios = {
     await says(b, 'Still here');
     await reads(a, 'Still here');
     await expireInbox(b, aamio);
-    assert.deepEqual(await asks(b, anew(b)), gone, 'the inbox has expired');
+    assert.deepEqual(await asks(b, anew(b), { goes: true }), gone, 'the inbox has expired');
     assert.deepEqual(await asks(a, anew(a), { stay: false }), ['beforeunload', false], 'whoever leaves, leaves');
     return [a, b, c];
   },

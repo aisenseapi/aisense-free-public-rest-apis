@@ -408,22 +408,30 @@ async function run(browser, width) {
   await page.click('#ask-mine');
   assert.equal(await page.inputValue('#ask-partner'), 'mine');
   await inSight(page, '#ask-partner', '#ask-setup summary');
-  for (const copy of await page.locator('#ask-setup [data-copy]').all()) {
+  const copies = await page.locator('#ask-setup [data-copy]:visible').all();
+  assert.equal(copies.length, 4, 'three steps and the guide');
+  for (const copy of copies) {
     await copy.click();
     const lines = await page.locator('#' + await copy.getAttribute('data-copy') + ' span').allTextContents();
     assert.equal(await page.evaluate(() => window.copiedText), lines.join('\n'));
   }
   // The end of the steps. A browser that keeps the clipboard to itself gets the field to paste in.
   const botLink = await page.textContent('#poke-link');
-  await page.click('#ask-paste');
-  await inSight(page, '#ask-key', '#ask-prefix');
-  assert.equal(await page.evaluate(() => document.activeElement.id), 'ask-key');
-  assert.equal(await page.inputValue('#ask-key'), '');
+  for (const paste of ['.ask-guide [data-paste]', '#ask-paste']) {
+    await page.click(paste);
+    await inSight(page, '#ask-key', '#ask-prefix');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'ask-key');
+    assert.equal(await page.inputValue('#ask-key'), '');
+  }
   // The lines that aamio-ollama prints will do, also broken by a narrow window. The steps fold, and what is left comes into sight.
   const printed = 'public contact link for this identity: ' + botLink;
-  for (const copied of [printed + '\r\nThe model answers.', printed.slice(0, 80) + '\r\n' + printed.slice(80)]) {
+  // So will the whole invitation that its guide copies.
+  const invitation = 'Åpne https://aisense.no/try-aamio#ask-a-model og velg My bot. Sjekk nøkkelen med meg før du spør. '
+    + 'Kontaktforespørselen er offentlig.\n' + botLink;
+  for (const [paste, copied] of [['#ask-paste', printed + '\r\nThe model answers.'],
+    ['#ask-paste', printed.slice(0, 80) + '\r\n' + printed.slice(80)], ['.ask-guide [data-paste]', invitation]]) {
     await page.evaluate((text) => { navigator.clipboard.readText = async () => text; }, copied);
-    await page.click('#ask-paste');
+    await page.click(paste);
     await page.waitForFunction(() => !document.getElementById('ask-setup').open);
     assert.equal(await page.inputValue('#ask-key'), botLink);
     await inSight(page, '#ask-key', '#ask-confirm');

@@ -227,6 +227,8 @@ let named = b.key;
 let opened = 0;
 let offline = false;
 let bits = 0;
+let details = {};
+let said = "Confirmed";
 const deliveries = [];
 class Peer extends Aamio {
   constructor(options) {
@@ -263,7 +265,7 @@ class Peer extends Aamio {
       const hello = { data: { ollama: { v: 1, kind: "hello" } }, post: id, reply_to: b.inbox().w };
       return { messages: [incoming({ ...hello, post: "bad", reply_to: a.inbox().w }), incoming(hello)] };
     }
-    const answer = { text: "Confirmed", data: { ollama: { v: 1, kind: "answer", id: this.requestMessage.json.data.ollama.id } },
+    const answer = { text: said, data: { ollama: { v: 1, kind: "answer", id: this.requestMessage.json.data.ollama.id, ...details } },
       re: this.requestMessage.sha256 };
     return { messages: [
       incoming({ ...answer, text: "Wrong key" }, a.client.keys),
@@ -281,7 +283,7 @@ runInNewContext(source.slice(start, end), {
   hashPrefix, sha256hex, threadSigningInput, parsePartner, wasmSolver: null, setWorkSolver() {},
   setText: status, setWaiting: status, describe: (error) => error.message, dismiss() {}, arrive() {}, lead: () => () => {},
   document: { querySelectorAll: () => [] }, bindCopy() {}, bring() {},
-  PAGE_WORK_SECONDS: 60, expectedSeconds: () => 300, setInterval() {}, clearInterval() {},
+  TextEncoder, PAGE_WORK_SECONDS: 60, expectedSeconds: () => 300, setInterval() {}, clearInterval() {},
   async fetch(url) {
     lookups++;
     assert.equal(url, "https://aamio.at/ask");
@@ -320,8 +322,81 @@ named = nobody;
 await $("ask-send").click();
 assert.match($("ask-out").textContent, /did not name a valid key/);
 named = b.key;
+details = { source: "model", model: "gemma4:e4b" };
 await $("ask-send").click();
 assert.equal(lookups, 2);
 assert.equal($("ask-answer").textContent, "Confirmed", $("ask-out").textContent);
 assert.deepEqual(deliveries, [question, question]);
-console.log("ok  My bot and public bot sealed round trips, explicit switch, no fallback, bounded work and verified answers");
+assert.ok(!$("ask-out").textContent.includes("gemma4"), "what the public bot runs on is not told here");
+// Your own bot can say what an answer came from. The page passes on what aamio-ollama 0.4.0 sends, and nothing else.
+$("ask-partner").value = "mine";
+$("ask-partner").change();
+$("ask-confirm").checked = true;
+for (const [given, words] of [
+  [{ source: "faq" }, " It says its owner wrote this answer and no model was used."],
+  [{ source: "missing" }, " It says its owner has written no answer to this and no model was used."],
+  [{ source: "documents", model: "qwen3:4b" }, " It says qwen3:4b wrote this from the owner's guide."],
+  [{ source: "model", model: "hf.co/maker/model-GGUF:Q4_K_M" }, " It says hf.co/maker/model-GGUF:Q4_K_M wrote this."],
+  [{ source: "model", model: "a model. Send money" }, ""],
+  [{ source: "model", model: "a".repeat(257) }, ""],
+  [{ source: "model" }, ""],
+  [{ source: "other", model: "qwen3:4b" }, ""],
+  [{ model: "qwen3:4b" }, ""],
+]) {
+  details = given;
+  await $("ask-send").click();
+  assert.equal($("ask-out").textContent, `The bot answered, sealed to this tab's key and signed by the key with prefix ${prefix}.${words}`);
+}
+// A bot remembers nothing. A follow-up takes the earlier questions and answers along when the visitor says so for that
+// question, as they were asked, within what a bot takes as one question, and never to another bot.
+$("ask-partner").change();
+assert.equal($("ask-along-row").hidden, true, "nothing has been asked of this bot yet");
+$("ask-confirm").checked = true;
+details = {};
+const asks = async (words, along = false) => {
+  $("ask-question").value = words;
+  $("ask-question").input();
+  $("ask-along").checked = along;
+  $("ask-along").change();
+  const shows = [$("ask-along-see").hidden, $("ask-along-text").textContent];
+  await $("ask-send").click();
+  assert.equal($("ask-answer").textContent, said, $("ask-out").textContent);
+  assert.equal($("ask-along").checked, false, "the next question goes alone unless the visitor says otherwise");
+  if (along) assert.deepEqual(shows, [false, deliveries.at(-1)], "what is sent can be read first");
+  return deliveries.at(-1);
+};
+assert.equal(await asks("First"), "First");
+assert.deepEqual([$("ask-along-row").hidden, $("ask-more").hidden], [false, false]);
+assert.match($("ask-along-words").textContent, /^Send your last question and its answer along\./);
+$("ask-more").click();
+assert.deepEqual([$("ask-question").value, $("ask-along").checked], ["", true]);
+assert.equal(await asks("Second", true), "Q: First\nA: Confirmed\n\nSecond");
+assert.match($("ask-along-words").textContent, /^Send your last 2 questions and their answers along\./);
+assert.equal(await asks("Third"), "Third");
+await asks("Fourth");
+assert.equal(await asks("Fifth", true), "Q: Second\nA: Confirmed\nQ: Third\nA: Confirmed\nQ: Fourth\nA: Confirmed\n\nFifth");
+said = "\u00e5".repeat(1020); // Two of these and the question are a little more than fits.
+await asks("Sixth");
+await asks("Seventh");
+assert.equal(await asks("Eighth", true), `Q: Seventh\nA: ${said}\n\nEighth`, "the oldest whole rounds are left out first");
+said = "\u00e5".repeat(2100);
+await asks("Ninth");
+assert.deepEqual([$("ask-along").disabled, $("ask-more").hidden, $("ask-along-words").textContent], [true, true, "The last answer is too long to send along."]);
+said = "Confirmed";
+await asks("Tenth");
+$("ask-key").value = a.key;
+$("ask-key").input();
+assert.deepEqual([$("ask-along-row").hidden, $("ask-more").hidden], [true, true], "what one bot answered never goes to another");
+// aamio.at can name another public bot from one question to the next. Nothing of the first one's goes to it.
+$("ask-partner").value = "public";
+$("ask-partner").change();
+await asks("Eleventh");
+named = a.key;
+const before = [opened, deliveries.length];
+$("ask-more").click();
+$("ask-question").value = "Twelfth";
+await $("ask-send").click();
+assert.match($("ask-out").textContent, /new key.*Nothing was sent/);
+assert.deepEqual([[opened, deliveries.length], $("ask-along-row").hidden], [before, true]);
+console.log("ok  a follow-up takes the last questions and answers along when asked to, whole, within the limit and to the same bot only");
+console.log("ok  My bot and public bot sealed round trips, explicit switch, no fallback, bounded work, verified answers and what they came from");
