@@ -440,6 +440,18 @@ async function run(browser, width) {
   }
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the steps fit');
   assert.ok(await page.isVisible('#ask-custom'));
+  // Others get a link of our own, which the field and the paste buttons take as well.
+  assert.ok(await page.isHidden('#ask-share'), 'there is no bot to pass on');
+  await page.fill('#ask-key', botLink);
+  await page.click('#ask-share');
+  const forOthers = await page.evaluate(() => window.copiedText);
+  assert.equal(forOthers, botLink.replace('https://poke.aamio.at/', 'https://aisense.no/try-aamio#ask-a-model&to=').replace('#key=', '&key='));
+  await page.fill('#ask-key', '');
+  await page.evaluate((text) => { navigator.clipboard.readText = async () => text; }, `Ask my bot: ${forOthers}. Check the key with me first.`);
+  await page.click('#ask-paste');
+  await page.waitForFunction(() => !document.getElementById('ask-setup').open);
+  assert.equal(await page.inputValue('#ask-key'), botLink);
+  await page.fill('#ask-key', 'invalid');
   await page.click('#ask-send');
   await page.waitForSelector('#ask-out.is-bad');
   assert.match(await page.innerText('#ask-out'), /Nothing was sent/);

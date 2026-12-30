@@ -3013,11 +3013,15 @@ $("ask-more").addEventListener("click", () => {
 const askExamples = [...document.querySelectorAll("#ask-examples button")];
 const askPastes = [...document.querySelectorAll("#ask-setup [data-paste]")];
 let linked = null;
-// aamio-ollama prints the link at the end of a line. The whole line will do as well.
-const printed = (text) => /https:\/\/poke\.aamio\.at\/[0-9a-f]{8}#key=[\w-]{43}(?![\w-])/.exec(text)?.[0] ?? text.trim();
+// aamio-ollama prints the link at the end of a line. The whole line will do as well, and so will the link others get.
+function printed(text) {
+  const [, poke, here, key] = /https:\/\/(?:poke\.aamio\.at\/([0-9a-f]{8})#|aisense\.no\/try-aamio#ask-a-model&to=([0-9a-f]{8})&)key=([\w-]{43})(?![\w-])/.exec(text) ?? [];
+  return key ? `https://poke.aamio.at/${poke ?? here}#key=${key}` : text.trim();
+}
 function refreshPartner() {
   const custom = $("ask-partner").value === "mine";
   $("ask-custom").hidden = !custom;
+  $("ask-custom").classList.remove("is-given");
   $("ask-confirm").checked = false;
   const value = printed($("ask-key").value);
   if (value !== $("ask-key").value.trim()) $("ask-key").value = value;
@@ -3029,6 +3033,9 @@ function refreshPartner() {
   setText($("ask-prefix"), bot ? `Key prefix ${bot.prefix}. Full key ${bot.key}`
     : custom && value ? "Check the full contact link and its key, or paste the 43-character public key." : "",
     custom && value && !bot ? "is-bad" : "");
+  $("ask-share").hidden = !bot;
+  $("ask-link").hidden = true;
+  $("ask-link").textContent = bot ? `${PAGE}#ask-a-model&to=${bot.prefix}&key=${bot.key}` : "";
   $("ask-answer").hidden = true;
   $("ask-answer").textContent = "";
   $("ask-more").hidden = true;
@@ -3048,6 +3055,30 @@ for (const example of askExamples) example.addEventListener("click", () => {
   bring($("ask-question"), $("ask-send"));
 });
 for (const button of document.querySelectorAll("#ask-setup [data-copy]")) bindCopy(button, $(button.dataset.copy));
+bindCopy($("ask-share"), $("ask-link"), () => { $("ask-link").hidden = false; });
+
+// From the bot to the button that asks it, or as far as the box where its key is confirmed when the screen is small.
+const bringBot = () => bring($("ask-key"), $("ask-send"), [$("ask-key"), $("ask-confirm")]);
+
+// The link others get names who is asked. It sends nothing, and the key is still for the visitor to check.
+function askOf(text) {
+  if (askRun) {
+    // The question that is out keeps its bot, and its answer a place to come to.
+    setWaiting($("ask-out"), "Still waiting for this answer. Open the link again afterwards.");
+    bring($("ask-out"));
+    return;
+  }
+  const link = [printed(text)].find(parsePartner) ?? "";
+  $("ask-partner").value = "mine";
+  $("ask-key").value = link;
+  // The question that stands there from the start is for trying a bot. Whoever comes by a link has one to ask.
+  if (link && $("ask-question").value === $("ask-question").defaultValue) $("ask-question").value = "";
+  refreshPartner();
+  // What only the owner of a bot needs would push the question out of sight.
+  $("ask-custom").classList.add("is-given");
+  if (!link) setText($("ask-prefix"), "This link does not hold the whole key of a bot. Ask its owner for the link again.", "is-bad");
+  bringBot();
+}
 $("ask-mine").addEventListener("click", () => {
   $("ask-partner").value = "mine";
   refreshPartner();
@@ -3072,7 +3103,7 @@ for (const button of askPastes) button.addEventListener("click", async () => {
   }
   // The visitor may have pasted it by hand while the browser asked.
   if (linked) {
-    bring($("ask-key"), $("ask-send"), [$("ask-key"), $("ask-confirm")]);
+    bringBot();
     return;
   }
   setText($("ask-prefix"), "Paste the link here. It starts with https://poke.aamio.at/ and ends with the key.");
@@ -3518,7 +3549,7 @@ function endScan(said) {
   if (here) bring($("start-scan"), startOut);
 }
 
-// What the camera may open: a contact card, a Live desk, an address from Messages, or a Cardputer's poke link.
+// What the camera may open: a contact card, a Live desk, an address from Messages, a bot to ask, or a Cardputer's poke link.
 function scannedCode(code) {
   if (code.startsWith(PAGE + CONTACT_FRAGMENT)) return () => readContact(code.slice(PAGE.length));
   const hash = code.startsWith(PAGE + "#") ? code.slice(PAGE.length) : "";
@@ -3527,7 +3558,7 @@ function scannedCode(code) {
     setText(startOut, "");
     deskGuest.show(hash);
   };
-  if (/^#another-device&to=[a-z2-7]{20}$/.test(hash)) return () => { location.hash = hash; };
+  if (/^#(?:another-device&to=[a-z2-7]{20}|ask-a-model&to=[0-9a-f]{8}&key=[\w-]{43})$/.test(hash)) return () => { location.hash = hash; };
   if (code.startsWith("https://poke.aamio.at/")) {
     return () => {
       try {
@@ -3813,6 +3844,14 @@ function followHash({ scroll }) {
     }
     return;
   }
+  // The link to a bot leaves the address at once too, so that neither a reload nor Back brings it again.
+  if (/^#ask-a-model[&?%]/i.test(location.hash)) {
+    const link = PAGE + location.hash;
+    history.replaceState(history.state, "", "#ask-a-model");
+    selectTab("ask-a-model", { updateHash: false });
+    askOf(link);
+    return;
+  }
   const to = params.length === 1 && /^(another-device|messages)$/.test(name)
     ? /^to=([a-z2-7]{20})$/.exec(params[0])?.[1] : null;
   // A visit without a view in the link starts with the two buttons.
@@ -3916,7 +3955,8 @@ follow(() => {
 
 // On arrival, and when a link on the page or the back button changes the
 // fragment without loading the page again.
-const initialHash = /^#poke[&?%]/i.test(location.hash) ? "" : location.hash;
+const toBot = /^#ask-a-model[&?%]/i.test(location.hash);
+const initialHash = toBot || /^#poke[&?%]/i.test(location.hash) ? "" : location.hash;
 followHash({ scroll: true });
 if (arrivalDesk && location.hash === "#start") deskGuest.show(arrivalDesk);
 arrivalDesk = "";
@@ -3933,7 +3973,10 @@ function alignTabs() {
   const auto = !initialHash || initialHash === "#start";
   if (!auto && ![...TABS, ...LAB, "qrcast", "messages", "desk"].includes(initialHash.slice(1).split("&")[0])) return;
   requestAnimationFrame(() => {
-    if (location.hash !== (initialHash || "#start") || busy || touchedAt > 0 || document.activeElement !== document.body) return;
+    if (busy || touchedAt > 0 || document.activeElement !== document.body) return;
+    // A link to a bot has left the view's own name in the address, and that is where the browser goes once it has loaded.
+    if (toBot && location.hash === "#ask-a-model") bringBot();
+    if (location.hash !== (initialHash || "#start")) return;
     $("try-switch").scrollIntoView({ block: "start", behavior: "instant" });
     if ($("send-form").dataset.linked === "true" && !inSight($("send-go"))) bring($("send-form"));
   });

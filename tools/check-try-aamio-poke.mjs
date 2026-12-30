@@ -64,7 +64,7 @@ async function transport(url, { method, body, headers, redirect }) {
 
 function field() {
   return {
-    hidden: true, value: "", checked: false, textContent: "", children: [],
+    hidden: true, value: "", checked: false, textContent: "", children: [], classList: { add() {}, remove() {} },
     // As in the browser, an element can have more than one listener for an event.
     addEventListener(event, listener) {
       const before = this[event];
@@ -283,7 +283,7 @@ runInNewContext(source.slice(start, end), {
   hashPrefix, sha256hex, threadSigningInput, parsePartner, wasmSolver: null, setWorkSolver() {},
   setText: status, setWaiting: status, describe: (error) => error.message, dismiss() {}, arrive() {}, lead: () => () => {},
   document: { querySelectorAll: () => [] }, bindCopy() {}, bring() {},
-  TextEncoder, PAGE_WORK_SECONDS: 60, expectedSeconds: () => 300, setInterval() {}, clearInterval() {},
+  TextEncoder, PAGE: "https://aisense.no/try-aamio", PAGE_WORK_SECONDS: 60, expectedSeconds: () => 300, setInterval() {}, clearInterval() {},
   async fetch(url) {
     lookups++;
     assert.equal(url, "https://aamio.at/ask");
@@ -298,6 +298,16 @@ $("ask-confirm").checked = true;
 $("ask-key").value = b.key;
 $("ask-key").input();
 assert.equal($("ask-confirm").checked, false);
+const forOthers = `https://aisense.no/try-aamio#ask-a-model&to=${prefix}&key=${b.key}`;
+assert.deepEqual([$("ask-link").textContent, $("ask-share").hidden], [forOthers, false]);
+$("ask-key").value = `Ask here: ${forOthers}.`;
+$("ask-key").input();
+assert.equal($("ask-key").value, `https://poke.aamio.at/${prefix}#key=${b.key}`);
+$("ask-key").value = `Ask here: ${forOthers}x`;
+$("ask-key").input();
+assert.deepEqual([$("ask-link").textContent, $("ask-share").hidden], ["", true], "a longer key is another key");
+$("ask-key").value = b.key;
+$("ask-key").input();
 $("ask-confirm").checked = true;
 offline = true;
 await $("ask-send").click();

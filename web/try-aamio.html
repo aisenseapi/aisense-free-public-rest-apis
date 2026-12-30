@@ -272,7 +272,8 @@
 .try-earshot-timer { font-family: var(--mono); font-size: .85rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .try-ask-answer { margin: 12px 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
 .try-ask-answer[hidden] { display: none; }
-#ask-more { min-height: 44px; margin: 0 0 12px; }
+#ask-more, #ask-share { min-height: 44px; margin: 0 0 12px; }
+#ask-custom.is-given :is(.try-hint, #ask-share, #ask-setup) { display: none; }
 #ask-a-model .try-check input { flex: none; width: 17px; height: 17px; margin: 0; }
 .ask-along { margin: 10px 0 0; font-size: 15px; }
 .ask-along details { margin: 6px 0 0; }
@@ -1324,6 +1325,8 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
       <input id="ask-key" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="https://poke.aamio.at/...">
       <p class="try-hint">Every open aamio-ollama bot has a link like this. If yours is offline, this page asks no other bot.</p>
       <p class="try-note" id="ask-prefix" role="status"></p>
+      <code class="try-address" id="ask-link" hidden></code>
+      <button type="button" class="try-small-button" id="ask-share" hidden>Copy a link for others</button>
       <details id="ask-setup" open>
         <summary>No bot yet? Set one up in three steps</summary>
         <div class="ask-way" role="img" aria-label="The question goes sealed from this page to your computer. The model answers there, and the signed answer comes back.">
@@ -1385,7 +1388,7 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
       <button type="button" class="try-small-button" data-question="Translate to Spanish: The meeting is moved to Friday at 10.">Translate</button>
       <button type="button" class="try-small-button" data-question="Say this in one short sentence: The truck broke down outside the city, so the delivery is late, and the driver expects to be here after lunch.">Shorten</button>
     </div>
-    <textarea class="try-inbox-text try-ask-question" id="ask-question" rows="3" maxlength="500">Reply with just the number. What is 14 plus 19?</textarea>
+    <textarea class="try-inbox-text try-ask-question" id="ask-question" rows="3" maxlength="500" placeholder="Write your question">Reply with just the number. What is 14 plus 19?</textarea>
     <div class="ask-along" id="ask-along-row" hidden>
       <label class="try-check"><input type="checkbox" id="ask-along" autocomplete="off"> <span id="ask-along-words"></span></label>
       <details id="ask-along-see" hidden><summary>See what is sent</summary><pre id="ask-along-text"></pre></details>
@@ -1403,7 +1406,7 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
       <button type="button" class="try-small-button" id="ask-more" hidden>Ask about this answer</button>
     </div>
   </div>
-  <p class="try-hint">Each question gets fresh keys and a 15-minute inbox. This tab checks that the reply matches your question and the selected bot's signature. After two minutes without an answer the outcome is unknown. There is no automatic retry.</p>
+  <p class="try-hint">Each question gets fresh keys and a 15-minute inbox. This tab checks that the reply matches your question and the selected bot's signature. The model can still be wrong, so check what matters. After two minutes without an answer the outcome is unknown. There is no automatic retry.</p>
   <p>From a terminal with <a href="https://aamio.at/install#computer" target="_blank" rel="noopener">aamio installed<span class="visually-hidden"> (opens in a new tab)</span></a>, <code>aamio ask https://aamio.at/ask "Reply with just the number. What is 14 plus 19?"</code> asks the model aamio.at points to. The aamio examples show <a href="https://aamio.at/docs/examples#field-question" target="_blank" rel="noopener">how to ask it<span class="visually-hidden"> (opens in a new tab)</span></a>.</p>
   <div class="ask-uses">
     <h3>What your own bot can do</h3>
@@ -1411,7 +1414,7 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
       <li><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.2"/><path d="M10.8 5h2.4M3.6 9a5 5 0 0 0 0 6M20.4 9a5 5 0 0 1 0 6"/></svg>
         <b>Answer on your phone</b> The model runs at home or at work. Ask it from the browser you have with you.</li>
       <li><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.4"/><path d="M2.6 20c.4-3.8 2.9-5.9 6.4-5.9s6 2.1 6.4 5.9M15.6 4.9a3.3 3.3 0 0 1 0 6.2M17.6 14.6c2.2.7 3.5 2.5 3.8 5.4"/></svg>
-        <b>Answer many people</b> Send the link to those who should ask. They need no Ollama and no account.</li>
+        <b>Answer many people</b> Paste your bot's link above and press <strong>Copy a link for others</strong>. It opens this page with your bot chosen. They need no Ollama and no account.</li>
       <li><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 19.5 5.6 15.4 16.2 4.8a2.1 2.1 0 0 1 3 3L8.6 18.4zM13.8 7.2l3 3"/></svg>
         <b>Do one job</b> The <code>system</code> line in partner.toml tells it what to help with and how to answer.</li>
       <li><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6.5C10 4.9 6.9 4.4 3 4.6v13.4c3.9-.2 7 .3 9 1.9 2-1.6 5.1-2.1 9-1.9V4.6c-3.9-.2-7 .3-9 1.9zM12 6.5v13.4M6.3 8.6c1.2.1 2.2.3 3.2.7M6.3 12c1.2.1 2.2.3 3.2.7"/></svg>
@@ -1563,7 +1566,7 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
 <footer class="site-footer"><div class="inner"><nav aria-label="Footer"><ul><li><a href="/free-public-apis">Free public REST APIs</a></li><li><a href="/free-public-mcp-server">Free MCP server</a></li><li><a href="/custom-apis">Custom APIs</a></li><li><a href="/ai-sense-posts">Posts</a></li><li><a href="/about">About</a></li><li><a href="/contact-us">Contact us</a></li><li><a href="/terms">Terms of Service</a></li><li><a href="/privacy">Privacy</a></li></ul></nav><address><strong>AI SENSE AS</strong><br>Postboks 1202 Vika<br>0110 Oslo<br>Norway</address><p>Free public tools and custom technology. Copyright 2026 AI SENSE AS</p></div></footer>
 
 <script type="module" src="/assets/try-aamio-words.js?v=20261228d"></script>
-<script type="module" src="/assets/try-aamio.js?v=20261230b"></script>
+<script type="module" src="/assets/try-aamio.js?v=20261230c"></script>
 <script>
   // If the module never ran, say so instead of leaving "Loading" on screen.
   setTimeout(function () {

@@ -476,6 +476,38 @@ const noticeAbove = (page, kind, clear = []) => page.waitForFunction(([one, othe
 }, [kind, clear], { timeout: 2500 });
 
 // What the page shows is whole on the screen: below the site header, inside the window, and wide enough.
+// A bot on another computer, as aamio-ollama 0.4.0 answers from there: it finds the poke, says where to ask and answers.
+async function ownBot(page) {
+  return page.evaluate(async () => {
+    const { Aamio, Keys, hashPrefix } = await import('aamio');
+    const client = new Aamio({ keys: Keys.generate() });
+    const prefix = hashPrefix(client.keys.public);
+    const door = await client.open({ ttl: 900, allow: ['*'] });
+    const answers = { 'What does a wheel change cost?': ['240 kroner per wheel.', { source: 'faq' }] };
+    const mark = (kind, more) => ({ auto: 'replied', ollama: { v: 1, kind, ...more } });
+    window.received = [];
+    (async () => {
+      const greeted = new Set();
+      for (let after = 0; ;) {
+        const { posts } = await client.board.find({ tags: ['poke.' + prefix], kind: 'need' });
+        for (const post of posts) {
+          if (greeted.has(post.id)) continue;
+          greeted.add(post.id);
+          await client.send(post.w, { text: 'Hello', reply_to: door.w, post: post.id, data: mark('hello') }, { encryptTo: post.key });
+        }
+        const page = await client.read(door, { after, wait: 1 });
+        for (const { seq, sha256, from, json } of page.messages) {
+          after = seq;
+          window.received.push(json.text);
+          const [text, more] = answers[json.text] ?? ['960 kroner.', { source: 'model', model: 'gemma4:e4b' }];
+          await client.send(json.reply_to, { text, re: sha256, data: mark('answer', { id: json.data.ollama.id, ...more }) }, { encryptTo: from });
+        }
+      }
+    })().catch((error) => { window.botStopped = String(error); });
+    return `https://poke.aamio.at/${prefix}#key=${client.keys.public}`;
+  });
+}
+
 async function inView(page, selectors) {
   const rects = () => page.evaluate((ids) => ids.map((id) => {
     const box = document.querySelector(id)?.getBoundingClientRect();
@@ -2800,39 +2832,12 @@ const scenarios = {
   // The same with the roles turned, on the smallest phone.
   back: (browser) => scenarios.sound(browser, 'computer', 'small'),
 
-  // A bot on another computer, as aamio-ollama 0.4.0 answers from there: it finds the poke, says where to ask, and answers
-  // each question by itself, one of them with words its owner approved. The next question about an answer is one press away.
+  // Each question is answered by itself, one of them with words the bot's owner approved. The next question about an answer
+  // is one press away.
   async bot(browser, screen = 'phone') {
     const aamio = world();
     const [a, b] = await Promise.all([device(browser, aamio, screen, '#ask-a-model'), device(browser, aamio, 'computer', '')]);
-    const link = await b.evaluate(async () => {
-      const { Aamio, Keys, hashPrefix } = await import('aamio');
-      const client = new Aamio({ keys: Keys.generate() });
-      const prefix = hashPrefix(client.keys.public);
-      const door = await client.open({ ttl: 900, allow: ['*'] });
-      const answers = { 'What does a wheel change cost?': ['240 kroner per wheel.', { source: 'faq' }] };
-      const mark = (kind, more) => ({ auto: 'replied', ollama: { v: 1, kind, ...more } });
-      window.received = [];
-      (async () => {
-        const greeted = new Set();
-        for (let after = 0; ;) {
-          const { posts } = await client.board.find({ tags: ['poke.' + prefix], kind: 'need' });
-          for (const post of posts) {
-            if (greeted.has(post.id)) continue;
-            greeted.add(post.id);
-            await client.send(post.w, { text: 'Hello', reply_to: door.w, post: post.id, data: mark('hello') }, { encryptTo: post.key });
-          }
-          const page = await client.read(door, { after, wait: 1 });
-          for (const { seq, sha256, from, json } of page.messages) {
-            after = seq;
-            window.received.push(json.text);
-            const [text, more] = answers[json.text] ?? ['960 kroner.', { source: 'model', model: 'gemma4:e4b' }];
-            await client.send(json.reply_to, { text, re: sha256, data: mark('answer', { id: json.data.ollama.id, ...more }) }, { encryptTo: from });
-          }
-        }
-      })().catch((error) => { window.botStopped = String(error); });
-      return `https://poke.aamio.at/${prefix}#key=${client.keys.public}`;
-    });
+    const link = await ownBot(b);
     const answered = async (words, says) => {
       await a.waitForFunction((text) => document.getElementById('ask-answer').textContent === text, words);
       await a.waitForFunction(() => !document.getElementById('ask-send').disabled);
@@ -2872,6 +2877,91 @@ const scenarios = {
   },
   botSmall: (browser) => scenarios.bot(browser, 'small'),
   botComputer: (browser) => scenarios.bot(browser, 'computer'),
+
+  // The link others get to a bot. It names who is asked, leaves the address at once and sends nothing by itself.
+  async botLink(browser, screen = 'small') {
+    const aamio = world();
+    const b = await device(browser, aamio, 'computer', '');
+    const link = await ownBot(b);
+    const before = aamio.log.length;
+    const [prefix, key] = link.slice('https://poke.aamio.at/'.length).split('#key=');
+    const hash = `#ask-a-model&to=${prefix}&key=${key}`;
+    const leaked = [];
+    const a = await device(browser, { route: (route) => {
+      const req = route.request();
+      if ([req.url(), JSON.stringify(req.headers()), req.postData()].some((v) => v?.includes(key))) leaked.push(req.url().slice(0, 40));
+      return aamio.route(route);
+    } }, screen, hash);
+    const seen = (page) => page.evaluate(() => {
+      const $ = (id) => document.getElementById(id);
+      return { at: location.hash, who: $('ask-partner').value, bot: $('ask-key').value, question: $('ask-question').value, sure: $('ask-confirm').checked,
+        owner: ['ask-setup', 'ask-share'].filter((id) => $(id).offsetParent) };
+    });
+    const visit = (page, fragment) => page.evaluate((value) => new Promise((done) => {
+      window.addEventListener('hashchange', () => setTimeout(done), { once: true });
+      location.hash = value;
+    }), fragment);
+    const chosen = { at: '#ask-a-model', who: 'mine', bot: link, question: '', sure: false, owner: [] };
+    await a.waitForLoadState('load');
+    await pause(300);
+    assert.deepEqual(await seen(a), chosen);
+    await inView(a, screen === 'small' ? ['#ask-key', '#ask-prefix', '#ask-confirm'] : ['#ask-key', '#ask-confirm', '#ask-question', '#ask-send']);
+    assert.ok(await a.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'everything fits across the screen');
+    // The key is still for the visitor to check.
+    await a.fill('#ask-question', 'What does a wheel change cost?');
+    await a.click('#ask-send');
+    await a.waitForFunction(() => /confirm it first. Nothing was sent/.test(document.getElementById('ask-out').textContent));
+    // A link that is broken names nobody, and takes neither the words in the field nor the visitor to the steps for owners.
+    const asking = { ...chosen, question: 'What does a wheel change cost?' };
+    const wrong = prefix.slice(0, 7) + (prefix.endsWith('0') ? '1' : '0');
+    for (const bad of [hash.replace(prefix, wrong), hash.slice(0, -1), hash.replace('&key=', '%26key='), hash.replace('model&', 'model?'),
+      '#ask-a-model&to=' + prefix, '#ask-a-model&key=' + key, '#ASK-A-MODEL&to=' + prefix]) {
+      await a.check('#ask-confirm');
+      await visit(a, bad);
+      assert.deepEqual(await seen(a), { ...asking, bot: '' }, bad.replace(key, 'KEY'));
+      assert.match(await a.textContent('#ask-prefix.is-bad'), /Ask its owner for the link again/);
+      await inView(a, ['#ask-key', '#ask-prefix']);
+      await visit(a, hash);
+      assert.deepEqual(await seen(a), asking);
+    }
+    assert.deepEqual([aamio.log.length, leaked], [before, []], 'a link opens nothing and sends nothing');
+    // A question that is out keeps its bot. Nobody answers for the public one here.
+    await a.selectOption('#ask-partner', 'public');
+    const other = await a.textContent('#poke-link');
+    await a.selectOption('#ask-partner', 'mine');
+    await a.fill('#ask-key', other);
+    await a.check('#ask-confirm');
+    await a.click('#ask-send');
+    await a.waitForFunction(() => /where to ask/.test(document.getElementById('ask-out').textContent));
+    await visit(a, hash);
+    assert.deepEqual(await a.evaluate(() => [document.getElementById('ask-key').value, location.hash]), [other, '#ask-a-model']);
+    assert.match(await a.textContent('#ask-out'), /Open the link again afterwards/);
+    await inView(a, ['#ask-out']);
+    await a.click('#ask-stop');
+    await a.waitForFunction(() => !document.getElementById('ask-send').disabled);
+    assert.deepEqual((await seen(a)).owner, ['ask-setup', 'ask-share'], 'whoever puts a bot in the field has what its owner needs');
+    await visit(a, hash);
+    assert.deepEqual(await seen(a), asking);
+    await a.check('#ask-confirm');
+    await a.click('#ask-send');
+    await a.waitForFunction(() => document.getElementById('ask-answer').textContent === '240 kroner per wheel.');
+    assert.deepEqual(leaked, [], 'the whole key of the bot is never sent');
+    await a.waitForFunction(() => !document.getElementById('ask-send').disabled);
+    // Neither a reload nor another view brings the link back.
+    await a.reload();
+    await a.waitForFunction(() => window.__tryAamioLoaded);
+    assert.deepEqual(await a.evaluate(() => [location.hash, document.getElementById('ask-key').value]), ['#ask-a-model', '']);
+    // The page's own reader takes the same link as a QR code.
+    const c = await device(browser, aamio, 'phone', '');
+    await filming(c, 'https://aisense.no/try-aamio' + hash);
+    await c.click('#start-scan');
+    await c.waitForSelector('#ask-custom:visible');
+    assert.deepEqual(await seen(c), chosen);
+    assert.equal(await c.evaluate(() => window.track.readyState), 'ended', 'the camera stops');
+    return [a, b, c];
+  },
+  botLinkPhone: (browser) => scenarios.botLink(browser, 'phone'),
+  botLinkComputer: (browser) => scenarios.botLink(browser, 'computer'),
 
   // In another view the words come as a notice, and the conversation is one press away.
   async elsewhere(browser) {
