@@ -2846,10 +2846,14 @@ const scenarios = {
     };
     await a.selectOption('#ask-partner', 'mine');
     await a.fill('#ask-key', link);
-    await a.check('#ask-confirm');
     assert.ok(await a.isHidden('#ask-along-row') && await a.isHidden('#ask-more'));
     await a.fill('#ask-question', 'What does a wheel change cost?');
+    const before = aamio.log.length;
     await a.click('#ask-send');
+    // The page asks once whether to trust the bot, right under the button that was pressed, and a yes sends the question.
+    await inView(a, ['#ask-question', '#ask-send', '#ask-confirm-yes']);
+    assert.deepEqual([aamio.log.length, await a.evaluate(() => document.activeElement.id)], [before, 'ask-confirm-no']);
+    await a.click('#ask-confirm-yes');
     await answered('240 kroner per wheel.', 'It says its owner wrote this answer and no model was used.');
     // One press: the field is empty and ready to write in, and what goes along is said right by it.
     await a.click('#ask-more');
@@ -2894,29 +2898,35 @@ const scenarios = {
     } }, screen, hash);
     const seen = (page) => page.evaluate(() => {
       const $ = (id) => document.getElementById(id);
-      return { at: location.hash, who: $('ask-partner').value, bot: $('ask-key').value, question: $('ask-question').value, sure: $('ask-confirm').checked,
+      return { at: location.hash, who: $('ask-partner').selectedOptions[0].textContent, bot: $('ask-key').value, question: $('ask-question').value, asks: !$('ask-confirm').hidden,
         owner: ['ask-setup', 'ask-share'].filter((id) => $(id).offsetParent) };
     });
     const visit = (page, fragment) => page.evaluate((value) => new Promise((done) => {
       window.addEventListener('hashchange', () => setTimeout(done), { once: true });
       location.hash = value;
     }), fragment);
-    const chosen = { at: '#ask-a-model', who: 'mine', bot: link, question: '', sure: false, owner: [] };
+    const press = async () => {
+      await a.click('#ask-send');
+      await inView(a, ['#ask-question', '#ask-send', '#ask-confirm-yes']);
+    };
+    const chosen = { at: '#ask-a-model', who: 'My bot (from the link)', bot: link, question: '', asks: false, owner: [] };
     await a.waitForLoadState('load');
     await pause(300);
     assert.deepEqual(await seen(a), chosen);
-    await inView(a, screen === 'small' ? ['#ask-key', '#ask-prefix', '#ask-confirm'] : ['#ask-key', '#ask-confirm', '#ask-question', '#ask-send']);
+    // The smallest phone has room for the question and its button. Some keys take a line more than others there.
+    await inView(a, [...(screen === 'small' ? [] : ['#ask-key']), '#ask-question', '#ask-send']);
     assert.ok(await a.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'everything fits across the screen');
-    // The key is still for the visitor to check.
+    // Whether to trust the bot is still for the visitor to say.
     await a.fill('#ask-question', 'What does a wheel change cost?');
-    await a.click('#ask-send');
-    await a.waitForFunction(() => /confirm it first. Nothing was sent/.test(document.getElementById('ask-out').textContent));
+    await press();
+    await a.click('#ask-confirm-no');
+    assert.deepEqual([(await seen(a)).asks, await a.evaluate(() => document.activeElement.id)], [false, 'ask-send']);
     // A link that is broken names nobody, and takes neither the words in the field nor the visitor to the steps for owners.
     const asking = { ...chosen, question: 'What does a wheel change cost?' };
     const wrong = prefix.slice(0, 7) + (prefix.endsWith('0') ? '1' : '0');
     for (const bad of [hash.replace(prefix, wrong), hash.slice(0, -1), hash.replace('&key=', '%26key='), hash.replace('model&', 'model?'),
       '#ask-a-model&to=' + prefix, '#ask-a-model&key=' + key, '#ASK-A-MODEL&to=' + prefix]) {
-      await a.check('#ask-confirm');
+      await press();
       await visit(a, bad);
       assert.deepEqual(await seen(a), { ...asking, bot: '' }, bad.replace(key, 'KEY'));
       assert.match(await a.textContent('#ask-prefix.is-bad'), /Ask its owner for the link again/);
@@ -2930,8 +2940,8 @@ const scenarios = {
     const other = await a.textContent('#poke-link');
     await a.selectOption('#ask-partner', 'mine');
     await a.fill('#ask-key', other);
-    await a.check('#ask-confirm');
-    await a.click('#ask-send');
+    await press();
+    await a.click('#ask-confirm-yes');
     await a.waitForFunction(() => /where to ask/.test(document.getElementById('ask-out').textContent));
     await visit(a, hash);
     assert.deepEqual(await a.evaluate(() => [document.getElementById('ask-key').value, location.hash]), [other, '#ask-a-model']);
@@ -2939,11 +2949,13 @@ const scenarios = {
     await inView(a, ['#ask-out']);
     await a.click('#ask-stop');
     await a.waitForFunction(() => !document.getElementById('ask-send').disabled);
-    assert.deepEqual((await seen(a)).owner, ['ask-setup', 'ask-share'], 'whoever puts a bot in the field has what its owner needs');
+    const own = await seen(a);
+    assert.deepEqual([own.who, own.owner], ['My bot', ['ask-setup', 'ask-share']], 'whoever puts a bot in the field has what its owner needs');
     await visit(a, hash);
     assert.deepEqual(await seen(a), asking);
-    await a.check('#ask-confirm');
-    await a.click('#ask-send');
+    // A yes to one bot is not a yes to another.
+    await press();
+    await a.click('#ask-confirm-yes');
     await a.waitForFunction(() => document.getElementById('ask-answer').textContent === '240 kroner per wheel.');
     assert.deepEqual(leaked, [], 'the whole key of the bot is never sent');
     await a.waitForFunction(() => !document.getElementById('ask-send').disabled);

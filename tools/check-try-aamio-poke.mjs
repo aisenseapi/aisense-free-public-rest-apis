@@ -292,12 +292,30 @@ runInNewContext(source.slice(start, end), {
 });
 $("ask-key").value = link;
 $("ask-key").input();
+// The first question to a bot waits for a yes, and the yes sends it. It is for that one bot, until the key is changed.
 await $("ask-send").click();
-assert.equal(opened, 0);
-$("ask-confirm").checked = true;
-$("ask-key").value = b.key;
-$("ask-key").input();
-assert.equal($("ask-confirm").checked, false);
+assert.deepEqual([opened, $("ask-confirm").hidden], [0, false]);
+$("ask-confirm-no").click();
+assert.deepEqual([opened, $("ask-confirm").hidden], [0, true]);
+offline = true;
+for (const [times, key] of [a.key, b.key].entries()) {
+  $("ask-key").value = key;
+  $("ask-key").input();
+  assert.equal($("ask-confirm").hidden, true);
+  await $("ask-send").click();
+  assert.deepEqual([opened, $("ask-confirm").hidden], [times, false]);
+  await $("ask-confirm-yes").click();
+  assert.deepEqual([opened, $("ask-confirm").hidden], [times + 1, true]);
+}
+offline = false;
+opened = 0;
+let yeses = 0;
+const send = async () => {
+  await $("ask-send").click();
+  if ($("ask-confirm").hidden) return;
+  yeses++;
+  await $("ask-confirm-yes").click();
+};
 const forOthers = `https://aisense.no/try-aamio#ask-a-model&to=${prefix}&key=${b.key}`;
 assert.deepEqual([$("ask-link").textContent, $("ask-share").hidden], [forOthers, false]);
 $("ask-key").value = `Ask here: ${forOthers}.`;
@@ -308,9 +326,8 @@ $("ask-key").input();
 assert.deepEqual([$("ask-link").textContent, $("ask-share").hidden], ["", true], "a longer key is another key");
 $("ask-key").value = b.key;
 $("ask-key").input();
-$("ask-confirm").checked = true;
 offline = true;
-await $("ask-send").click();
+await send();
 assert.equal(opened, 1);
 assert.equal($("ask-partner").value, "mine");
 assert.equal($("ask-key").value, b.key);
@@ -341,7 +358,7 @@ assert.ok(!$("ask-out").textContent.includes("gemma4"), "what the public bot run
 // Your own bot can say what an answer came from. The page passes on what aamio-ollama 0.4.0 sends, and nothing else.
 $("ask-partner").value = "mine";
 $("ask-partner").change();
-$("ask-confirm").checked = true;
+yeses = 0;
 for (const [given, words] of [
   [{ source: "faq" }, " It says its owner wrote this answer and no model was used."],
   [{ source: "missing" }, " It says its owner has written no answer to this and no model was used."],
@@ -354,14 +371,14 @@ for (const [given, words] of [
   [{ model: "qwen3:4b" }, ""],
 ]) {
   details = given;
-  await $("ask-send").click();
+  await send();
   assert.equal($("ask-out").textContent, `The bot answered, sealed to this tab's key and signed by the key with prefix ${prefix}.${words}`);
 }
+assert.equal(yeses, 1, "the page asks once");
 // A bot remembers nothing. A follow-up takes the earlier questions and answers along when the visitor says so for that
 // question, as they were asked, within what a bot takes as one question, and never to another bot.
 $("ask-partner").change();
 assert.equal($("ask-along-row").hidden, true, "nothing has been asked of this bot yet");
-$("ask-confirm").checked = true;
 details = {};
 const asks = async (words, along = false) => {
   $("ask-question").value = words;
@@ -369,7 +386,7 @@ const asks = async (words, along = false) => {
   $("ask-along").checked = along;
   $("ask-along").change();
   const shows = [$("ask-along-see").hidden, $("ask-along-text").textContent];
-  await $("ask-send").click();
+  await send();
   assert.equal($("ask-answer").textContent, said, $("ask-out").textContent);
   assert.equal($("ask-along").checked, false, "the next question goes alone unless the visitor says otherwise");
   if (along) assert.deepEqual(shows, [false, deliveries.at(-1)], "what is sent can be read first");

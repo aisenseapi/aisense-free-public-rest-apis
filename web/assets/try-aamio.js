@@ -3013,6 +3013,8 @@ $("ask-more").addEventListener("click", () => {
 const askExamples = [...document.querySelectorAll("#ask-examples button")];
 const askPastes = [...document.querySelectorAll("#ask-setup [data-paste]")];
 let linked = null;
+let trusted = ""; // the key of the bot the visitor said yes to
+const askFirst = new AskStop("Say yes to this bot first. Nothing was sent.");
 // aamio-ollama prints the link at the end of a line. The whole line will do as well, and so will the link others get.
 function printed(text) {
   const [, poke, here, key] = /https:\/\/(?:poke\.aamio\.at\/([0-9a-f]{8})#|aisense\.no\/try-aamio#ask-a-model&to=([0-9a-f]{8})&)key=([\w-]{43})(?![\w-])/.exec(text) ?? [];
@@ -3022,7 +3024,9 @@ function refreshPartner() {
   const custom = $("ask-partner").value === "mine";
   $("ask-custom").hidden = !custom;
   $("ask-custom").classList.remove("is-given");
-  $("ask-confirm").checked = false;
+  $("ask-own").textContent = "My bot";
+  trusted = "";
+  $("ask-confirm").hidden = true;
   const value = printed($("ask-key").value);
   if (value !== $("ask-key").value.trim()) $("ask-key").value = value;
   const bot = custom && parsePartner(value);
@@ -3057,10 +3061,11 @@ for (const example of askExamples) example.addEventListener("click", () => {
 for (const button of document.querySelectorAll("#ask-setup [data-copy]")) bindCopy(button, $(button.dataset.copy));
 bindCopy($("ask-share"), $("ask-link"), () => { $("ask-link").hidden = false; });
 
-// From the bot to the button that asks it, or as far as the box where its key is confirmed when the screen is small.
-const bringBot = () => bring($("ask-key"), $("ask-send"), [$("ask-key"), $("ask-confirm")]);
+// From the bot to the button that asks it. A small screen shows what is left to do: the question, or a link that can be used.
+const bringBot = () => bring($("ask-key"), $("ask-send"), linked ? [$("ask-question"), $("ask-send")] : [$("ask-key"), $("ask-prefix")]);
 
-// The link others get names who is asked. It sends nothing, and the key is still for the visitor to check.
+// The link others get names who is asked. It sends nothing, and the visitor is still asked whether to trust the bot.
+// The invitations of aamio-ollama 0.4.1 hold this form of link and call the choice My bot, so both keep their names.
 function askOf(text) {
   if (askRun) {
     // The question that is out keeps its bot, and its answer a place to come to.
@@ -3076,6 +3081,7 @@ function askOf(text) {
   refreshPartner();
   // What only the owner of a bot needs would push the question out of sight.
   $("ask-custom").classList.add("is-given");
+  $("ask-own").textContent = "My bot (from the link)";
   if (!link) setText($("ask-prefix"), "This link does not hold the whole key of a bot. Ask its owner for the link again.", "is-bad");
   bringBot();
 }
@@ -3116,7 +3122,7 @@ async function askTarget(signal) {
   if ($("ask-partner").value === "mine") {
     const bot = parsePartner($("ask-key").value);
     if (!bot) throw new AskStop("Enter a complete contact link or a valid public key. Nothing was sent.");
-    if (!$("ask-confirm").checked) throw new AskStop("Check the full key with the owner and confirm it first. Nothing was sent.");
+    if (bot.key !== trusted) throw askFirst;
     return bot;
   }
   if ($("ask-partner").value !== "public") throw new AskStop("Choose a bot first. Nothing was sent.");
@@ -3267,16 +3273,25 @@ async function askModel(signal) {
   }
 }
 
-$("ask-send").addEventListener("click", async () => {
+async function ask() {
   if (askRun) return;
+  $("ask-confirm").hidden = true;
   const stop = new AbortController();
   askRun = stop;
-  const controls = [...["ask-partner", "ask-key", "ask-confirm", "ask-question", "ask-send", "ask-mine", "ask-along", "ask-more"].map($), ...askExamples, ...askPastes];
+  const controls = [...["ask-partner", "ask-key", "ask-question", "ask-send", "ask-mine", "ask-along", "ask-more"].map($), ...askExamples, ...askPastes];
   controls.forEach((control) => { control.disabled = true; });
   $("ask-stop").hidden = false;
   try {
     await askModel(stop.signal);
   } catch (error) {
+    if (error === askFirst) {
+      // Right under the button that was pressed, before the first question to a bot. A yes sends it.
+      setText($("ask-out"), "");
+      $("ask-confirm").hidden = false;
+      $("ask-confirm-no").focus({ preventScroll: true });
+      bring($("ask-send"), $("ask-confirm"));
+      return;
+    }
     setText($("ask-out"), error instanceof AskStop ? error.message : "Stopped. " + describe(error), "is-bad");
     // A stop by its own button needs no notice. Any other end without an answer may come out of sight.
     if (!stop.signal.aborted) arrive("ask", { tab: "ask-a-model", title: "Ask a model stopped without an answer", words: $("ask-out").textContent,
@@ -3287,6 +3302,15 @@ $("ask-send").addEventListener("click", async () => {
     refreshAlong();
     $("ask-stop").hidden = true;
   }
+}
+$("ask-send").addEventListener("click", ask);
+$("ask-confirm-yes").addEventListener("click", () => {
+  trusted = parsePartner($("ask-key").value)?.key ?? "";
+  return ask();
+});
+$("ask-confirm-no").addEventListener("click", () => {
+  $("ask-confirm").hidden = true;
+  $("ask-send").focus();
 });
 $("ask-stop").addEventListener("click", () => askRun?.abort());
 

@@ -1318,7 +1318,7 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
     <label class="try-inbox-label" for="ask-partner">Who should answer?</label>
     <select id="ask-partner" autocomplete="off">
       <option value="public">Public field bot</option>
-      <option value="mine">My bot</option>
+      <option value="mine" id="ask-own">My bot</option>
     </select>
     <div id="ask-custom" hidden>
       <label for="ask-key">Bot contact link or public key</label>
@@ -1348,7 +1348,7 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
 <span>aamio --home field-bot whoami</span></code></pre>
           </div>
           <div class="ask-guide">
-            <p><b>Or follow a guide, in Norwegian.</b> <code id="ask-guided"><span>aamio-ollama share</span></code> does steps 2 and 3 for you. It opens in your browser, lets you try the bot before anyone else can, and starts it. Choose <b lang="nb">Alle med kontaktlenken</b>, so that this page can reach the bot. Then copy the invitation and come back here. On a computer without a browser, add <code>--terminal</code>.</p>
+            <p><b>Or follow a guide.</b> <code id="ask-guided"><span>aamio-ollama share --lang en</span></code> does steps 2 and 3 for you. It opens in your browser, lets you try the bot before anyone else can, and starts it. Choose <b>Anyone with the contact link</b>, so that this page can reach the bot. Then copy the invitation and come back here. Send the same invitation to others: its link opens this page with your bot chosen. On a computer without a browser, add <code>--terminal</code>.</p>
             <button type="button" class="try-small-button" data-copy="ask-guided">Copy the command</button>
             <button type="button" class="try-small-button" data-paste>Paste the link</button>
           </div>
@@ -1379,7 +1379,6 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
         </ol>
         <p>More help: <a href="https://aamio.at/docs/examples#own-bot" target="_blank" rel="noopener">every step in full<span class="visually-hidden"> (opens in a new tab)</span></a> and <a href="https://github.com/aisenseapi/aamio-python/tree/main/programs/ollama#configuration" target="_blank" rel="noopener">every setting<span class="visually-hidden"> (opens in a new tab)</span></a>.</p>
       </details>
-      <label class="try-check"><input type="checkbox" id="ask-confirm" autocomplete="off"> This is my bot, or I checked the full public key with its owner.</label>
     </div>
     <p class="try-hint">The public board sees a contact request with the bot's key prefix. Your question is sealed to that bot. Its operator can read it.</p>
     <label class="try-inbox-label" for="ask-question">Your question</label>
@@ -1396,6 +1395,11 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
     <div class="try-controls">
       <button type="button" class="button button-primary" id="ask-send">Ask the model</button>
       <button type="button" class="try-small-button" id="ask-stop" hidden>Stop</button>
+    </div>
+    <div class="try-confirm" id="ask-confirm" role="group" aria-labelledby="ask-confirm-text" hidden>
+      <p id="ask-confirm-text">Do you trust this bot? Whoever runs it can read your question. To be sure it is the right one, compare the full key above with its owner.</p>
+      <button type="button" class="button button-primary" id="ask-confirm-yes">Yes, ask this bot</button>
+      <button type="button" class="try-small-button" id="ask-confirm-no">No</button>
     </div>
     <div class="try-ask-status">
       <p class="try-note" id="ask-out" role="status"></p>
@@ -1566,7 +1570,7 @@ label.try-qr-choice { display: flex; gap: 8px; align-items: flex-start; min-heig
 <footer class="site-footer"><div class="inner"><nav aria-label="Footer"><ul><li><a href="/free-public-apis">Free public REST APIs</a></li><li><a href="/free-public-mcp-server">Free MCP server</a></li><li><a href="/custom-apis">Custom APIs</a></li><li><a href="/ai-sense-posts">Posts</a></li><li><a href="/about">About</a></li><li><a href="/contact-us">Contact us</a></li><li><a href="/terms">Terms of Service</a></li><li><a href="/privacy">Privacy</a></li></ul></nav><address><strong>AI SENSE AS</strong><br>Postboks 1202 Vika<br>0110 Oslo<br>Norway</address><p>Free public tools and custom technology. Copyright 2026 AI SENSE AS</p></div></footer>
 
 <script type="module" src="/assets/try-aamio-words.js?v=20261228d"></script>
-<script type="module" src="/assets/try-aamio.js?v=20261230c"></script>
+<script type="module" src="/assets/try-aamio.js?v=20261230d"></script>
 <script>
   // If the module never ran, say so instead of leaving "Loading" on screen.
   setTimeout(function () {

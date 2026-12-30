@@ -425,16 +425,19 @@ async function run(browser, width) {
   }
   // The lines that aamio-ollama prints will do, also broken by a narrow window. The steps fold, and what is left comes into sight.
   const printed = 'public contact link for this identity: ' + botLink;
-  // So will the whole invitation that its guide copies.
-  const invitation = 'Åpne https://aisense.no/try-aamio#ask-a-model og velg My bot. Sjekk nøkkelen med meg før du spør. '
-    + 'Kontaktforespørselen er offentlig.\n' + botLink;
+  // So will the whole invitation that its guide copies. Since 0.4.1 it holds the link to this page before the bot's own.
+  const ours = botLink.replace('https://poke.aamio.at/', 'https://aisense.no/try-aamio#ask-a-model&to=').replace('#key=', '&key=');
+  const invitations = ['Open My bot with this bot selected. Opening the link sends no question.\n' + ours
+    + '\nCheck the key with me before asking. The contact request is public.\nContact link\n' + botLink,
+  'Åpne https://aisense.no/try-aamio#ask-a-model og velg My bot. Sjekk nøkkelen med meg før du spør. '
+    + 'Kontaktforespørselen er offentlig.\n' + botLink];
   for (const [paste, copied] of [['#ask-paste', printed + '\r\nThe model answers.'],
-    ['#ask-paste', printed.slice(0, 80) + '\r\n' + printed.slice(80)], ['.ask-guide [data-paste]', invitation]]) {
+    ['#ask-paste', printed.slice(0, 80) + '\r\n' + printed.slice(80)], ...invitations.map((text) => ['.ask-guide [data-paste]', text])]) {
     await page.evaluate((text) => { navigator.clipboard.readText = async () => text; }, copied);
     await page.click(paste);
     await page.waitForFunction(() => !document.getElementById('ask-setup').open);
     assert.equal(await page.inputValue('#ask-key'), botLink);
-    await inSight(page, '#ask-key', '#ask-confirm');
+    await inSight(page, '#ask-question', '#ask-send');
     await page.fill('#ask-key', 'invalid');
     assert.ok(await page.isVisible('#ask-paste'), 'the steps are back when there is no link to use');
   }
@@ -445,7 +448,7 @@ async function run(browser, width) {
   await page.fill('#ask-key', botLink);
   await page.click('#ask-share');
   const forOthers = await page.evaluate(() => window.copiedText);
-  assert.equal(forOthers, botLink.replace('https://poke.aamio.at/', 'https://aisense.no/try-aamio#ask-a-model&to=').replace('#key=', '&key='));
+  assert.equal(forOthers, ours);
   await page.fill('#ask-key', '');
   await page.evaluate((text) => { navigator.clipboard.readText = async () => text; }, `Ask my bot: ${forOthers}. Check the key with me first.`);
   await page.click('#ask-paste');
