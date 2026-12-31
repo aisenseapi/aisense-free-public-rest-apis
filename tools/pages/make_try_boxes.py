@@ -129,6 +129,8 @@ def translator():
     return {'endpoint': 'translate', 'key': 'text', 'label': 'Text', 'sample': 'Do not pay the 240 kroner before Friday.',
             'button': 'Translate', 'busy': 'Translating', 'limit': 4000,
             'fields': [('source_language', 'From', LANGUAGES, 'en'), ('target_language', 'To', LANGUAGES, 'nb')],
+            # The answer is a text to read, so it breaks over lines and is never dragged sideways on a phone.
+            'wrap': True,
             'intro': 'Translate a text of up to 1000 characters here. Your browser posts it as JSON with the two languages, as the '
                      'quick start does. ' + LEAVE_OUT}
 
@@ -366,7 +368,7 @@ def section(spec):
         parts.append('<div class="try-image" hidden><img alt="The image the API answered with"></div>')
     if spec.get('audio'):
         parts.append('<div class="try-audio" hidden><audio controls preload="metadata" aria-label="The sound the API answered with"></audio></div>')
-    parts.append('<pre class="try-result" hidden><code class="try-out"></code></pre>')
+    parts.append('<pre class="try-result%s" hidden><code class="try-out"></code></pre>' % (' try-log' if spec.get('wrap') else ''))
     if spec.get('html_answer'):
         parts.append('<p class="try-view" hidden><button type="button" class="button button-secondary try-view-open">View as a page</button></p>')
     if ACCEPT_BYTES in spec.get('accept', []) or spec.get('save'):
