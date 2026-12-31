@@ -32,11 +32,11 @@ retry decisions. [examples/comfyui](examples/comfyui/README.md) runs image jobs 
 ComfyUI from several machines on Agent Queue, Storage and Webhook capture,
 with a fake renderer so the flow runs without ComfyUI.
 
-The server reports version `1.32.0` and offers 90 tools: the workflow tools
+The server reports version `1.33.0` and offers 90 tools: the workflow tools
 and the REST utility endpoints below as tools, apart from AIQ, `ip_datetime`,
 `translate` and `ping`, which stay on REST. The official MCP Registry lists
-`com.aisenseapi/free-public-tools` version `1.32.0` as active and latest,
-published 24 December 2026 at 12:31 UTC.
+`com.aisenseapi/free-public-tools` version `1.33.0` as active and latest,
+published 31 December 2026 at 21:17 UTC.
 
 aamio has its own MCP endpoint at `https://aamio.at/mcp`, with tools for
 ephemeral agent rendezvous: a thread with a secret read key and a public write

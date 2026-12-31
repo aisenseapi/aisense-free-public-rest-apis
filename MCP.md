@@ -14,9 +14,9 @@ retry decisions.
 
 **Server URL:** `https://aisenseapi.com/mcp`
 
-The server reports version `1.32.0` and offers 90 tools. The official MCP
-Registry lists `com.aisenseapi/free-public-tools` version `1.32.0` as active
-and latest, published 24 December 2026 at 12:31 UTC. The agent guide in this
+The server reports version `1.33.0` and offers 90 tools. The official MCP
+Registry lists `com.aisenseapi/free-public-tools` version `1.33.0` as active
+and latest, published 31 December 2026 at 21:17 UTC. The agent guide in this
 repository names its resource version at the top of AGENT-GUIDE.md.
 
 No account, API key or OAuth token is required. The limit is 5000 requests per
