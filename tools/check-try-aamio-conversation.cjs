@@ -2055,6 +2055,29 @@ const scenarios = {
     return [a, b];
   },
 
+  // The other end can be a bot that answers what it gets. The line that says bablefish is on was written by no one, so it carries
+  // the program mark, and such a bot leaves it alone. What the visitor writes carries none, for that is what it should answer.
+  async 'bablefish-bot'(browser) {
+    const aamio = world();
+    const { a, link } = await cardShown(browser, aamio, 'computer');
+    await a.evaluate(`(${fishStand})(${JSON.stringify({ translator: false, voices: [{ name: 'Norsk', lang: 'nb_NO', localService: true }] })})`);
+    const bot = await workflow(browser, aamio, link);
+    const w = await bot.tell('Ask me about the manual.');
+    await reads(a, 'Ask me about the manual.');
+    await a.click(ear);
+    await pick(a, 'nb');
+    await a.waitForFunction(() => document.querySelectorAll('#talk-log .is-mine').length === 1);
+    await says(a, 'What does E12 mean?');
+    let got = [];
+    for (let i = 0; i < 60 && got.length < 2; i++) {
+      got = await bot.bodies(w);
+      await pause(50);
+    }
+    assert.deepEqual(got.map(({ text, auto, bablefish }) => [text.split('.')[0], auto, bablefish.hears, bablefish.starts]),
+      [['aamio bablefish is on', 'generated', 'nb', true], ['What does E12 mean?', undefined, 'nb', undefined]]);
+    return [a, bot.page];
+  },
+
   // The box of messages can be made higher and lower, by hand and with the arrow keys. The field stays on the screen, the newest
   // line stays over it, and someone who reads further up keeps their place.
   async height(browser) {

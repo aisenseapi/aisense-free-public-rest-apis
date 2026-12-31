@@ -382,14 +382,15 @@ export function makeBablefish({ talk, speech, peer, idOf, label, send, stay = ()
   const along = (line, extra) => {
     if (extra?.bablefish.text) put(line, extra.bablefish.text, extra.bablefish.to, { own: true });
   };
-  // Where only the other browser can translate, it has to know which language is wanted here. It is told once.
+  // Where only the other browser can translate, it has to know which language is wanted here. It is told once. No one wrote that
+  // line, so it says that a program did: a bot at the other end would answer it as a question. What the visitor writes has no such mark.
   function tell() {
     const to = peer();
     const whom = idOf(to);
     if (!on || can() || them()?.can === 0 || !to?.w || told.get(whom) === hear) return;
     told.set(whom, hear);
     const text = `aamio bablefish is on. My language: ${nameOf(hear)}. Press the loudspeaker in Try aamio, and you hear me in your own language.`;
-    send(to, text, greeting(hear), { bablefish: { lang: speaks(), hears: hear, can: 0, starts: true } }).catch(() => told.delete(whom));
+    send(to, text, greeting(hear), { auto: "generated", bablefish: { lang: speaks(), hears: hear, can: 0, starts: true } }).catch(() => told.delete(whom));
   }
 
   // --------------------------------------------------------- the loudspeaker --
