@@ -42,6 +42,7 @@ JSON_POSTS = [
     ("/audio_encode", {"data": "1#D*", "input_encoding": "utf8", "mode": "audible", "method": "dtmf"}),
     ("/timestamp_convert", {"data": "now", "offset": "+0200"}),
     ("/slugify", {"data": "Blåbær på Ås"}),
+    ("/translate", {"text": "Where is the station?", "source_language": "en", "target_language": "nb"}),
     ("/hash_verify", {"data": "Hello", "hash": 4157704578, "algorithm": "crc32"}),
     ("/email_validate", {"data": "post@example.com"}),
     ("/validate/iban", {"data": "NO9386011117947"}),
@@ -165,6 +166,7 @@ await api.audioEncode('AP8=', { method: 'afsk', mode: 'ultrasound', inputEncodin
 await api.audioEncode('1#D*', { method: 'dtmf' })
 await api.timestampConvert('now', '+0200')
 await api.slugify('Blåbær på Ås')
+await api.translate('Where is the station?', 'en', 'nb')
 await api.hashVerify('Hello', 4157704578, 'crc32')
 await api.emailValidate('post@example.com')
 await api.validate('iban', 'NO9386011117947')
@@ -370,6 +372,7 @@ def run_python(base: str, folder: pathlib.Path) -> dict:
     api.audio_encode("1#D*", method="dtmf")
     api.timestamp_convert("now", "+0200")
     api.slugify("Blåbær på Ås")
+    api.translate("Where is the station?", "en", "nb")
     api.hash_verify("Hello", 4157704578, "crc32")
     api.email_validate("post@example.com")
     api.validate("iban", "NO9386011117947")

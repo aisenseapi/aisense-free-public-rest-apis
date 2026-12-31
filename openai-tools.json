@@ -1852,6 +1852,85 @@
   {
     "type": "function",
     "function": {
+      "name": "translate",
+      "description": "Translate a text of 1 to 1000 characters from one of 22 languages to another. Returns {\"text\", \"source_language\", \"target_language\", \"numbers_match\"}. Amounts with a currency or a percent sign come back as written. numbers_match is false when a number in the text is missing from the translation: compare the two then. The translation is a draft by a language model, so keep the original beside it. Limits per IP address: 20 a minute and 500 a UTC day. Do not send credentials or sensitive personal data. POST /translate",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000,
+            "description": "The text to translate."
+          },
+          "source_language": {
+            "type": "string",
+            "enum": [
+              "af",
+              "da",
+              "de",
+              "en",
+              "es",
+              "fr",
+              "he",
+              "hi",
+              "is",
+              "it",
+              "ja",
+              "mr",
+              "nb",
+              "nl",
+              "nn",
+              "pt",
+              "ru",
+              "sv",
+              "uk",
+              "ur",
+              "zh-Hans",
+              "zh-Hant"
+            ],
+            "description": "The language the text is in. It is never guessed."
+          },
+          "target_language": {
+            "type": "string",
+            "enum": [
+              "af",
+              "da",
+              "de",
+              "en",
+              "es",
+              "fr",
+              "he",
+              "hi",
+              "is",
+              "it",
+              "ja",
+              "mr",
+              "nb",
+              "nl",
+              "nn",
+              "pt",
+              "ru",
+              "sv",
+              "uk",
+              "ur",
+              "zh-Hans",
+              "zh-Hant"
+            ],
+            "description": "The language to translate to, another one than the source."
+          }
+        },
+        "required": [
+          "text",
+          "source_language",
+          "target_language"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
       "name": "webhook_schedule_create",
       "description": "Schedule a webhook POST once or repeatedly. Provide exactly one of delay_seconds or fire_at, 5 seconds to 24 hours from now. Optional every repeats on the original interval grid until 24 hours after creation. The first recurring fire must be before that cutoff, and missed slots are skipped. One-shot delivery retries once after transport failure. Recurring delivery stops after three consecutive transport failures. Any HTTP response counts as delivered, not only 2xx. Public HTTP(S), ports 80/443 only, no redirects or private/reserved targets. Returns schedule_id, status, fire_at_timestamp, result_url, wait_url and expiry fields, plus every_seconds/end_at_timestamp for recurrence. Results remain for 24 hours after the final attempt (or cancellation), so storage can exceed 24 hours from creation. POST /webhook_schedule",
       "parameters": {

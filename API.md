@@ -664,6 +664,59 @@ behind returns **HTTP 400** rather than an empty slug.
 
 ---
 
+### `GET /translate/{source_language}/{target_language}/{text}` and `POST /translate`
+
+Translates a text of 1 to 1000 characters from one language to another. Both
+languages are always given, by tag, and the source is never guessed. `POST`
+takes a JSON object with `text`, `source_language` and `target_language`. `GET`
+takes the same three in the path, with the text percent-encoded as one segment.
+
+```bash
+curl -X POST https://aisenseapi.com/services/v1/translate \
+  -H "Content-Type: application/json" \
+  -d '{"text": "Do not pay the 240 kroner before Friday.", "source_language": "en", "target_language": "nb"}'
+```
+
+```json
+{"text":"Ikke betal 240 kroner før fredag.","source_language":"en","target_language":"nb","numbers_match":true}
+```
+
+The 22 tags, in any case: `af`, `da`, `de`, `en`, `es`, `fr`, `he`, `hi`, `is`, `it`, `ja`, `mr`, `nb`, `nl`, `nn`, `pt`, `ru`, `sv`, `uk`, `ur`, `zh-Hans`, `zh-Hant`. `nb` is
+Norwegian Bokmål, `nn` Norwegian Nynorsk, and `zh-Hans` and `zh-Hant` are
+simplified and traditional Chinese.
+
+An amount with a currency or a percent sign comes back as you wrote it, and the
+name of the currency is not translated. Thousands parted by a comma or a point
+are written together, so `1,450` becomes `1450` and reads the same in every
+language. A half hour said in Norwegian, English or Portuguese is read as its
+time in digits: klokken halv åtte is 7:30.
+
+`numbers_match` is `false` when a number of two digits or more in your text is
+missing from the translation. 19.30 and 7:30 PM count as the same time. A
+number that became a word makes it `false` too, so `false` means compare the
+two texts. It says nothing about names or negations.
+
+A translation is a draft by a small language model, Gemma 4 from Google. It
+gets single words wrong now and then, and the wording can change from one call
+to the next. Show the original beside it, and have a person read it before
+anything is paid, signed or sent. Questions and instructions in the text are
+translated like everything else.
+
+Each IP address can translate 20 texts per minute and 500 per UTC day, the same
+on every plan. A refusal has `error` and `fix`: 400 for a field or a language
+that cannot be used, 413 for a text over 1000 characters, 415 unless the body of
+a `POST` is `application/json`, 429 at a limit, 502 when the text could not be
+translated, 503 when translation is unavailable for the moment and 504 when it
+took too long. Respect `Retry-After` where it is given.
+
+The text goes to the translation model for that one call. Neither the text nor
+its translation is stored or logged. The text of a `GET` is part of an address,
+which a browser, a proxy or your own log can keep, so send private text with
+`POST`. The MCP server has no tool for this path.
+[Guide and examples](https://aisense.no/free-public-api-translate-api-endpoint).
+
+---
+
 ### `POST /jwt_encode`
 Encodes a payload into an HS256 JWT.
 
@@ -4247,6 +4300,7 @@ operations use JSON with the fields documented in their own sections.
 | `/hash_verify` | `match`, `algorithm`, `computed` |
 | `/password_verify` | `match`, `algorithm`, `params` |
 | `/slugify` | `slug` |
+| `/translate` | `text`, `source_language`, `target_language`, `numbers_match` |
 | `/storage` (store) | `storage_id`, `storage_url`, `sha256_hash`, `bytes`, `expire_timestamp`, `expire_datetime`, `delete_token`, `delete_url` |
 | `/storage/max_downloads/{n}` (store) | the same, plus `downloads_max`, `downloads_left` |
 | `/url_shortener` | `short_url`, `expire_timestamp`, `expire_datetime`, `delete_token`, `delete_url` |
@@ -4298,7 +4352,8 @@ challenges, 20 new queues, 20 new search collections and 200 password hashes
 per IP address a day, and 10 new DNS names per address an hour. A Pro plan
 grows each of them and the 80 MB with its tier, by its daily allowance over the
 free 5000 and at most twenty times: twice on tier 1, ten times on tier 2 and
-twenty times on tiers 3 and 4. Balance lookups keep 20 a minute per address.
+twenty times on tiers 3 and 4. Balance lookups keep 20 a minute per address, and
+translations 20 a minute and 500 a day.
 Queue creation has a separate fixed 24-hour quota window.
 
 

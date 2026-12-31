@@ -587,6 +587,15 @@ export class AISenseAPI {
   }
 
   /**
+   * Translate 1 to 1000 characters between 22 languages, named by tag such as `en`, `nb` or `zh-Hans`. Response keys:
+   * `text`, `source_language`, `target_language`, `numbers_match`. The answer is a draft by a language model: keep the
+   * original beside it, and compare the two when `numbers_match` is false.
+   */
+  translate(text, sourceLanguage, targetLanguage) {
+    return this.#post('/translate', { text, source_language: sourceLanguage, target_language: targetLanguage })
+  }
+
+  /**
    * Encode a payload into an HS256 JWT. Response key: `jwt`.
    *
    * The API takes `data` as either a JSON object or a string containing JSON,

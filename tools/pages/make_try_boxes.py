@@ -118,6 +118,21 @@ def qr_encoder():
                      'payload, as the quick start does, and draws the PNG that comes back. ' + LEAVE_OUT}
 
 
+# The 22 languages of /translate, by tag, as the page lists them.
+LANGUAGES = [('af', 'Afrikaans'), ('zh-Hans', 'Chinese, simplified'), ('zh-Hant', 'Chinese, traditional'), ('da', 'Danish'), ('nl', 'Dutch'),
+             ('en', 'English'), ('fr', 'French'), ('de', 'German'), ('he', 'Hebrew'), ('hi', 'Hindi'), ('is', 'Icelandic'), ('it', 'Italian'),
+             ('ja', 'Japanese'), ('mr', 'Marathi'), ('nb', 'Norwegian Bokmål'), ('nn', 'Norwegian Nynorsk'), ('pt', 'Portuguese'),
+             ('ru', 'Russian'), ('es', 'Spanish'), ('sv', 'Swedish'), ('uk', 'Ukrainian'), ('ur', 'Urdu')]
+
+
+def translator():
+    return {'endpoint': 'translate', 'key': 'text', 'label': 'Text', 'sample': 'Do not pay the 240 kroner before Friday.',
+            'button': 'Translate', 'busy': 'Translating', 'limit': 4000,
+            'fields': [('source_language', 'From', LANGUAGES, 'en'), ('target_language', 'To', LANGUAGES, 'nb')],
+            'intro': 'Translate a text of up to 1000 characters here. Your browser posts it as JSON with the two languages, as the '
+                     'quick start does. ' + LEAVE_OUT}
+
+
 def barcode_encoder():
     return {'endpoint': 'barcode', 'key': 'data', 'image': 'barcode_image', 'save': 'barcode.png',
             'label': 'Data', 'sample': 'Hello 2026', 'button': 'Make the barcode', 'busy': 'Making the barcode', 'limit': 80,
@@ -251,6 +266,7 @@ TRY = {
     'free-public-api-timestamp-convert-api-endpoint.html': text(
         'timestamp_convert', 'Convert', 'Converting', 'Date, time or Unix timestamp', '2026-08-19T20:28:10+00:00', limit=1024,
         intro='Convert a date, a time or a Unix timestamp in seconds or milliseconds here. Your browser sends it in a JSON body, as the quick start does.'),
+    'free-public-api-translate-api-endpoint.html': translator(),
     'free-public-api-validate-api-endpoint.html': validator(),
     'free-public-api-email-validate-api-endpoint.html': text(
         'email_validate', 'Check', 'Checking', 'Address', 'test@gmail.com', limit=1024,

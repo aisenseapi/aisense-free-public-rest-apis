@@ -641,10 +641,11 @@ pilot. The four MCP equivalents are `create_dns_name`, `read_dns_name`,
 
 Everything above is REST. The same service is also on MCP at
 `https://aisenseapi.com/mcp`, with schemas published by `tools/list`: the
-workflow tools and the REST utility endpoints above as tools. Three paths stay
+workflow tools and the REST utility endpoints above as tools. Four paths stay
 on REST: AIQ, the test an agent takes on its own, at
 https://aisenseapi.com/services/v1/aiq, `ip_datetime`, the time where an IP
-address is, and `ping`, whose answer `service_health` gives.
+address is, `translate`, a short text from one of 22 languages to another, and
+`ping`, whose answer `service_health` gives.
 
 A third protocol runs at its own URL:
 
@@ -839,6 +840,7 @@ refuses or fails, the answer is 503 with `Retry-After: 10` and a `fix`.
 | `/blink_encode/{text}`, `/blink_decode/{bits}` | GET, POST | `bits`, `timing`, `unit_ms` and `duration_ms`; `text`, `morse`, `unit_ms`, `quality` and `inverted` |
 | `/html_to_markdown`, `/markdown_to_html` | POST | `markdown` and `title`, `html` |
 | `/slugify` | POST | `slug` |
+| `/translate/{source_language}/{target_language}/{text}` | GET, POST | `text`, `source_language`, `target_language`, `numbers_match` |
 | `/jwt_encode` | POST | `jwt` |
 | `/jwt_decode` | POST | `decoded_payload` |
 | `/qrcode_encode` | POST | `qrcode_image`, `image_type` |

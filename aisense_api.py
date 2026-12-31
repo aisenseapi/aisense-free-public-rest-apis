@@ -501,6 +501,15 @@ class AISenseAPI:
         are transliterated; text with nothing to slug is a 400."""
         return self._post("/slugify", {"data": data})
 
+    def translate(self, text: str, source_language: str, target_language: str) -> dict:
+        """Translate 1 to 1000 characters between 22 languages, named by tag
+        such as ``en``, ``nb`` or ``zh-Hans``. Response keys: ``text``,
+        ``source_language``, ``target_language``, ``numbers_match``. The answer
+        is a draft by a language model: keep the original beside it, and
+        compare the two when ``numbers_match`` is false."""
+        return self._post("/translate", {"text": text, "source_language": source_language,
+                                         "target_language": target_language})
+
     def jwt_encode(self, payload: Union[dict, str], secret: str) -> dict:
         """Encode a payload into an HS256 JWT. Response key: ``jwt``.
 

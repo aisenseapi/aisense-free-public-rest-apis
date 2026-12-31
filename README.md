@@ -33,8 +33,8 @@ ComfyUI from several machines on Agent Queue, Storage and Webhook capture,
 with a fake renderer so the flow runs without ComfyUI.
 
 The server reports version `1.32.0` and offers 90 tools: the workflow tools
-and the REST utility endpoints below as tools, apart from AIQ, `ip_datetime`
-and `ping`, which stay on REST. The official MCP Registry lists
+and the REST utility endpoints below as tools, apart from AIQ, `ip_datetime`,
+`translate` and `ping`, which stay on REST. The official MCP Registry lists
 `com.aisenseapi/free-public-tools` version `1.32.0` as active and latest,
 published 24 December 2026 at 12:31 UTC.
 
@@ -1136,6 +1136,7 @@ All paths are relative to `https://aisenseapi.com/services/v1/`. Storage fields 
 | Transform | `/html_to_markdown` | POST | `markdown`, `title` |
 | Transform | `/markdown_to_html` | POST | `html` |
 | Transform | `/slugify` | POST | `slug` |
+| Transform | `/translate/{source_language}/{target_language}/{text}` | GET, POST | `text`, `source_language`, `target_language`, `numbers_match` |
 | Transform | `/jwt_encode` | POST | `jwt` |
 | Transform | `/jwt_decode` | POST | `decoded_payload` |
 | Transform | `/qrcode_encode` | POST | `qrcode_image`, `image_type` |

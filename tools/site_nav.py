@@ -130,6 +130,7 @@ API_GROUPS = [
         ('/free-public-api-audio-render-api-endpoint', 'Audio render'),
     ]),
     ('text', 'Text and tokens', '/free-public-apis#transform', [
+        ('/free-public-api-translate-api-endpoint', 'Translate'),
         ('/free-public-api-slugify-api-endpoint', 'Slugify'),
         ('/free-public-api-html-to-markdown-api-endpoint', 'HTML to Markdown'),
         ('/free-public-api-markdown-to-html-api-endpoint', 'Markdown to HTML'),

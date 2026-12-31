@@ -2,8 +2,8 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://aisense.no/</loc><lastmod>2026-10-10</lastmod></url>
   <url><loc>https://aisense.no/llms.txt</loc><lastmod>2026-12-31</lastmod></url>
-  <url><loc>https://aisense.no/free-public-apis</loc><lastmod>2026-12-15</lastmod></url>
-  <url><loc>https://aisense.no/free-public-mcp-server</loc><lastmod>2026-12-15</lastmod></url>
+  <url><loc>https://aisense.no/free-public-apis</loc><lastmod>2026-12-31</lastmod></url>
+  <url><loc>https://aisense.no/free-public-mcp-server</loc><lastmod>2026-12-31</lastmod></url>
   <url><loc>https://aisense.no/free-public-a2a-agent-endpoint</loc><lastmod>2026-09-10</lastmod></url>
   <url><loc>https://aisense.no/free-public-api-agent-wake-api-endpoint</loc><lastmod>2026-09-01</lastmod></url>
   <url><loc>https://aisense.no/free-public-api-heartbeat-api-endpoint</loc><lastmod>2026-09-05</lastmod></url>
@@ -106,6 +106,7 @@
   <url><loc>https://aisense.no/free-public-api-qr-code-encode-api-endpoint</loc><lastmod>2026-08-20</lastmod></url>
   <url><loc>https://aisense.no/free-public-api-qr-code-decode-api-endpoint</loc><lastmod>2026-10-01</lastmod></url>
   <url><loc>https://aisense.no/free-public-api-slugify-api-endpoint</loc><lastmod>2026-08-20</lastmod></url>
+  <url><loc>https://aisense.no/free-public-api-translate-api-endpoint</loc><lastmod>2026-12-31</lastmod></url>
   <url><loc>https://aisense.no/free-public-api-md5-hash-api-endpoint</loc><lastmod>2026-08-20</lastmod></url>
   <url><loc>https://aisense.no/free-public-api-sha1-hash-api-endpoint</loc><lastmod>2026-08-20</lastmod></url>
   <url><loc>https://aisense.no/free-public-api-sha256-hash-api-endpoint</loc><lastmod>2026-08-20</lastmod></url>
