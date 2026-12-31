@@ -1,0 +1,5 @@
+# A copy of the Terms of Service is saved when its link is pressed, also from the account at aisenseapi.com, where the
+# download attribute of a link has no effect. Header is allowed under AllowOverride FileInfo, as in the site's own file.
+<IfModule mod_headers.c>
+Header set Content-Disposition attachment
+</IfModule>
