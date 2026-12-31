@@ -208,6 +208,7 @@ SHORTCUT_BROWSER = [
     # The start of Try aamio: show your contact card or scan one. With the fragment, a visitor already on /try-aamio
     # changes view and keeps keys and open inboxes; without it the page would load again and make new ones.
     ('/try-aamio#start', 'Try aamio', 'Messages and files between devices'),
+    ('/speech-to-text', 'Speech to text', 'Dictate a note on this device'),
     ('/upload', 'Upload a file', 'A shareable link to a file for 24 hours'),
     ('/one-time-secret', 'One-time Secret', 'Encrypted text that can be read once'),
     ('/free-public-apis#images', 'Image tools', 'Convert, resize, compress and clean images'),
@@ -239,6 +240,7 @@ CURRENT_OVERRIDES = {
     'make-your-data-available-for-ai.html': '/custom-apis',
     'try-aamio.html': '#shortcuts',
     'upload.html': '#shortcuts',
+    'speech-to-text.html': '#shortcuts',
 }
 
 HEADER_RE = re.compile(r'<header class="site-header">.*?</header>', re.S)

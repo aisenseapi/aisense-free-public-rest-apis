@@ -33,6 +33,24 @@ const silence = (() => {
 })();
 const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==';
 
+// The language pack and the recognizer of Dictate, played in the page: hears(words) is what has been said so far. The real ones
+// are tried in check-speech.cjs.
+const SPEECH = {
+  packs: `const here = new Set();
+    export const missing = async ({ pack }) => (here.has(pack) ? 0 : 41000000);
+    export const stored = async () => here.size * 41000000;
+    export const clear = async () => here.clear();
+    export const load = async ({ pack }, { more = () => {} } = {}) => { more(here.has(pack) ? 0 : 41000000); here.add(pack); return []; };`,
+  session: `export function dictation({ live, level, words, ended }) {
+    let said = "";
+    let over = false;
+    window.hears = (text) => { if (!over) words(said = text); };
+    setTimeout(() => { if (!over) { live(); level(1); } }, 100);
+    return { cancel() { over = true; },
+      stop(why = "") { setTimeout(() => { if (!over) { over = true; ended(said && said + ", bye", why); } }, 400); } };
+  }`,
+};
+
 // The QR code service, played by the page's own encoder: a real code for the payload in the service's blue, so a test
 // can tell its picture from the plain one the tab draws when the service does not answer.
 let qrcast = null;
@@ -102,6 +120,8 @@ function world() {
         const list = await rules.list?.(lists.at(-1));
         if (rules.list) return list ? route.fulfill({ contentType: 'text/javascript', body: list }) : route.abort();
       }
+      const speech = SPEECH[/^\/assets\/speech\/(\w+)\.js$/.exec(url.pathname)?.[1]];
+      if (speech) return route.fulfill({ contentType: 'text/javascript', body: speech });
       const file = path.resolve(web, '.' + (url.pathname === '/try-aamio' ? '/try-aamio.html' : url.pathname));
       return file.startsWith(web + path.sep) && fs.existsSync(file) ? route.fulfill({ path: file }) : route.abort();
     }
@@ -863,6 +883,40 @@ const cramped = (page) => page.evaluate(() => {
 });
 
 const myLabel = page => page.textContent('#talk-name .try-person');
+// Two people, each in their own language: what the page uses of the browser, played here, and what a visitor does.
+const fishStand = ({ translator, voices, without = [], takes = 0 }) => {
+  window.lest = [];
+  window.made = [];
+  if (!translator) delete window.Translator;
+  else {
+    let fresh = false;
+    addEventListener('click', () => { fresh = true; }, true);
+    const knows = (pair) => !without.some((one) => Object.values(pair).includes(one));
+    window.Translator = { availability: async (pair) => knows(pair) ? 'downloadable' : 'unavailable', async create({ sourceLanguage, targetLanguage }) {
+      if (!knows({ sourceLanguage, targetLanguage })) throw new DOMException('', 'NotSupportedError');
+      if (!fresh) throw new DOMException('', 'NotAllowedError');
+      fresh = false;
+      made.push(sourceLanguage + '>' + targetLanguage);
+      return { translate: (words) => new Promise((done) => setTimeout(done, takes, `<${targetLanguage}> ${words}`)) };
+    } };
+  }
+  window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
+  Object.assign(speechSynthesis, { getVoices: () => voices, cancel() {}, resume() {},
+    speak(one) { lest.push(one.lang + ': ' + one.text); setTimeout(() => one.onstart?.(), 5); setTimeout(() => one.onend?.(), 40); } });
+};
+const mic = '#talk .speech-tool';
+const ear = '#talk .talk-ear';
+const list = '#talk .tongues:not([hidden])';
+const pick = (page, id) => page.click(`${list} [data-tongue=${id}]`);
+const cutNames = (page) => page.locator(list + ' .tongues-list span').evaluateAll((names) => names.filter((one) => one.scrollWidth > one.clientWidth + 1).map((one) => one.textContent));
+const talk = async (page, words, id) => {
+  await page.click(mic);
+  if (id) await pick(page, id);
+  await page.waitForSelector('#talk .speech[data-state=listens]', { state: 'attached' });
+  await page.evaluate((text) => hears(text), words);
+  await page.click('#talk-send');
+};
+
 const scenarios = {
   // Auto speaks the visitor's language. Every text of the page's own comes by the list, so with each of them in brackets
   // nothing may stand without. The tools in Custom are in English, with no bracket anywhere.
@@ -1615,6 +1669,455 @@ const scenarios = {
     assert.ok(await a.isVisible('#talk-log .try-decision-download'));
     assert.doesNotMatch(await b.textContent('#talk-log'), /Second draft/);
     return [a, b, c];
+  },
+
+  // The microphone stands beside the paperclip. What is said is written in the line and goes like any other: Send writes the last
+  // words first, and turns the microphone off. The words are for the contact they were spoken to, and a line on its way does not take them with it.
+  async dictation(browser) {
+    const { aamio, a, b, link } = await twoMet(browser, 'small');
+    const go = '#talk .speech-tool';
+    const state = (page, name) => page.waitForSelector(`#talk .speech[data-state="${name}"]`, { state: 'attached' });
+    const list = '#talk .tongues:not([hidden])';
+    const speak = async (page, words) => {
+      await page.evaluate((text) => hears(text), words);
+      assert.equal(await page.inputValue('#talk-text'), words);
+    };
+    await b.click(go);
+    await b.waitForSelector(list + ' small:has-text("41 MB")');
+    await inView(b, [list, list + ' [data-tongue=en]', '#talk-text', go]);
+    await b.click(list + ' [data-tongue=en]');
+    await state(b, 'listens');
+    await b.waitForSelector(list, { state: 'detached' });
+    await inView(b, ['#talk-text', go]);
+    await speak(b, 'Good morning');
+    // What arrives meanwhile is on the screen, and the words stand as they were.
+    await says(a, 'I hear you');
+    await reads(b, 'I hear you');
+    assert.equal(await b.inputValue('#talk-text'), 'Good morning');
+    const before = aamio.log.length;
+    await b.click('#talk-send');
+    assert.equal(aamio.log.length, before, 'nothing goes out before the last words');
+    await reads(a, 'Good morning, bye');
+    await b.waitForFunction(() => document.querySelector('#talk-text').value === '');
+    // Enter does the same. The next one begins while that line is still on its way, and is not stopped when it goes.
+    await b.route((url) => url.hostname === 'aamio.at', async (route) => {
+      if (route.request().method() === 'POST') await pause(900);
+      await route.fallback();
+    });
+    await b.click(go);
+    await state(b, 'listens');
+    await speak(b, 'Again');
+    await b.press('#talk-text', 'Enter');
+    await b.waitForFunction(() => document.querySelector('#talk-text').value === 'Again, bye');
+    await b.click(go);
+    await state(b, 'listens');
+    assert.equal(await b.inputValue('#talk-text'), 'Again, bye', 'the line is on its way');
+    await reads(a, 'Again, bye');
+    await b.waitForFunction(() => document.querySelector('#talk-text').value === '');
+    await pause(400);
+    await state(b, 'listens');
+    // The line shows only the end of a long text, so all of it stands below, and is on the screen while it grows.
+    const long = 'And once more, with so much to say that the line under the messages cannot show all of it';
+    await b.evaluate(() => scrollBy(0, document.querySelector('#talk .speech-line').getBoundingClientRect().bottom - innerHeight + 4));
+    for (const upTo of [20, 50, long.length]) {
+      await speak(b, long.slice(0, upTo).trim());
+      await inView(b, ['#talk-text', go, ...(upTo > 20 ? ['#talk .speech-whole'] : [])]);
+    }
+    assert.equal(await b.innerText('#talk .speech-whole'), long);
+    await b.click('#talk-send');
+    await reads(a, long + ', bye');
+    await b.waitForSelector('#talk .speech-whole', { state: 'hidden' });
+    assert.deepEqual(await a.locator('#talk-log .is-theirs .try-talk-words').allTextContents(), ['First', 'Good morning, bye', 'Again, bye', long + ', bye'], 'each of them once');
+    // Another contact is chosen while someone speaks. The words stay with the first one.
+    const c = await device(browser, aamio, 'small', new URL(link).hash);
+    await c.click('#start-write');
+    await says(c, 'Another one');
+    await a.waitForSelector('#talk-recipients button:has-text("1 new")');
+    await a.click(go);
+    await a.click(list + ' [data-tongue=en]');
+    await state(a, 'listens');
+    await a.click('#talk-recipients button[aria-pressed=false]');
+    await state(a, 'still');
+    await a.evaluate(() => hears('For the first'));
+    assert.equal(await a.inputValue('#talk-text'), '', 'also when no word had come yet');
+    await a.click('#talk-recipients button[aria-pressed=false]');
+    await a.click(go);
+    await state(a, 'listens');
+    await speak(a, 'For the first');
+    await a.click('#talk-recipients button[aria-pressed=false]');
+    await state(a, 'still');
+    await a.evaluate(() => hears('For the first, and more'));
+    assert.equal(await a.inputValue('#talk-text'), '');
+    await a.click('#talk-recipients button[aria-pressed=false]');
+    assert.equal(await a.inputValue('#talk-text'), 'For the first');
+    // The page's language is the one that is asked for first, and every text of the line is in it.
+    await a.fill('#talk-text', '');
+    for (const [page, name, stop] of [[b, 'he', 'עצירה'], [b, 'de', 'Stopp']]) {
+      await speaks(page, name);
+      await page.click(go);
+      await state(page, 'listens');
+      // On at once in the language from the last time, with the choice of another one over the row.
+      await page.waitForSelector(list + '[data-shape=brief]');
+      assert.deepEqual(await cramped(page), [], name);
+      assert.deepEqual(await cutNames(page), [], 'each name in the line is whole');
+      // One line has no room for what a language takes to fetch. A press on one that is not here yet opens the whole list, where
+      // it stands beside the name. Nothing is fetched before that.
+      if (name === 'he') {
+        await page.click(list + ' [data-tongue=he]');
+        await page.waitForSelector(list + '[data-shape=whole] [data-tongue=he] small:has-text("41")');
+        assert.equal(await page.evaluate(() => document.activeElement.dataset.tongue), 'he');
+        assert.equal(await page.getAttribute('#talk .speech', 'data-state'), 'listens', 'it goes on in the language it had');
+      } else await page.click(list + ' .tongues-more');
+      await page.waitForSelector(list + '[data-shape=whole] [data-tongue=da]');
+      assert.deepEqual(await cramped(page), [], name + ', all of them');
+      await page.click(list + ' [data-tongue=' + name + ']');
+      await state(page, 'listens');
+      assert.equal(await page.textContent(go + ' .tool-tongue'), name.toUpperCase());
+      assert.equal(await page.locator('#talk .speech-word > :visible').innerText(), stop);
+      assert.deepEqual(await cramped(page), [], name + ', listening');
+      await page.click(go);
+      await state(page, 'still');
+      assert.deepEqual(await cramped(page), [], name + ', done');
+    }
+    return [a, b, c];
+  },
+
+  // The first thing that is said comes with a translation. That makes the line higher, and the buttons stay on the screen all
+  // the same, with what is said under them. A turned phone has the list over the buttons, and then they come back.
+  async 'bablefish-view'(browser) {
+    const pages = await Promise.all(['computer', 'phone', 'small', 'side'].map(async (screen) => {
+      const aamio = world();
+      const { a, link } = await cardShown(browser, aamio, 'computer');
+      const b = await device(browser, aamio, screen, new URL(link).hash);
+      await b.click('#start-write');
+      await b.waitForSelector(mic);
+      await a.evaluate(`(${fishStand})(${JSON.stringify({ translator: true, voices: [{ name: 'Local', lang: 'pt-BR', localService: true }] })})`);
+      await b.evaluate(`(${fishStand})(${JSON.stringify({ translator: false, voices: [{ name: 'Norsk', lang: 'nb_NO', localService: true }] })})`);
+      const row = ['#talk-text', mic, ear, '#talk .fish-status'];
+      await talk(b, 'Sykdommen blir spredt av griser og videre over på mennesker via', 'nb');
+      await a.waitForSelector(list);
+      await pick(a, 'pt');
+      await a.waitForSelector('#talk-log .fish-words');
+      await inView(a, row);
+      await talk(a, 'O acidente ocorreu em grande altitude no terreno montanhoso', 'pt');
+      await b.waitForSelector(list);
+      await inView(b, [list]);
+      await pick(b, 'nb');
+      await b.waitForSelector('#talk-log .is-theirs .fish-words');
+      await inView(b, row);
+      // The next one says nothing new under the buttons, and makes the messages as much higher.
+      await talk(a, 'Os feridos foram levados para o hospital, e a estrada está fechada até amanhã de manhã');
+      await b.waitForSelector('#talk-log .is-theirs:last-child .fish-words');
+      await pause(300);
+      await inView(b, row);
+      // Someone who has gone on to read the rest of the page is left there, and the line is translated all the same.
+      await b.evaluate(() => document.activeElement.blur());
+      await b.mouse.move(100, 200);
+      await b.mouse.wheel(0, 900);
+      await pause(500);
+      const where = () => b.evaluate(() => {
+        window.readHere ??= [...document.querySelectorAll('main h2, main h3, main p, main li')].find((one) => one.getClientRects().length && one.getBoundingClientRect().top > innerHeight / 3);
+        return window.readHere.getBoundingClientRect().top;
+      });
+      const at = await where();
+      const had = await b.locator('#talk-log .is-theirs .fish-words').count();
+      await talk(a, 'O acidente ocorreu em grande altitude');
+      await b.waitForFunction((n) => document.querySelectorAll('#talk-log .is-theirs .fish-words').length > n, had);
+      await pause(300);
+      assert.ok(Math.abs(await where() - at) < 2, `${screen}: what is read stays where it is: ${at} and ${await where()}`);
+      // With the loudspeaker on before anything is said, nothing new is said under the buttons when a line comes, and its
+      // translation makes it higher a moment later.
+      const { a: c, b: d } = await twoMet(browser, screen);
+      for (const page of [c, d]) await page.evaluate(`(${fishStand})(${JSON.stringify({ translator: page === d, takes: 150, voices: [{ name: 'Local', lang: 'pt-BR', localService: true }, { name: 'Norsk', lang: 'nb_NO', localService: true }] })})`);
+      await d.click(ear);
+      await pick(d, 'nb');
+      await c.click(ear);
+      await pick(c, 'pt');
+      await reads(d, 'aamio bablefish is on. My language: Português.');
+      await says(c, 'Olá');
+      for (const words of ['Bom dia', 'Tudo bem', 'Até logo']) {
+        await says(c, words);
+        await d.waitForSelector(`#talk-log .is-theirs:last-child .fish-words:has-text("${words}")`);
+        await pause(150);
+        await inView(d, row);
+      }
+      return [a, b, c, d];
+    }));
+    return pages.flat();
+  },
+  // Two people, each in their own language. The voices and the browser's translator are played in the page. As the real one, the
+  // translator wants a press of its own for each direction it has not fetched yet. The phone has no translator, and gets its
+  // translation along with the line.
+  async bablefish(browser) {
+    const { a, b } = await twoMet(browser, 'small');
+    await a.evaluate(`(${fishStand})(${JSON.stringify({ translator: true, voices: [{ name: 'Local English', lang: 'en-US', localService: true }, { name: 'Maker português', lang: 'pt-BR', localService: false }] })})`);
+    await b.evaluate(`(${fishStand})(${JSON.stringify({ translator: false, voices: [{ name: 'Norsk', lang: 'nb_NO', localService: true }] })})`);
+    const heard = (page) => page.evaluate(() => lest);
+    const tap = (page, what) => page.evaluate((one) => {
+      const button = document.querySelector(one);
+      button.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', isPrimary: true, bubbles: true }));
+      button.click();
+    }, what);
+    // Spoken on the phone, in a language the other browser does not know. It asks for one, where the visitor is.
+    await talk(b, 'God morgen', 'nb');
+    await reads(a, 'God morgen, bye');
+    await a.waitForSelector(list + ' .tongues-lead:has-text("Norsk bokmål")');
+    await inView(a, [list, '#talk-text']);
+    assert.match(await a.innerText(list + ' .tongues-foot'), /sent to Maker/, 'an online voice says where the words go, before the press');
+    await pick(a, 'pt');
+    await a.waitForSelector('#talk-log .fish-words:has-text("<pt> God morgen, bye")');
+    await a.waitForFunction(() => lest.length === 2);
+    assert.deepEqual(await heard(a), ['pt-BR: Português', 'pt-BR: <pt> God morgen, bye']);
+    assert.deepEqual((await shownWords(a)).at(-1), 'God morgen, bye', 'the signed words stand as they came');
+    assert.equal(await a.innerText('#talk .fish-status'), 'aamio bablefish: Norsk bokmål → Português');
+    // The answer is spoken in the language that was chosen first, and the phone gets the translation along.
+    await a.click(mic);
+    await a.waitForSelector(list);
+    assert.deepEqual((await a.locator(list + ' .tongues-row').evaluateAll((rows) => rows.map((row) => row.dataset.tongue))).slice(0, 2), ['pt', 'nb'], 'the language of the one is the first choice for the other, and then theirs');
+    await a.keyboard.press('Escape');
+    assert.deepEqual(await a.evaluate(() => made), ['no>pt', 'pt>no'], 'each direction once, in a press of its own, and before there is something to translate');
+    await talk(a, 'Bom dia', 'pt');
+    await reads(b, 'Bom dia, bye');
+    await b.waitForSelector(list + ' .tongues-lead:has-text("Português")');
+    await inView(b, [list, '#talk-text']);
+    await pick(b, 'nb');
+    await b.waitForSelector('#talk-log .fish-words:has-text("<no> Bom dia, bye")');
+    await b.waitForFunction(() => lest.length === 2);
+    assert.deepEqual(await heard(b), ['nb_NO: Norsk bokmål', 'nb_NO: <no> Bom dia, bye']);
+    assert.deepEqual(await a.evaluate(() => made), ['no>pt', 'pt>no']);
+    // One press turns it off, and one more turns it on in the same language, with the others beside it. The newest line is read.
+    await b.click(ear);
+    assert.equal(await b.getAttribute(ear, 'aria-pressed'), 'false');
+    await talk(a, 'Até logo');
+    await reads(b, 'Até logo, bye');
+    await b.waitForSelector('#talk-log .is-theirs:last-child .fish-ask');
+    await pause(200);
+    assert.deepEqual([(await heard(b)).length, await b.locator('#talk-log .is-theirs:last-child .fish-line').count()], [2, 0], 'off is off');
+    await b.click(ear);
+    await b.waitForSelector(list + '[data-shape=brief] .tongues-row');
+    await b.waitForFunction(() => lest.length === 4);
+    assert.deepEqual((await heard(b)).slice(2), ['nb_NO: Norsk bokmål', 'nb_NO: <no> Até logo, bye'], 'only the newest is read');
+    // What arrives while someone speaks waits until they are done.
+    await b.click(mic);
+    await b.waitForSelector('#talk .speech[data-state=listens]', { state: 'attached' });
+    await b.evaluate(() => hears('Vent litt'));
+    await talk(a, 'Agora');
+    await reads(b, 'Agora, bye');
+    await pause(200);
+    assert.equal((await heard(b)).length, 4, 'nothing is read into an open microphone');
+    await b.click('#talk-send');
+    await b.waitForFunction(() => lest.length === 5);
+    assert.equal((await heard(b)).at(-1), 'nb_NO: <no> Agora, bye');
+    // Over the keyboard of a phone the microphone is still there. A press on it takes the keyboard away, and the choice is in sight.
+    const row = () => b.evaluate(() => [...document.querySelectorAll('#talk-write > :is(button, input)')].filter((one) => one.getClientRects().length).map((one) => one.id || one.classList[1]).join(' '));
+    const all = 'talk-attach speech-tool talk-ear talk-text talk-emoji talk-send';
+    assert.equal(await row(), all);
+    await keyboardUp(b, 250);
+    await b.waitForFunction(() => !document.querySelector('#talk .talk-ear').getClientRects().length);
+    assert.equal(await row(), 'speech-tool talk-text talk-emoji talk-send', 'one row over the keyboard of the smallest phone');
+    await aboveKeyboard(b, ['#talk .speech-tool', '#talk-text'], 'the microphone while someone writes');
+    await tap(b, mic);
+    assert.equal(await b.evaluate(() => document.activeElement.id), '', 'the field lets go of the keyboard');
+    await keyboardGone(b);
+    await b.waitForSelector(list + '[data-shape=brief]');
+    assert.equal(await row(), all);
+    await inView(b, [list, '#talk-text', mic]);
+    await tap(b, mic);
+    await b.waitForSelector('#talk .speech[data-state=still]', { state: 'attached' });
+    // With a mouse the caret is in the field, so Enter sends what was said.
+    await a.click(mic);
+    await a.waitForSelector('#talk .speech[data-state=listens]', { state: 'attached' });
+    await a.evaluate(() => hears('Com o teclado'));
+    await a.keyboard.press('Enter');
+    await reads(b, 'Com o teclado, bye');
+    await b.waitForFunction(() => lest.length === 6);
+    // A press on the loudspeaker of a line reads it again. While it is read, a press stops it.
+    await b.waitForFunction(() => !document.querySelector('#talk-log .is-read'));
+    await b.click('#talk-log .has-fish .fish-read >> nth=-1');
+    await b.waitForFunction(() => lest.length === 7);
+    for (const page of [a, b]) assert.deepEqual(await cramped(page), []);
+    return [a, b];
+  },
+
+  // Someone who only writes, and turns the loudspeaker on first. The other one is told once and asked once. After a no, each line
+  // has a button for it. What the one browser translated on the way out stands under the line it was sent with.
+  async 'bablefish-written'(browser) {
+    const { a, b } = await twoMet(browser, 'small');
+    await a.evaluate(`(${fishStand})(${JSON.stringify({ translator: true, voices: [{ name: 'Local', lang: 'pt-BR', localService: true }, { name: 'Maker English', lang: 'en-US', localService: false }] })})`);
+    await b.evaluate(`(${fishStand})(${JSON.stringify({ translator: false, voices: [{ name: 'Norsk', lang: 'nb_NO', localService: true }] })})`);
+    const told = 'aamio bablefish is on. My language: Norsk bokmål.';
+    await b.click(ear);
+    await b.click(list + ' [data-tongue=nb]');
+    await reads(a, told);
+    await a.waitForSelector(list + ' .tongues-lead:has-text("Norsk bokmål")');
+    await a.keyboard.press('Escape');
+    await a.waitForSelector(list, { state: 'detached' });
+    await says(b, 'Hei på deg');
+    await reads(a, 'Hei på deg');
+    await a.waitForSelector('#talk-log .fish-ask');
+    assert.equal(await a.locator(list).count(), 0, 'a no is a no');
+    assert.equal(await a.locator('#talk-log .fish-words').count(), 0);
+    await inView(a, ['#talk-log .fish-ask', '#talk-text']);
+    await a.click('#talk-log .fish-ask');
+    await pick(a, 'pt');
+    await a.waitForSelector('#talk-log .is-theirs .fish-words:has-text("<pt> Hei på deg")');
+    await a.waitForFunction(() => lest.at(-1) === 'pt-BR: <pt> Hei på deg');
+    assert.equal(await a.locator('#talk-log .fish-ask').count(), 0);
+    await says(a, 'Obrigado');
+    await b.waitForSelector('#talk-log .is-theirs .fish-words:has-text("<no> Obrigado")');
+    assert.equal(await a.innerText('#talk-log .is-mine:last-child .fish-words'), '<no> Obrigado');
+    assert.match(await a.innerText('#talk-log .is-mine:last-child .fish-line'), /translated on this device/);
+    assert.match(await b.innerText('#talk-log .is-theirs:last-child .fish-line'), /translated by the other device/);
+    await says(b, 'Ha det');
+    await reads(a, 'Ha det');
+    assert.equal((await shownWords(a)).filter((one) => one === told).length, 1, 'it is told once');
+    // Another language in the short line, with a voice that gets the words: the whole list says whom they go to, before the press
+    // that turns it on. The next time it is known.
+    const again = async (id) => {
+      await a.click(ear);
+      await a.click(ear);
+      await a.waitForSelector(list + '[data-shape=brief]');
+      await pick(a, id);
+    };
+    await again('en');
+    await a.waitForSelector(list + '[data-shape=whole] .tongues-foot:has-text("sent to Maker")');
+    await inView(a, [list + ' [data-tongue=en]', list + ' .tongues-foot']);
+    assert.equal(await a.evaluate(() => lest.some((one) => one.startsWith('en-US'))), false, 'nothing is read by it yet');
+    await pick(a, 'en');
+    await a.waitForFunction(() => lest.includes('en-US: English'));
+    await again('pt');
+    await again('en');
+    await a.waitForSelector(list, { state: 'detached' });
+    await a.waitForFunction(() => lest.at(-1) !== 'pt-BR: Português' && document.querySelector('#talk .talk-ear .tool-tongue').textContent === 'EN');
+    for (const page of [a, b]) assert.deepEqual(await cramped(page), []);
+    return [a, b];
+  },
+  // Chrome does not translate every language that can be spoken here. Then both are told so, and no button promises it. Another
+  // language works as before.
+  async 'bablefish-limits'(browser) {
+    const { a, b } = await twoMet(browser, 'small');
+    await a.evaluate(`(${fishStand})(${JSON.stringify({ translator: true, without: ['is', 'af'], voices: [{ name: 'Local', lang: 'pt-BR', localService: true }] })})`);
+    await b.evaluate(`(${fishStand})(${JSON.stringify({ translator: false, voices: [{ name: 'Norsk', lang: 'nb_NO', localService: true }] })})`);
+    const status = (page) => page.innerText('#talk .fish-status');
+    const lines = (await shownWords(b)).length;
+    await talk(b, 'Halló þarna', 'is');
+    await a.waitForSelector(list);
+    await pick(a, 'pt');
+    await a.waitForFunction(() => /^Neither browser can translate between Íslenska and Português\./.test(document.querySelector('#talk .fish-status').textContent));
+    assert.equal(await a.locator('#talk-log .fish-ask, #talk-log .fish-words').count(), 0, 'no button for what cannot be done');
+    await inView(a, ['#talk-text', '#talk .fish-status']);
+    await talk(a, 'Bom dia', 'pt');
+    await b.waitForSelector(list);
+    await pick(b, 'is');
+    await b.waitForFunction(() => /^Neither browser can translate between Português and Íslenska\./.test(document.querySelector('#talk .fish-status').textContent));
+    await inView(b, ['#talk-text', '#talk .fish-status']);
+    await reads(b, 'Bom dia, bye');
+    await pause(300);
+    for (const page of [a, b]) assert.deepEqual((await shownWords(page)).slice(lines), ['Halló þarna, bye', 'Bom dia, bye'], 'nobody is told to press for a translation that will not come');
+    // The language is off the short list, so it is found in the whole one.
+    await b.click(mic);
+    await b.click(list + ' .tongues-more');
+    await pick(b, 'nb');
+    await b.waitForSelector('#talk .speech[data-state=listens]', { state: 'attached' });
+    await b.evaluate(() => hears('God morgen'));
+    await b.click('#talk-send');
+    // The press from a moment ago can be enough for the browser. Otherwise the line has a button.
+    await a.waitForSelector('#talk-log :is(.fish-ask, .fish-words)');
+    if (await a.locator('#talk-log .fish-ask').count()) await a.click('#talk-log .fish-ask');
+    await a.waitForSelector('#talk-log .fish-words:has-text("<pt> God morgen, bye")');
+    assert.equal(await status(a), 'aamio bablefish: Norsk bokmål → Português');
+    // The same is found out where nobody has pressed anything for a while. A button for it would be a promise.
+    await a.evaluate(() => Object.defineProperty(navigator, 'userActivation', { configurable: true, value: { isActive: false } }));
+    await b.click(mic);
+    await b.click(list + ' .tongues-more');
+    await pick(b, 'af');
+    await b.waitForSelector('#talk .speech[data-state=listens]', { state: 'attached' });
+    await b.evaluate(() => hears('Goeie dag'));
+    await b.click('#talk-send');
+    await a.waitForFunction(() => /^Neither browser can translate between Afrikaans and Português\./.test(document.querySelector('#talk .fish-status').textContent));
+    assert.equal(await a.locator('#talk-log .is-theirs:last-child :is(.fish-ask, .fish-words)').count(), 0);
+    await a.evaluate(() => { delete navigator.userActivation; });
+    // By now four languages are likely, and the line has room for as many names as are whole.
+    await b.click(mic);
+    await b.waitForSelector(list + '[data-shape=brief] .tongues-row');
+    assert.deepEqual(await cutNames(b), []);
+    await pick(b, 'nb');
+    await b.waitForSelector('#talk .speech[data-state=listens]', { state: 'attached' });
+    await b.evaluate(() => hears('God kveld'));
+    await b.click('#talk-send');
+    await a.waitForSelector('#talk-log .is-theirs:last-child .fish-words');
+    // A page that is read from the right has its arrow the other way.
+    await speaks(a, 'he');
+    await a.click(ear);
+    await a.click(ear);
+    assert.match(await status(a), /Norsk bokmål\u2069? ← \u2068?Português/);
+    for (const page of [a, b]) assert.deepEqual(await cramped(page), []);
+    return [a, b];
+  },
+
+  // The box of messages can be made higher and lower, by hand and with the arrow keys. The field stays on the screen, the newest
+  // line stays over it, and someone who reads further up keeps their place.
+  async height(browser) {
+    const { a, b } = await twoMet(browser, 'phone');
+    for (let n = 1; n < 9; n++) await says(a, 'Line ' + n);
+    await reads(b, 'Line 8');
+    for (const page of [a, b]) {
+      const at = () => page.evaluate(async () => {
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+        const [log, form, grip] = ['#talk-log', '#talk-write', '#talk-grip'].map((one) => document.querySelector(one).getBoundingClientRect());
+        const box = document.querySelector('#talk-log');
+        return { high: Math.round(log.height), field: form.bottom <= innerHeight, end: box.scrollHeight - box.clientHeight - box.scrollTop < 3, top: box.scrollTop, x: grip.x + grip.width / 2, y: grip.y + grip.height / 2 };
+      });
+      const drag = async (by) => {
+        const { x, y } = await at();
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        for (let step = 1; step <= 6; step++) await page.mouse.move(x, y + by * step / 6);
+        await page.mouse.up();
+        return at();
+      };
+      const first = await at();
+      const lower = await drag(-120);
+      assert.equal(lower.high, first.high - 120);
+      assert.ok(lower.end && lower.field, 'the newest line and the field are there');
+      let last = await drag(2000);
+      for (let more = 0; more < 3; more++) last = await drag(2000);
+      assert.ok(last.high > first.high + 60 && last.end && last.field, 'as high as the screen has room for, with the field on it ' + JSON.stringify([first, last]));
+      await inView(page, ['#talk-text', '#talk-send']);
+      const low = await drag(-2000);
+      assert.equal(low.high, 96);
+      await page.focus('#talk-grip');
+      await page.keyboard.press('ArrowDown');
+      assert.equal((await at()).high, 128);
+      assert.equal(await page.getAttribute('#talk-grip', 'aria-valuenow'), '128');
+      // Someone who reads an older line keeps it when the box grows.
+      await page.evaluate(() => { document.querySelector('#talk-log').scrollTop = 40; });
+      await pause(100);
+      const read = await drag(80);
+      assert.equal(read.top, 40);
+      await page.dblclick('#talk-grip');
+      assert.equal((await at()).high, first.high, 'two presses give the height back to the page');
+    }
+    // Over the keyboard of a tablet there is less room, and the field stays there with as much of the messages as fits.
+    await a.evaluate(() => { document.querySelector('#talk-log').scrollTop = 9999; });
+    await a.focus('#talk-text');
+    await keyboardUp(a, 330);
+    const bar = await a.evaluate(() => { const box = document.querySelector('#talk-grip').getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; });
+    await a.mouse.move(bar.x, bar.y);
+    await a.mouse.down();
+    for (const far of [40, 150, 400]) await a.mouse.move(bar.x, bar.y + far);
+    await a.mouse.up();
+    await aboveKeyboard(a, ['#talk-log > :last-child', '#talk-text'], 'the newest line and the field over the keyboard');
+    assert.equal(await a.getAttribute('#talk-grip', 'aria-valuenow'), await a.getAttribute('#talk-grip', 'aria-valuemax'), 'as high as there is room for over the keyboard');
+    await keyboardGone(a);
+    // A turned phone has less room than the height that was chosen.
+    await b.focus('#talk-grip');
+    await b.keyboard.press('End');
+    await b.setViewportSize({ width: 660, height: 390 });
+    await pause(300);
+    const room = await b.evaluate(() => document.querySelector('#talk-log').getBoundingClientRect().height + document.querySelector('#talk-write').getBoundingClientRect().height);
+    assert.ok(room < 390, 'the box fits the turned phone: ' + room);
+    return [a, b];
   },
 
   async people(browser) {

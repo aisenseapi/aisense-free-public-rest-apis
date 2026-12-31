@@ -31,6 +31,12 @@ CSS_TAG = CSS_START + TRY_VERSION + '">'
 JS_START = '<script src="/assets/aisense-try.js?v='
 JS_TAG = JS_START + TRY_VERSION + '" defer></script>'
 THEME_START = '<script src="/assets/aisense-theme.js?v='
+# A box whose text can be spoken has the line of assets/speech-ui.js under its field. speech-fields.js puts it there, and
+# names the boxes that have it. The mark is the one all the files of the speech carry.
+SPEECH_VERSION = '20261231e'
+SPEECH_CSS_START = '<link rel="stylesheet" href="/assets/speech.css?v='
+SPEECH_JS_START = '<script type="module" src="/assets/speech-fields.js?v='
+SPOKEN = ('qrcode_encode', 'morse_encode')
 
 ACCEPT_TEXT = ('text/plain', 'Text (Accept: text/plain)')
 ACCEPT_JSON = ('application/json', 'JSON envelope (Accept: application/json)')
@@ -374,18 +380,23 @@ def strip(text):
     text = cut(text, '<section id="try">', '</div></section>', with_newline_before=True)
     text = text.replace('<li><a href="#try">Try it</a></li>', '')
     text = cut(text, JS_START, '</script>')
+    text = cut(text, SPEECH_CSS_START, '>')
+    text = cut(text, SPEECH_JS_START, '</script>')
     for prefix in ('b64d', 'b64e'):
         text = cut(text, '<script>' + NL + '(function () {' + NL + "  var input = document.getElementById('" + prefix + "-input');", '</script>')
     return text
 
 
 def add(text, spec, name):
+    spoken = spec['endpoint'] in SPOKEN
+    css = CSS_TAG + (NL + SPEECH_CSS_START + SPEECH_VERSION + '">' if spoken else '')
+    js = JS_TAG + (NL + SPEECH_JS_START + SPEECH_VERSION + '"></script>' if spoken else '')
     theme = text.index(THEME_START)
     theme_end = text.index('</script>', theme) + len('</script>')
     if text[theme_end] == NL:
-        text = text[:theme_end + 1] + CSS_TAG + NL + text[theme_end + 1:]
+        text = text[:theme_end + 1] + css + NL + text[theme_end + 1:]
     else:
-        text = text[:theme_end] + NL + CSS_TAG + text[theme_end:]
+        text = text[:theme_end] + NL + css + text[theme_end:]
     quick = text.index('<section id="quick-start">')
     quick_end = text.index('</section>', quick) + len('</section>')
     text = text[:quick_end] + NL + section(spec) + text[quick_end:]
@@ -394,7 +405,7 @@ def add(text, spec, name):
         raise SystemExit(name + ': no quick start line under On this page')
     text = text[:toc.end()] + '<li><a href="#try">Try it</a></li>' + text[toc.end():]
     main_end = text.index('</main>' + NL) + len('</main>' + NL)
-    return text[:main_end] + JS_TAG + NL + text[main_end:]
+    return text[:main_end] + js + NL + text[main_end:]
 
 
 def main():

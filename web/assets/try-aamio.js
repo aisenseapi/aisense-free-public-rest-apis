@@ -35,18 +35,21 @@ import {
 import * as aamioFiles from "./try-aamio-files.js?v=20261225a";
 import { makeCard, readCard, usableCard, usableKey, decodedBytes, decodedText, makeDevicePacket, readDevicePacket, meterValue, toneState, randomScopeKey, wavFromChunks, checkCard, proofBand, pokeFields,
   firstAnswer, PROOF_PREFIX, CARD_SLACK_SECONDS, CONTACT_TEXT, CONTACT_SECONDS, CONTACT_FRAGMENT, contactFragment, readContactFragment } from "./try-aamio-earshot.js?v=20261225a";
-import { makeTalk, seen, partyOf, sameParty, nextPeer, draftId, wordsOf, HEARD_TITLE } from "./try-aamio-talk.js?v=20261229b";
-import { makePeople } from "./try-aamio-people.js?v=20261229b";
-import { makeAttachments } from "./try-aamio-attachments.js?v=20261228d";
-import { mountEmoji } from "./try-aamio-emoji.js?v=20261229b";
+import { makeTalk, seen, partyOf, sameParty, nextPeer, draftId, wordsOf, HEARD_TITLE } from "./try-aamio-talk.js?v=20261231e";
+import { makePeople } from "./try-aamio-people.js?v=20261231e";
+import { makeAttachments } from "./try-aamio-attachments.js?v=20261231e";
+import { mountEmoji } from "./try-aamio-emoji.js?v=20261231e";
 import { makeDecisions } from "./try-aamio-decision-ui.js?v=20261228d";
 import { questionOf, mountQuestion } from "./try-aamio-question.js?v=20261228d";
+import { fishOf, greeting, makeBablefish } from "./try-aamio-bablefish.js?v=20261231e";
+import { badgeOf, makeTongues } from "./speech-tongues.js?v=20261231e";
 import { openCamera } from "./try-aamio-camera.js?v=20261223b";
-import { initDesk, keepListening, reads, draw as drawCode } from "./try-aamio-desk.js?v=20261229b";
-import { deskLink } from "./try-aamio-desk-link.js?v=20261229b";
-import { initDeskGuest, HELP_REQUEST } from "./try-aamio-desk-guest.js?v=20261229b";
-import { mountPoke, parsePartner } from "./try-aamio-poke.js?v=20261229b";
+import { initDesk, keepListening, reads, draw as drawCode } from "./try-aamio-desk.js?v=20261231e";
+import { deskLink } from "./try-aamio-desk-link.js?v=20261231e";
+import { initDeskGuest, HELP_REQUEST } from "./try-aamio-desk-guest.js?v=20261231e";
+import { mountPoke, parsePartner } from "./try-aamio-poke.js?v=20261231e";
 import { unlock, mountKeep } from "./try-aamio-keep.js?v=20261228d";
+import { dictate, hush } from "./speech-ui.js?v=20261231e";
 import { again as sayAgain, beside, english, failure, follow, mark, region, said as remember, spoken, t, timeLeft, together } from "./try-aamio-words.js?v=20261228d";
 
 window.__tryAamioLoaded = true;
@@ -188,14 +191,17 @@ function inSight(element, row = 0) {
   }
   if (!shown(element)) return false;
   const box = element.getBoundingClientRect();
-  // A line can be scrolled out of its own conversation.
+  let most = bottom - top;
+  // A line can be scrolled out of its own conversation. One that has room there is seen whole, also when little of the
+  // conversation itself is on the screen.
   const log = element.closest(".try-talk-log");
   if (log) {
     const frame = log.getBoundingClientRect();
+    most = Math.min(most, frame.height);
     top = Math.max(top, frame.top);
     bottom = Math.min(bottom, frame.bottom);
   }
-  return box.bottom > top + row && box.bottom <= bottom + 1 && (row > 0 || box.top >= top - 1 || box.height > bottom - top);
+  return box.bottom > top + row && box.bottom <= bottom + 1 && (row > 0 || box.top >= top - 1 || box.height > most);
 }
 
 // Some of it is on the screen. Someone who has gone on to read elsewhere is left there.
@@ -262,7 +268,7 @@ window.visualViewport?.addEventListener("resize", () => { if (sought && performa
 // Moves the page just far enough for the element to be read, down to the last one when two belong together. Where there is
 // no room for all of it, as above a phone's keyboard, the parts of it that have to be read are what counts. It stands above
 // the bar of an iPhone's keyboard as well, as far as there is room.
-function bring(element, last = element, parts = element) {
+function bring(element, last = element, parts = element, still) {
   if (shown(element)) seek(() => {
     if (!shown(element)) return 0;
     const { top: edge, bottom, bar } = readable();
@@ -279,7 +285,7 @@ function bring(element, last = element, parts = element) {
     floor -= Math.max(0, Math.min(bar, floor - top - 8 - (to - from)));
     if (to > floor || to - from > floor - top) return to - floor;
     return from < top + 8 ? Math.max(from - top - 8, to - floor) : 0;
-  });
+  }, still);
 }
 
 const bringTalk = (box) => bring(box.element, box.element, box.ends());
@@ -337,6 +343,8 @@ let wasUpright = isUpright();
 // Since when the field has been out of sight, or 0.
 let strayed = 0;
 function stray() {
+  // Over a keyboard there is room for one row under the messages. The page is measured after that has changed.
+  document.documentElement.classList.toggle("is-typing", keyboard());
   const upright = isUpright();
   if ($("decision-dialog").open) {
     wasUpright = upright;
@@ -1036,9 +1044,18 @@ if (header && window.ResizeObserver) {
 const PLACES = { inbox: "another-device", send: "another-device", "poke-in": "another-device", "poke-out": "another-device",
   play: "earshot", listen: "earshot", start: "start" };
 // Why a message did not go out stands under the field, and both come into sight, also above the keyboard of a phone.
-const talkBox = (options) => makeTalk({ exclusive, setText, setWaiting, describe, readable, strayed: () => strayed,
-  showWhy: (form, out) => { if (near(form) || (writing()?.form === form && !strayed)) bring(form, out); }, ...options });
-const talk = talkBox({ id: "talk", name: t("Messages"), translated: true, describe: explain, onSend: sendLine, canSendEmpty: () => attachments.hasDraft() });
+// The words for the field can be spoken as well. They are for whom the field writes to when the speaking begins.
+const tongues = () => (spoken() === "en" ? [] : [spoken()]);
+let bablefish = null;
+const talkBox = ({ speech = true, scope, tool, microphone, ...options }) => {
+  const box = makeTalk({ exclusive, setText, setWaiting, describe, readable, strayed: () => strayed,
+    showWhy: (form, out) => { if (near(form) || (writing()?.form === form && !strayed)) bring(form, out); }, ...options });
+  if (speech) box.speech = dictate(box.field, { after: box.form, scope, prefers: tongues, tool, microphone, t: options.translated ? t : english });
+  return box;
+};
+const talk = talkBox({ id: "talk", name: t("Messages"), translated: true, describe: explain, onSend: sendLine, canSendEmpty: () => attachments.hasDraft(),
+  sized: true, scope: () => draftId(peer), microphone: (open) => bablefish?.microphone(open),
+  tool: { make: makeTongues, badge: badgeOf, hears: () => bablefish?.hears(), likely: () => [bablefish?.hears(), bablefish?.theirs()] } });
 let mine = null;
 // The inbox's QR code while it is on its way. It belongs to one inbox and stops when that inbox goes.
 let inboxJob = null;
@@ -1101,6 +1118,22 @@ const decisions = makeDecisions({
   },
 });
 
+bablefish = makeBablefish({ talk, speech: talk.speech, peer: () => peer, idOf: draftId, label: people.label, async send(to, text, shown, extra) {
+  const { id, how, to: next, said } = await deliver(to, text, () => {}, null, null, extra);
+  if (peer === to) peer = next;
+  outgoing(to, shown, how, id, said);
+},
+// A translation makes its line higher and pushes the buttons down, and what is said about it stands under them. Whoever is at
+// the messages sees all three, at once. Someone who reads older lines, writes elsewhere or has gone on stays where they are.
+stay(under) {
+  const box = talk.element;
+  const parts = [...talk.ends(), ...(under.textContent && !keyboard() ? [under] : [])];
+  const field = writing();
+  if (!shown(box) || inSight(parts) || box.querySelector(".try-talk-latest:not([hidden])")) return;
+  if (places.get(box) === "left" || (byHand && performance.now() - scrolledAt < 800) || (field && !box.contains(field))) return;
+  bring(box, box, parts, true);
+} });
+
 const writable = (to) => Boolean(to && (to.w || to.card));
 
 // The Send form gives way to the conversation, but never while it holds something the visitor wrote there.
@@ -1155,6 +1188,7 @@ function showPeer({ draft = "", help = "", same = false, newcomer } = {}) {
   talk.write(available, { draft, help, same, recipientId: draftId(peer),
     whom: peer && !peer.w ? peer.card ? t("with the card's owner") : t("with {name}", { name: people.label(peer) }) : "" });
   people.show(peer, custom, newcomer);
+  bablefish?.refresh();
   decisions.refresh();
   attachments.refresh();
   keeping.refresh();
@@ -1260,7 +1294,7 @@ const FASTER = mark("With WebAssembly on, the same work goes about eighteen time
 
 // Every way to write in this tab ends here. An inbox opens first when none listens, so there is always a way to answer.
 // wait() says how far it has come, in the language of the place it says it in.
-async function deliver(to, text, wait, control = null, valid = null) {
+async function deliver(to, text, wait, control = null, valid = null, extra = null) {
   const client = tabClient;
   const own = client.keys.public;
   if (to.card && !usableCard(to.card).ok) throw failure("The card's end passed more than two minutes ago, so it is not used. Listen for a new card.");
@@ -1305,7 +1339,7 @@ async function deliver(to, text, wait, control = null, valid = null) {
   // The time the inbox closes goes with its address. Without it the aamio extension reckons with an hour, and what is
   // written after the end would be lost.
   const id = to.sealed && !control ? newId() : null;
-  const body = { ...(to.sealed ? { from: hashPrefix(own) } : {}), ...(control || { text }), ...(id ? { chat_id: id } : {}),
+  const body = { ...(to.sealed ? { from: hashPrefix(own) } : {}), ...(control || { text, ...extra }), ...(id ? { chat_id: id } : {}),
     ...(to.post ? { post: to.post.id } : {}), reply_to: mine.inbox.w, reply_to_expires_at: mine.inbox.expireAt };
   if (to.device) checkDeviceTime(to.device);
   if (valid && !valid()) throw failure("Question closed.", null, { status: 410 });
@@ -1345,10 +1379,12 @@ async function sendLine(text) {
   if (auto && !(to.sealed && to.key && to.w)) throw failure("Choose a private contact first.");
   if (attachments.hasDraft()) await attachments.offer(to);
   if (!text) return;
-  const { id, how, to: next, waiting, said, brief } = await deliver(to, text, auto ? () => talk.wait(mark("Sending...")) : talk.wait);
+  if (bablefish.on()) talk.wait(mark("Sending..."));
+  const extra = await bablefish.goes(to, text);
+  const { id, how, to: next, waiting, said, brief } = await deliver(to, text, auto ? () => talk.wait(mark("Sending...")) : talk.wait, null, null, extra);
   // An answer can arrive while the line is on its way, and then it says better than this where the next one goes.
   if (peer === to) peer = next;
-  outgoing(to, text, how, id, said);
+  bablefish.along(outgoing(to, text, how, id, said), extra);
   if (draftId(peer) !== draftId(next)) return;
   lastDelivery = said ? { said, brief } : null;
   if (waiting && peer === next) talk.wait(mark("Sent. Waiting for an answer..."));
@@ -1612,9 +1648,12 @@ async function listenTo(session) {
         continue;
       }
       const question = questionOf(message, party);
-      heardLine({ who: message.from ? short(message.from) : party ? t("unsigned, {address}", { address: short(party.w) }) : t("unsigned"),
-        text: message.error ? `(${message.error})` : question?.words ?? textOf(message), how: howOf(message), at: message.at, party,
+      const fish = fishOf(message);
+      const words = message.error ? `(${message.error})` : question?.words ?? textOf(message);
+      const line = heardLine({ who: message.from ? short(message.from) : party ? t("unsigned, {address}", { address: short(party.w) }) : t("unsigned"),
+        text: fish?.starts ? greeting(fish.lang) : words, how: howOf(message), at: message.at, party,
         post: message.json?.post, id: message.json?.chat_id?.length === 26 ? message.json.chat_id : null, question });
+      if (party?.sealed && !question && !message.error) bablefish.came(line, party, fish, words);
     }
   } catch (error) {
     if (signal.aborted) return;
@@ -2523,6 +2562,7 @@ $("earshot-stop").addEventListener("click", () => {
 // The microphone through the capture worklet of the audio pages: it stops by itself a moment after
 // the tones end, and the PCM goes to the decoder as WAV. Nothing is recorded before the click.
 async function recordCard(out, prefix = "earshot", signal) {
+  hush();
   const control = (part) => $(prefix + "-" + part);
   const say = wordsAt(out);
   const stop = control("listen-stop");
@@ -3058,6 +3098,8 @@ for (const example of askExamples) example.addEventListener("click", () => {
   refreshAlong();
   bring($("ask-question"), $("ask-send"));
 });
+dictate($("ask-question"), { send: $("ask-send"), prefers: tongues,
+  example: (value) => value === $("ask-question").defaultValue || askExamples.some(({ dataset }) => dataset.question === value) });
 for (const button of document.querySelectorAll("#ask-setup [data-copy]")) bindCopy(button, $(button.dataset.copy));
 bindCopy($("ask-share"), $("ask-link"), () => { $("ask-link").hidden = false; });
 
@@ -3639,8 +3681,8 @@ function scanCard() {
 const startFailed = (error) => setText(startOut, together(t("Stopped."), explain(error)), "is-bad");
 $("start-show").addEventListener("click", exclusive(() => showCard(), startFailed));
 $("start-link").addEventListener("click", exclusive(() => showCard({ share: true }), startFailed));
-$("start-solo").addEventListener("toggle", () => {
-  if ($("start-solo").open) bring($("start-solo"));
+for (const more of [$("start-solo"), $("start-tongues")]) more.addEventListener("toggle", () => {
+  if (more.open) bring(more);
 });
 // Practice: a workflow that asks, with the box and the buttons a real question gets. It is played in this tab only, so no
 // inbox opens, no key signs and nothing is sent. What it gets has the names the aamio node for n8n gives its workflow.
@@ -3651,7 +3693,7 @@ const OUTCOMES = {
   No: [{ status: "answered", reply: "NO", approved: false }, mark("The workflow stops there. The second warehouse is not checked.")],
   none: [{ status: "timeout", reply: null, approved: null }, mark("Silence never counts as a yes. The workflow stops, and the second warehouse is not checked.")],
 };
-const practice = talkBox({ id: "practice", name: t("Practice"), translated: true, describe: explain });
+const practice = talkBox({ id: "practice", name: t("Practice"), translated: true, describe: explain, speech: false });
 practice.element.hidden = false;
 practice.write(false, { whom: t("with a stock workflow") });
 $("practice-result").before(practice.element);

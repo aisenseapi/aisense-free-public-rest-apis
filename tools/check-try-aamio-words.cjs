@@ -34,7 +34,7 @@ const KEPT = ['aamio', 'AI SENSE', 'Auto', 'Custom', 'Chrome', 'Firefox', 'WebAs
   'QRcast', 'HTTPS', 'JSON', 'LoRa', 'Python', 'CZ01', 'KiB', 'MiB', 'Live desk', 'QR & Sound', 'Open an inbox', 'Draw QR codes on this device'];
 
 // Buttons and choices that other texts name. Whoever reads "choose Play as sound" has to find those words on the button.
-const NAMED = ['Keep on this device', 'Scan a contact card', 'Connect by sound', 'Listen for a card', 'Play as sound', 'Ask yes or no', 'Download', 'Audible', 'Ultra'];
+const NAMED = ['Keep on this device', 'Scan a contact card', 'Connect by sound', 'Listen for a card', 'Play as sound', 'Ask yes or no', 'Download', 'Audible', 'Ultra', 'Dictate'];
 
 // What the scripts say. mark() and failure() take the same kind of text as t().
 function fromScripts() {
@@ -43,7 +43,7 @@ function fromScripts() {
     for (const [, words] of text.matchAll(/\b(?:t|mark|failure)\(\s*("(?:[^"\\\n]|\\.)+")/g)) found.set(JSON.parse(words), name);
   };
   for (const name of fs.readdirSync(assets)) {
-    if (/^try-aamio.*\.js$/.test(name) && !name.startsWith('try-aamio-words-')) read(name, fs.readFileSync(path.join(assets, name), 'utf8'));
+    if (/^(?:try-aamio.*|speech-ui|speech-tongues)\.js$/.test(name) && !name.startsWith('try-aamio-words-')) read(name, fs.readFileSync(path.join(assets, name), 'utf8'));
   }
   read('try-aamio.html', page.match(/<script>[^]*?<\/script>/g).join('\n'));
   return found;

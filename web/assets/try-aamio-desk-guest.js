@@ -2,8 +2,8 @@
 // The unlisted board gets a fixed request. The writing field opens on a sealed reply to that request.
 import { hashPrefix, BOARD_POST_MARGIN } from "aamio";
 import { pokeFields, firstAnswer } from "./try-aamio-earshot.js?v=20261225a";
-import { readReply, messages } from "./try-aamio-desk.js?v=20261229b";
-import { readDeskLink } from "./try-aamio-desk-link.js?v=20261229b";
+import { readReply, messages } from "./try-aamio-desk.js?v=20261231e";
+import { readDeskLink } from "./try-aamio-desk-link.js?v=20261231e";
 import { t } from "./try-aamio-words.js?v=20261228d";
 
 export const HELP_REQUEST = "I need help.";

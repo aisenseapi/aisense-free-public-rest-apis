@@ -48,7 +48,7 @@ export function makeAttachments({ talk, current, label, send, add, describe }) {
   attach.setAttribute("aria-label", attach.title);
   attach.setAttribute("aria-controls", menu.id);
   attach.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 11.5 12.6 20a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.6L9.8 17A2 2 0 0 1 7 14.2l8.4-8.4"/></svg>';
-  talk.field.before(attach);
+  talk.form.prepend(attach);
   talk.form.before(menu, preview);
 
   function openMenu(open) {

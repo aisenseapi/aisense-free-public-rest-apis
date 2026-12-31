@@ -76,7 +76,7 @@ export function seen() {
 }
 
 // The box for messages is in the visitor's language. Those of the tools in Custom are in English, as the tools are.
-export function makeTalk({ id, name, translated = false, placeholder, onSend, canSendEmpty = () => false, showWhy = () => {}, readable = seen, strayed = () => false, exclusive, setText, setWaiting, describe }) {
+export function makeTalk({ id, name, translated = false, placeholder, onSend, canSendEmpty = () => false, showWhy = () => {}, readable = seen, strayed = () => false, sized: sizes = false, exclusive, setText, setWaiting, describe }) {
   const t = translated ? translate : english;
   placeholder ??= t("Write a message");
   const box = element("section", "try-talk", { id, hidden: true });
@@ -92,6 +92,7 @@ export function makeTalk({ id, name, translated = false, placeholder, onSend, ca
   const away = element("div", "try-talk-away", { id: id + "-away" });
   const spinner = element("span", "try-spinner");
   const latest = element("button", "try-talk-latest", { id: id + "-latest", type: "button", hidden: true, textContent: t("New message ↓") });
+  const grip = element("div", "try-talk-grip", { id: id + "-grip", tabIndex: 0, hidden: !sizes, title: t("Drag to change the height") });
   const form = element("form", "try-talk-write", { id: id + "-write", hidden: true, noValidate: true });
   const field = element("input", "", { id: id + "-text", type: "text", maxLength: 500, autocomplete: "off", dir: "auto", placeholder });
   const button = element("button", "button button-primary", { id: id + "-send", type: "submit", textContent: t("Send") });
@@ -103,6 +104,7 @@ export function makeTalk({ id, name, translated = false, placeholder, onSend, ca
   away.setAttribute("role", "status");
   spinner.setAttribute("aria-hidden", "true");
   latest.setAttribute("aria-controls", log.id);
+  for (const [name, value] of [["role", "separator"], ["aria-orientation", "horizontal"], ["aria-controls", log.id], ["aria-label", t("Height of the messages")]]) grip.setAttribute(name, value);
   field.setAttribute("aria-label", placeholder);
   field.setAttribute("enterkeyhint", "send");
   out.setAttribute("role", "status");
@@ -110,7 +112,7 @@ export function makeTalk({ id, name, translated = false, placeholder, onSend, ca
   head.append(title, whom, until, end);
   frame.append(log, away, empty, spinner, latest);
   form.append(field, button);
-  box.append(head, frame, form, hint, out);
+  box.append(head, frame, grip, form, hint, out);
   box.dataset.state = "still";
   box.dataset.empty = "true";
 
@@ -145,9 +147,56 @@ export function makeTalk({ id, name, translated = false, placeholder, onSend, ca
   }, { passive: true });
   new ResizeObserver(() => {
     size = sized();
+    tellHeight();
     if (log.clientHeight) settle();
     else jump();
   }).observe(log);
+
+  // The visitor can make the box higher or lower: with the bar under it, by hand or with the arrow keys. The field stays on the
+  // screen, and the newest line stays over it. Two presses on the bar give the height back to the page.
+  const LOWEST = 96;
+  const room = (bottom) => {
+    const under = (form.hidden ? grip : form).getBoundingClientRect().bottom - frame.getBoundingClientRect().bottom;
+    return Math.round(Math.max(LOWEST, bottom - readable().top - under - 24));
+  };
+  const highest = () => room(readable().bottom);
+  // A turned phone and a smaller window have less room than when the height was chosen.
+  const limit = () => box.style.setProperty("--highest", room(innerHeight) + "px");
+  if (sizes) addEventListener("resize", limit);
+  function tellHeight() {
+    if (!sizes || !log.clientHeight) return;
+    for (const [name, value] of [["valuemin", LOWEST], ["valuemax", highest()], ["valuenow", log.offsetHeight]]) grip.setAttribute("aria-" + name, Math.round(value));
+  }
+  function setHeight(height) {
+    box.classList.toggle("is-sized", height !== null);
+    limit();
+    if (height !== null) box.style.setProperty("--lines", Math.round(Math.min(height, highest())) + "px");
+    const by = (form.hidden ? grip : form).getBoundingClientRect().bottom + 12 - readable().bottom;
+    if (by > 1) window.scrollTo({ top: scrollY + by, behavior: "instant" });
+    tellHeight();
+  }
+  let held = null;
+  grip.addEventListener("pointerdown", (event) => {
+    if (event.button || !event.isPrimary) return;
+    // The field keeps the focus, so the keyboard of a phone stays where it is.
+    event.preventDefault();
+    grip.setPointerCapture(event.pointerId);
+    held = { from: event.clientY, height: log.offsetHeight };
+  });
+  grip.addEventListener("pointermove", ({ clientY }) => {
+    if (held && Math.abs(clientY - held.from) > (held.moves ? -1 : 3)) {
+      held.moves = true;
+      setHeight(held.height + clientY - held.from);
+    }
+  });
+  for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) grip.addEventListener(type, () => { held = null; });
+  grip.addEventListener("dblclick", () => setHeight(null));
+  grip.addEventListener("keydown", (event) => {
+    const height = { ArrowDown: log.offsetHeight + 32, ArrowUp: log.offsetHeight - 32, Home: LOWEST, End: highest() }[event.key];
+    if (!height) return;
+    event.preventDefault();
+    setHeight(height);
+  });
 
   // The lines above the field push it down. While someone writes, the page follows, so the field stays above the
   // bottom edge or the keyboard of a phone. It goes to a place, and not by a distance: of two distances that are asked
