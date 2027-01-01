@@ -1853,7 +1853,7 @@
     "type": "function",
     "function": {
       "name": "translate",
-      "description": "Translate a text of 1 to 1000 characters from one of 22 languages to another. Returns {\"text\", \"source_language\", \"target_language\", \"numbers_match\"}. Amounts with a currency or a percent sign come back as written. numbers_match is false when a number in the text is missing from the translation: compare the two then. The translation is a draft by a language model, so keep the original beside it. Limits per IP address: 20 a minute and 500 a UTC day. Do not send credentials or sensitive personal data. POST /translate",
+      "description": "Translate a text of 1 to 1000 characters from one of 22 languages to another. Returns {\"text\", \"source_language\", \"target_language\", \"numbers_match\"}. Amounts with a currency or a percent sign come back as written. numbers_match is false when a number in the text is missing from the translation: compare the two then. The translation is a draft by a language model, so keep the original beside it. Limits per IP address: 20 a minute and 500 a UTC day. Send texts one at a time. Do not send credentials or sensitive personal data. POST /translate",
       "parameters": {
         "type": "object",
         "properties": {

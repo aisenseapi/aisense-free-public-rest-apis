@@ -707,7 +707,10 @@ on every plan. A refusal has `error` and `fix`: 400 for a field or a language
 that cannot be used, 413 for a text over 1000 characters, 415 unless the body of
 a `POST` is `application/json`, 429 at a limit, 502 when the text could not be
 translated, 503 when translation is unavailable for the moment and 504 when it
-took too long. Respect `Retry-After` where it is given.
+took too long.
+
+Send texts one at a time: wait for each translation before you send the next,
+and respect `Retry-After` where it is given.
 
 The text goes to the translation model for that one call. Neither the text nor
 its translation is stored or logged. The text of a `GET` is part of an address,

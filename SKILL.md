@@ -161,6 +161,9 @@ All take POST with JSON, and most take plain text (`Content-Type: text/plain`).
 `blink_decode`, `translate`, `barcode` and the two QR endpoints do not. Morse,
 Blink, `translate` and `barcode` also take GET with the input in the path.
 
+Send texts to `translate` one at a time, and respect `Retry-After` after a 429 or
+a 503.
+
 To encode a file, send it as the raw body (`curl --data-binary @file`). With a
 form upload (`curl -F`) the whole form is encoded, boundary markers included,
 and the answer is still 200. `jwt_encode`, `jwt_decode` and `qrcode_decode` read
