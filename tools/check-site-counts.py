@@ -1,4 +1,4 @@
-"""Offline checks of three counts the public texts state by hand.
+"""Offline checks of the counts and the endpoint lists the public texts keep by hand.
 
 The catalog's table of all endpoints is the count of endpoints, the AIQ
 entries of the site menu are the count of AIQ versions, and the tool tables of
@@ -9,6 +9,12 @@ the table's row count; a text that states the version count uses the menu's
 number; a text that states the tool count uses the page's number. The home page
 said "more than 40" and "five versions" for weeks after the catalog listed 95
 endpoints in eight versions; this check fails first.
+
+The lists follow the same table: every category in it is a link at the top of
+the catalog, every endpoint the catalog describes is in it, and the key
+references of API.md and SKILL.md, which call themselves complete, name every
+endpoint in it. Audio had no link and One-time Secret no row, and the two
+references lacked more than twenty endpoints, until 2027-01-01.
 
 Run: python tools/check-site-counts.py
 No network requests or credentials. With --live it also asks the public MCP
@@ -51,6 +57,30 @@ paths = [plain(cells[1]).strip() for cells in (re.findall(r"<td[^>]*>([\s\S]*?)<
 endpoints = len(set(paths))
 check(endpoints >= 50 and endpoints == len(rows), "catalog: every row of the table names one path, " + str(endpoints) + " paths in " + str(len(rows)) + " rows")
 tens = (endpoints - 1) // 10 * 10
+
+
+def names(source):
+    """The endpoint names in a text: the first segment of each path, so /dns/{ip} and /dns/{slug} are both dns. A path that opens with a placeholder, /{chain}/balance, names none."""
+    return {re.split(r"[/\[{]", path.lstrip("/"))[0] for path in re.findall(r"(?<!\})/[a-z0-9_]+[^ ,`]*", source)}
+
+
+listed = names(" ".join(paths))
+categories = list(dict.fromkeys(plain(re.findall(r"<td[^>]*>([\s\S]*?)</td>", row)[0]).strip() for row in rows))
+links = re.search(r'<h2 id="categories-heading">[\s\S]*?</ul>', catalog)
+linked = re.findall(r'<a href="#([a-z0-9-]+)">([^<]+)</a>', links.group(0)) if links else []
+check([label for _, label in linked] == categories, "catalog: the category list must link " + ", ".join(categories) + "; it links " + ", ".join(label for _, label in linked))
+for anchor, label in linked:
+    check(re.search(r'<section id="' + anchor + r'"[^>]*>\s*<h2[^>]*>' + re.escape(label) + "</h2>", catalog) is not None, "catalog: the category link " + label + " leads to no section of that name")
+described = names(" ".join(plain(path) for article in re.findall(r'<article[^>]*class="endpoint"[^>]*>([\s\S]*?)</article>', catalog) for path in re.findall(r'<span class="path">([\s\S]*?)</span>', article)))
+check(described <= listed, "catalog: described on the page and not in the table of all endpoints: " + ", ".join(sorted(described - listed)))
+for name, heading in (("API.md", "\n### Response keys, in full\n"), ("SKILL.md", "\n## Complete response key reference\n")):
+    source = text(ROOT / name)
+    start = source.find(heading)
+    end = re.compile(r"\n#{2,3} ").search(source, start + len(heading)) if start > 0 else None
+    check(end is not None, name + ": the section" + heading.replace("\n", " ") + "lists the keys of every endpoint")
+    if end:
+        absent = listed - names(" ".join(re.findall(r"^\| (.*?) \|", source[start:end.start()], re.M)))
+        check(not absent, name + ": the key reference lacks " + ", ".join(sorted(absent)))
 stated = re.compile(r"\bmore than (\d+)\+? (?:utility |REST )?endpoints\b", re.I)
 for path in PUBLIC:
     for number in stated.findall(plain(text(path))):

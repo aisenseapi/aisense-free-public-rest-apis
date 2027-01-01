@@ -157,7 +157,14 @@ include punctuation.
 
 ## Transform
 
-All POST. Accept JSON, plain text (`Content-Type: text/plain`), or file upload.
+All take POST with JSON, and most take plain text (`Content-Type: text/plain`).
+`blink_decode`, `translate`, `barcode` and the two QR endpoints do not. Morse,
+Blink, `translate` and `barcode` also take GET with the input in the path.
+
+To encode a file, send it as the raw body (`curl --data-binary @file`). With a
+form upload (`curl -F`) the whole form is encoded, boundary markers included,
+and the answer is still 200. `jwt_encode`, `jwt_decode` and `qrcode_decode` read
+a file from a form field, `jwt_data` or `qrcode_image`.
 
 ### Encoding
 
@@ -253,8 +260,10 @@ Larger values include lighter pixels. Both endpoints return JSON with a
 
 ## Hash
 
-All POST. Accept JSON, plain text, or file upload. **Each returns a key named
-after the algorithm - never `hash`.**
+All POST. The digests and CRC32 accept JSON, plain text or a file upload in the
+form field `file`; the password hashes take JSON or plain text, and the two
+verify endpoints JSON. **The hash comes back under a key named after the
+algorithm - never `hash`.**
 
 | Endpoint | Response key | Value for `"Hello"` |
 |----------|--------------|---------------------|
@@ -801,7 +810,8 @@ survives in a JavaScript client, so a number there would be silently wrong, and
 a decimal string keeps the display unit exact too. Parse with a big integer or
 decimal type before arithmetic. Lookups are limited to 20 per minute per IP
 across the three chains, answered 429 with `Retry-After`; when the public node
-refuses or fails, the answer is 503 with `Retry-After: 10` and a `fix`.
+refuses or fails, the answer is 503 with `Retry-After: 10` and a `fix`, and 504
+with the same when it does not answer in time.
 
 ---
 
@@ -896,6 +906,38 @@ refuses or fails, the answer is 503 with `Retry-After: 10` and a `fix`.
 | `/queue` | POST | `ok`, `queue_id`, creation and expiry timestamps, `counts`, three role tokens, `delete_token`, `delete_url` |
 | `/queue/{id}` | GET | `ok`, `queue_id`, creation and expiry timestamps, `counts` |
 | Queue enqueue, job read, claim, ack, release and renew | POST / GET | `ok`, `queue_id`, `expire_timestamp`, `job`. Enqueue adds `deduplicated`. Claim alone returns a receipt |
+| `/passphrase[/{groups}]` | GET | `passphrase`, `groups`, `length`, `entropy_bits` |
+| `/audio_encode` | POST | WAV audio, or `audio_base64` and metadata including `method` and `integrity` for methods other than FSK |
+| `/spell/{text}[/{voice}[/{case}[/{space}[/{speed}]]]]` | GET, POST | WAV, or `audio_base64`, `mime_type`, `voice`, `characters`, `case`, `space`, `speed`, `skipped`, `duration_seconds`, `sample_rate`, `voices` with JSON Accept |
+| `/audio_decode[/{mode}[/{method}]]` | POST | `data_base64`, `byte_length`, `text`, `mode`, `protocol`, `corrected_bits`, `sample_rate`, `duration_seconds`. Methods other than FSK add `method` and `integrity` |
+| `/midi_encode/{notes}[/{tempo}[/{program}]]` | GET, POST | MIDI file, or `midi_base64`, `mime_type`, `bytes`, `tracks`, `notes`, `tempo`, `program`, `program_name`, `beats`, `duration_seconds` with JSON Accept |
+| `/midi_decode` | POST | `format`, `tracks`, `timing`, `duration_seconds`, `tempos`, `time_signatures`, `key_signatures`, `track_names`, `programs`, `note_count`, `notes_listed`, `truncated`, `notes` |
+| `/audio_render/{notes}[/{tempo}[/{program}]]` | GET, POST | WAV, or `audio_base64`, `mime_type`, `input`, `title`, `notes`, `channels`, `duration_seconds`, `sample_rate`, `truncated` with JSON Accept |
+| `/json_to_csv` | POST | Storage fields, `content_type`, `filename`, `operation` |
+| `/csv_to_json` | POST | Storage fields, `content_type`, `filename`, `operation` |
+| `/table_match` | POST | Storage fields, `content_type`, `filename`, `operation` |
+| `/json_format` | POST | Storage fields, `content_type`, `filename`, `operation` |
+| `/json_validate` | POST | Storage fields, `content_type`, `filename`, `operation`, `valid` |
+| `/image_compress` | POST | Storage fields, `format`, `width`, `height`, `input_format`, `input_bytes` |
+| `/image_resize` | POST | Storage fields, `format`, `width`, `height`, `input_width`, `input_height`, `fit`, `upscaled` |
+| `/image_metadata` | POST | Storage fields, `format`, `width`, `height`, `gps`, `findings` |
+| `/image_strip` | POST | Storage fields, `format`, `width`, `height`, `input_bytes`, `removed`, `kept` |
+| `/image_colors` | POST | Storage fields, `average`, `dominant`, `count` |
+| `/image_favicon` | POST | Storage fields, `files`, `crop`, `upscaled` |
+| `/decide` | POST | `answers` |
+| `/mock_response/{status}[/{ms}]` | Any | `error` or `ok`, with `mock_response` |
+| `/aiq/start/{version}[/{profile}]` | GET | `run_id`, `run_token`, `task` |
+| `/aiq/start/dar/team-5` | POST | `run_id`, `run_token`, `controller_key` |
+| `/aiq/verify` | POST | `valid` |
+| `/html2pdf` | POST | Storage fields |
+| `/handoff` | POST / GET | `handoff_id`, owner and receiver tokens on creation, `state`, `version`, `payload`, `history` and fixed expiry |
+| `/handoff/{handoff_id}/{state}`, `/handoff/{handoff_id}/wait/{seconds}` | POST / GET | The committed move with `repeated`, or the state after a change |
+| `/run`, `/run/{run_id}/steps/{step_id}/result`, `/run/{run_id}/cancel` | POST | `run_id`, read and control tokens and for delegated steps `queue_id` and `worker_token` on creation, the accepted result, or the run as `cancelled` |
+| `/run/{run_id}`, `/run/{run_id}/wait/{seconds}` | GET | `status`, `code`, `version`, `steps`, `result` and fixed expiry, or the same after a change |
+| `/secret`, `/secret/{secret_id}/reveal`, `/secret/{secret_id}/burn` | POST | `secret_id`, `read_token`, `receipt_token` and fixed expiry on creation, the encrypted envelope once, or the receipt as `revoked` |
+| `/secret/{secret_id}/receipt` | GET | `secret_id`, `state`, `created_at`, `expire_timestamp`, and `delivered_at` or `revoked_at` |
+| `/dns/{ip}`, `/dns/{slug}` | GET, or POST to change | `name`, `ip`, `record`, `ttl`, `expire_at`, and `dns_token` on creation |
+| `/semantic_search` | GET / POST | `collection_id`, `model`, read and write tokens on creation, ranked `results` from a search |
 | `/{service}/{id}/delete` | POST | `ok`, `id`, `deleted`. See Deleting early |
 | `/validate/{type}` | POST | `type`, `valid`, per-check fields |
 | `/webhook_action/{id}/form` | GET | `text/html` |

@@ -1992,9 +1992,9 @@ version, with instructions for an agent.
 
 ## Hash
 
-All hash endpoints accept JSON (`{"data": "..."}`), plain text
-(`Content-Type: text/plain`), or a file upload. **Each returns a key named after
-the algorithm - not `hash`.**
+The ten digests below accept JSON (`{"data": "..."}`), plain text
+(`Content-Type: text/plain`), or a file upload in the form field `file`. **Each
+returns a key named after the algorithm - not `hash`.**
 
 | Endpoint | Response key | Example value for `"Hello"` |
 |----------|--------------|------------------------------|
@@ -4002,9 +4002,9 @@ type before arithmetic.
 Lookups ask a public node of each chain and are limited to 20 per minute per
 client IP across the three chains, answered **HTTP 429** with `Retry-After` and
 a `fix` before the node is asked. When the node refuses or fails, the answer is
-**HTTP 503** with `Retry-After: 10` and a `fix`; no answer in time is **504**,
-and an address the node rejects is **400**. Lookups count towards the daily
-limit as well.
+**HTTP 503** with `Retry-After: 10` and a `fix`; no answer in time is **504**
+with the same header and `fix`, and an address the node rejects is **400**.
+Lookups count towards the daily limit as well.
 
 ---
 
@@ -4320,6 +4320,34 @@ operations use JSON with the fields documented in their own sections.
 | `/queue` (create) | `ok`, `queue_id`, creation and expiry timestamps, `counts`, three role tokens, `delete_token`, `delete_url` |
 | `/queue/{id}` (read) | `ok`, `queue_id`, creation and expiry timestamps, `counts` |
 | Queue enqueue, job read, claim, ack, release and renew | `ok`, `queue_id`, `expire_timestamp`, `job`. Enqueue adds `deduplicated`. Claim alone returns a receipt |
+| `/passphrase[/{groups}]` | `passphrase`, `groups`, `length`, `entropy_bits` |
+| `/audio_encode` | WAV audio, or `audio_base64` and metadata including `method` and `integrity` for methods other than FSK |
+| `/spell/{text}[/{voice}[/{case}[/{space}[/{speed}]]]]` | WAV, or `audio_base64`, `mime_type`, `voice`, `characters`, `case`, `space`, `speed`, `skipped`, `duration_seconds`, `sample_rate`, `voices` with JSON Accept |
+| `/audio_decode[/{mode}[/{method}]]` | `data_base64`, `byte_length`, `text`, `mode`, `protocol`, `corrected_bits`, `sample_rate`, `duration_seconds`. Methods other than FSK add `method` and `integrity` |
+| `/midi_encode/{notes}[/{tempo}[/{program}]]` | MIDI file, or `midi_base64`, `mime_type`, `bytes`, `tracks`, `notes`, `tempo`, `program`, `program_name`, `beats`, `duration_seconds` with JSON Accept |
+| `/midi_decode` | `format`, `tracks`, `timing`, `duration_seconds`, `tempos`, `time_signatures`, `key_signatures`, `track_names`, `programs`, `note_count`, `notes_listed`, `truncated`, `notes` |
+| `/audio_render/{notes}[/{tempo}[/{program}]]` | WAV, or `audio_base64`, `mime_type`, `input`, `title`, `notes`, `channels`, `duration_seconds`, `sample_rate`, `truncated` with JSON Accept |
+| `/html_to_markdown` | `markdown`, `title` |
+| `/markdown_to_html` | `html` |
+| `/decide` | `answers` |
+| `/mock_response/{status}[/{ms}]` | `error` or `ok`, with `mock_response` |
+| `/aiq/start/{version}[/{profile}]` | `run_id`, `run_token`, `task` |
+| `/aiq/start/dar/team-5` | `run_id`, `run_token`, `controller_key` |
+| `/aiq/verify` | `valid` |
+| `/handoff` | `handoff_id`, owner and receiver tokens on creation, `state`, `version`, `payload`, `history` and fixed expiry |
+| `/handoff/{handoff_id}/{state}`, `/handoff/{handoff_id}/wait/{seconds}` | The committed move with `repeated`, or the state after a change |
+| `/run`, `/run/{run_id}/steps/{step_id}/result`, `/run/{run_id}/cancel` | `run_id`, read and control tokens and for delegated steps `queue_id` and `worker_token` on creation, the accepted result, or the run as `cancelled` |
+| `/run/{run_id}`, `/run/{run_id}/wait/{seconds}` | `status`, `code`, `version`, `steps`, `result` and fixed expiry, or the same after a change |
+| `/secret`, `/secret/{secret_id}/reveal`, `/secret/{secret_id}/burn` | `secret_id`, `read_token`, `receipt_token` and fixed expiry on creation, the encrypted envelope once, or the receipt as `revoked` |
+| `/secret/{secret_id}/receipt` | `secret_id`, `state`, `created_at`, `expire_timestamp`, and `delivered_at` or `revoked_at` |
+| `/dns/{ip}`, `/dns/{slug}` | `name`, `ip`, `record`, `ttl`, `expire_at`, and `dns_token` on creation |
+| `/semantic_search` | `collection_id`, `model`, read and write tokens on creation, ranked `results` from a search |
+| `/solana/generate_new_wallet` | `private_key`, `private_key_base58`, `public_address` |
+| `/solana/balance/{address}` | `wallet`, `balance_sol`, `balance_lamports` |
+| `/bitcoin/generate_new_wallet` | `private_key`, `private_key_wif`, `public_address` |
+| `/bitcoin/balance/{address}` | `wallet`, `final_balance_btc`, `final_balance_sats` |
+| `/ethereum/generate_new_wallet` | `private_key`, `public_address` |
+| `/ethereum/balance/{address}` | `wallet`, `balance_eth`, `balance_wei` (strings) |
 | A `POST` to any `delete_url` | `ok`, `id`, `deleted` |
 | `/validate/{type}` | `type`, `valid`, plus per-check fields (`checksum_ok`, `luhn_ok`, ...) |
 
