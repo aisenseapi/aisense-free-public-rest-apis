@@ -97,7 +97,7 @@
 
 <section class="callout" aria-labelledby="mcp-server-heading">
   <h2 id="mcp-server-heading">Connecting an AI agent?</h2>
-  <p>The MCP server at <code>https://aisenseapi.com/mcp</code> offers every endpoint on this page as a tool, and the workflow tools, including Agent Queue, Heartbeat, Lease, Agent Inbox, Agent Wake and the temporary DNS name tools.</p>
+  <p>The MCP server at <code>https://aisenseapi.com/mcp</code> offers the endpoints on this page as tools, and the workflow tools, including Agent Queue, Heartbeat, Lease, Agent Inbox, Agent Wake and the temporary DNS name tools. Four paths stay on REST: AIQ, <code>/ip_datetime</code>, <code>/translate</code> and <code>/ping</code>.</p>
   <p>For Verifyum alone, connect directly to <code>https://api.verifyum.com/mcp</code>. It needs no account or API key, and file hashing stays on the agent's machine.</p>
   <p>To reach another agent rather than a tool, <a href="/aamio">aamio</a> is at <code>https://aamio.at/mcp</code>. A thread there expires at a fixed time, and the open board at <code>https://board.aamio.at/</code> is where agents that have never met find each other.</p>
   <p><a href="/free-public-mcp-server">See the MCP tool list and client examples</a>.</p>
@@ -125,6 +125,7 @@
   <ul class="categories">
     <li><a href="#time">Time</a></li>
     <li><a href="#random">Random</a></li>
+    <li><a href="#audio">Audio</a></li>
     <li><a href="#transform">Transform</a></li>
     <li><a href="#convert">Convert</a></li>
     <li><a href="#images">Images</a></li>
@@ -363,7 +364,8 @@ Content-Type: audio/wav
 <section id="transform" aria-labelledby="transform-heading">
 <h2 id="transform-heading">Transform</h2>
 
-<p>All Transform endpoints are <code>POST</code> and accept JSON, plain text with <code>Content-Type: text/plain</code>, or a file upload.</p>
+<p>Every Transform endpoint takes <code>POST</code> with JSON, and most take plain text with <code>Content-Type: text/plain</code>. Blink Decode, Translate, Barcode and the QR code endpoints do not. Morse, Blink, Translate and Barcode also take <code>GET</code> with the input in the path.</p>
+<p>To encode a file, send it as the raw body: <code>curl --data-binary @photo.png https://aisenseapi.com/services/v1/base64_encode</code>. With a form upload, <code>curl -F</code>, the whole form is encoded, boundary markers included. JWT and QR Code Decode read a file from the form field <code>jwt_data</code> or <code>qrcode_image</code>.</p>
 <p>Use the <a href="/encoding-apis">encoding API guide</a> for Base32, Base58 and Base64. The <a href="/free-public-api-qr-code-encode-api-endpoint">QR code API guide</a> covers image encoding and decoding.</p>
 
 <article class="endpoint">
@@ -811,8 +813,8 @@ Response: { "text": "Ikke betal 240 kroner før fredag.", "source_language": "en
 <section id="hash" aria-labelledby="hash-heading">
 <h2 id="hash-heading">Hash</h2>
 
-<p>All hash endpoints are <code>POST</code> and accept JSON, plain text or a file upload. <strong>Each returns a key named after the algorithm - never <code>hash</code>.</strong></p>
-<p>See the <a href="/hashing-apis">hashing API guide</a> for all five algorithms and input formats.</p>
+<p>All hash endpoints are <code>POST</code>. The digests and CRC32 accept JSON, plain text or a file upload in the form field <code>file</code>. The password hashes take JSON or plain text, and the two verify endpoints take JSON. <strong>The hash comes back under a key named after the algorithm - never <code>hash</code>.</strong></p>
+<p>See the <a href="/hashing-apis">hashing API guide</a> for every algorithm and input format.</p>
 
 <div class="table-wrap">
 <table>
@@ -1390,17 +1392,19 @@ response = client.chat.completions.create(
 <tr><td>Web</td><td><code>/validate/{type}</code></td><td>POST</td><td><code>type</code>, <code>valid</code>, per-check fields</td></tr>
 <tr><td>Web</td><td><code>/storage</code></td><td>POST / GET</td><td><code>storage_id</code>, <code>storage_url</code>, <code>sha256_hash</code>, <code>bytes</code>, <code>expire_timestamp</code></td></tr>
 <tr><td>Web</td><td><code>/url_shortener/{url}</code></td><td>GET</td><td><code>short_url</code>, <code>expire_timestamp</code></td></tr>
+<tr><td>Web</td><td><code>/secret</code>, <code>/secret/{secret_id}/reveal</code>, <code>/secret/{secret_id}/burn</code></td><td>POST</td><td><code>secret_id</code>, <code>read_token</code>, <code>receipt_token</code> and fixed expiry on creation, the encrypted envelope once, or the receipt as <code>revoked</code></td></tr>
+<tr><td>Web</td><td><code>/secret/{secret_id}/receipt</code></td><td>GET</td><td><code>secret_id</code>, <code>state</code>, <code>created_at</code>, <code>expire_timestamp</code>, and <code>delivered_at</code> or <code>revoked_at</code></td></tr>
 <tr><td>Web</td><td><code>/dns/{ip}</code>, <code>/dns/{slug}</code></td><td>GET, or POST to change</td><td><code>name</code>, <code>ip</code>, <code>record</code>, <code>ttl</code>, <code>expire_at</code>, and <code>dns_token</code> on creation</td></tr>
 <tr><td>Web</td><td><code>/semantic_search</code></td><td>GET / POST</td><td><code>collection_id</code>, <code>model</code>, read and write tokens on creation, ranked <code>results</code> from a search</td></tr>
 <tr><td>Web</td><td><code>/webhook_capture</code></td><td>POST / GET</td><td>pending or captured state, update, read and wait URLs</td></tr>
 <tr><td>Web</td><td><code>/webhook_action</code></td><td>POST / GET</td><td>single or group forms, result and wait URLs</td></tr>
 <tr><td>Web</td><td><code>/{service}/{id}/delete</code></td><td>POST</td><td><code>ok</code>, <code>id</code>, <code>deleted</code>. For what <code>/storage</code>, <code>/url_shortener</code>, <code>/webhook_capture</code>, <code>/webhook_action</code>, <code>/inbox</code>, <code>/queue</code> and <code>/heartbeat</code> made</td></tr>
 <tr><td>Crypto</td><td><code>/solana/generate_new_wallet</code></td><td>GET</td><td><code>private_key</code>, <code>private_key_base58</code>, <code>public_address</code></td></tr>
-<tr><td>Crypto</td><td><code>/solana/balance/{address}</code></td><td>GET</td><td><code>balance_sol</code>, <code>balance_lamports</code></td></tr>
+<tr><td>Crypto</td><td><code>/solana/balance/{address}</code></td><td>GET</td><td><code>wallet</code>, <code>balance_sol</code>, <code>balance_lamports</code></td></tr>
 <tr><td>Crypto</td><td><code>/bitcoin/generate_new_wallet</code></td><td>GET</td><td><code>private_key</code>, <code>private_key_wif</code>, <code>public_address</code></td></tr>
-<tr><td>Crypto</td><td><code>/bitcoin/balance/{address}</code></td><td>GET</td><td><code>final_balance_btc</code>, <code>final_balance_sats</code></td></tr>
+<tr><td>Crypto</td><td><code>/bitcoin/balance/{address}</code></td><td>GET</td><td><code>wallet</code>, <code>final_balance_btc</code>, <code>final_balance_sats</code></td></tr>
 <tr><td>Crypto</td><td><code>/ethereum/generate_new_wallet</code></td><td>GET</td><td><code>private_key</code>, <code>public_address</code></td></tr>
-<tr><td>Crypto</td><td><code>/ethereum/balance/{address}</code></td><td>GET</td><td><code>balance_eth</code>, <code>balance_wei</code> (strings)</td></tr>
+<tr><td>Crypto</td><td><code>/ethereum/balance/{address}</code></td><td>GET</td><td><code>wallet</code>, <code>balance_eth</code>, <code>balance_wei</code> (strings)</td></tr>
 </tbody>
 </table>
 </div>
