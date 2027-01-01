@@ -90,7 +90,8 @@ def errors(rows):
 def privacy(name):
     return ('<section id="privacy"><h2>Privacy and limits</h2><div class="api-note warning-note"><p>Nothing is stored. The '
             + name + ' answer is worked out while the request is open and the signal is gone with it. The access log records '
-            'the path and the status. A text or bits sent in the path are part of that path, so post them when they should not be logged.</p></div>'
+            'the name of the service and the status, and no text or bits. What you send in the path can still stay in your own '
+            'browser history or in a proxy on the way, so post it when it should not.</p></div>'
             '<p>The base URL is <code>https://aisenseapi.com/services/v1</code>. There is no key, no account and no sign-up step. '
             'An encode takes at most 128 bytes of text and a decode at most 200,000 bits, run lengths or levels, and the service-wide '
             'limit is 5000 requests per IP address per day. Every endpoint in the collection is listed on the <a href="/free-public-apis">'
@@ -120,6 +121,7 @@ def page(spec):
     top = swap(top, '<meta property="og:title" content="', '">', html.escape(spec['h1']))
     top = swap(top, '<meta property="og:description" content="', '">', html.escape(spec['description']))
     top = swap(top, '<meta property="og:url" content="', '">', 'https://aisense.no/' + slug)
+    top = swap(top, '<script defer src="/assets/video-demo.js" data-page="', '"', slug)
     ld = OrderedDict([('@context', 'https://schema.org'), ('@graph', [
         OrderedDict([('@type', 'WebAPI'), ('name', spec['h1']), ('description', spec['description']),
                      ('url', 'https://aisense.no/' + slug), ('documentation', 'https://aisense.no/encoding-apis'),
@@ -130,8 +132,9 @@ def page(spec):
             OrderedDict([('@type', 'ListItem'), ('position', 3), ('name', spec['crumb']), ('item', 'https://aisense.no/' + slug)])])])])])
     top = swap(top, '<script type="application/ld+json">\n', '\n</script>', json.dumps(ld, indent=2, ensure_ascii=False))
     # The lab has a stylesheet and a script of its own, as the audio pages do.
-    assert top.count('</head>') == 1 and bottom.count('</body>') == 1
-    top = top.replace('</head>', '<link rel="stylesheet" href="/assets/aisense-blink.css?v=' + LAB_VERSION + '">' + chr(10) + '</head>')
+    # The stylesheet goes before the demo film, which is last in the head.
+    assert top.count('<!-- video-demo -->') == 1 and bottom.count('</body>') == 1
+    top = top.replace('<!-- video-demo -->', '<link rel="stylesheet" href="/assets/aisense-blink.css?v=' + LAB_VERSION + '">' + chr(10) + '<!-- video-demo -->')
     bottom = bottom.replace('</body>', '<script src="/assets/aisense-blink.js?v=' + LAB_VERSION + '" defer></script>' + chr(10) + '</body>')
 
     sections = spec['sections'] + [privacy(spec['short']), '<section id="related"><h2>Related APIs</h2>' + related(spec['related']) + '</section>']

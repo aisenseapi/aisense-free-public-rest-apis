@@ -87,7 +87,8 @@ def code_table():
 def privacy(name):
     return ('<section id="privacy"><h2>Privacy and limits</h2><div class="api-note warning-note"><p>Nothing is stored. The '
             + name + ' answer is worked out while the request is open and the text is gone with it. The access log records '
-            'the path and the status. A text sent in the path is part of that path, so post it when it should not be logged.</p></div>'
+            'the name of the service and the status, and no text. A text sent in the path can still stay in your own browser '
+            'history or in a proxy on the way, so post it when it should not.</p></div>'
             '<p>The base URL is <code>https://aisenseapi.com/services/v1</code>. There is no key, no account and no sign-up step. '
             'An encode takes at most 64 KiB of text and a decode at most 512 KiB of code, and the service-wide limit is 5000 requests '
             'per IP address per day. Every endpoint in the collection is listed on the <a href="/free-public-apis">Free public REST '
@@ -117,6 +118,7 @@ def page(spec):
     top = swap(top, '<meta property="og:title" content="', '">', html.escape(spec['h1']))
     top = swap(top, '<meta property="og:description" content="', '">', html.escape(spec['description']))
     top = swap(top, '<meta property="og:url" content="', '">', 'https://aisense.no/' + slug)
+    top = swap(top, '<script defer src="/assets/video-demo.js" data-page="', '"', slug)
     ld = OrderedDict([('@context', 'https://schema.org'), ('@graph', [
         OrderedDict([('@type', 'WebAPI'), ('name', spec['h1']), ('description', spec['description']),
                      ('url', 'https://aisense.no/' + slug), ('documentation', 'https://aisense.no/encoding-apis'),

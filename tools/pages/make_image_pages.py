@@ -348,6 +348,10 @@ def page(slug, title, description, h1, lede, badges, operation, tool_html, body_
 <link rel="icon" href="/favicon.ico" sizes="32x32">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<!-- video-demo -->
+<link rel="stylesheet" href="/assets/video-demo.css">
+<script defer src="/assets/video-demo.js" data-page="%(slug)s"></script>
+<!-- /video-demo -->
 </head>
 <body>
 

@@ -93,6 +93,7 @@ def page(spec):
     top = swap(top, '<meta property="og:title" content="', '">', html.escape(spec['h1']))
     top = swap(top, '<meta property="og:description" content="', '">', html.escape(spec['description']))
     top = swap(top, '<meta property="og:url" content="', '">', 'https://aisense.no/' + slug)
+    top = swap(top, '<script defer src="/assets/video-demo.js" data-page="', '"', slug)
     ld = OrderedDict([('@context', 'https://schema.org'), ('@graph', [
         OrderedDict([('@type', 'WebAPI'), ('name', spec['h1']), ('description', spec['description']),
                      ('url', 'https://aisense.no/' + slug), ('documentation', 'https://aisense.no/free-public-apis#transform'),

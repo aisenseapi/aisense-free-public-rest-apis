@@ -338,7 +338,7 @@ MOCK_MAIN = '''<main id="main-content" class="api-detail-main">
     ('Agents and tools', 'That an agent reads an error, backs off and reports it, instead of trying the same thing forever.'),
 ]) + '''</section>
 
-<section id="privacy"><h2>Privacy and limits</h2><p>Nothing is written or stored. The body and the query string are not read, but the access log line records the path and any query string, as it does for every request, so keep anything private out of the query. Delays run up to 10000 milliseconds, four at a time from one address, and every call counts towards the service-wide 5000 requests per IP per day.</p></section>
+<section id="privacy"><h2>Privacy and limits</h2><p>Nothing is written or stored. The body and the query string are not read. The access log line records the path and leaves the query string out, as it does for every request, so keep anything private out of the path. Delays run up to 10000 milliseconds, four at a time from one address, and every call counts towards the service-wide 5000 requests per IP per day.</p></section>
 
 <section id="related"><h2>Related endpoints</h2>''' + related([
     ('/free-public-apis', 'Free public REST APIs', 'The full endpoint reference'),

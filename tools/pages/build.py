@@ -1,8 +1,7 @@
 """Regenerate the image tool pages, the three image guides, the /decide and
-/mock_response endpoint pages, and the eight encoding endpoint pages and the HTML
-and Markdown pair added on 3 October 2026 and the Morse pair added on 10 November
-2026 in web/, then write the Try boxes of
-the endpoint pages that have one.
+/mock_response endpoint pages, and the endpoint pages for the encodings, Markdown,
+Morse and Blink in web/. Then write the Try boxes of the endpoint pages that have
+one, the share picture of each page that names none, and the site header.
 
 Run from anywhere: python tools/pages/build.py
 Then check that git status shows only the pages you meant to change, and copy
@@ -35,5 +34,8 @@ RUNS = [
 for script, *args in RUNS:
     subprocess.run([sys.executable, os.path.join(HERE, script)] + args, check=True)
 
-# Last, so every page, these included, carries the current header and stylesheet link.
-subprocess.run([sys.executable, os.path.join(os.path.dirname(HERE), 'site_nav.py')], check=True)
+# These two go through every page in web/. The first gives a page without a share picture the default one, and the
+# image tools and their guides are built without. The second is last, so every page carries the current header and
+# stylesheet link.
+for script in ['site_share_image.py', 'site_nav.py']:
+    subprocess.run([sys.executable, os.path.join(os.path.dirname(HERE), script)], check=True)
